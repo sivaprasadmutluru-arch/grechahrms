@@ -2,7 +2,9 @@ import { useEffect, useId, useState } from 'react'
 import { Link, NavLink, useSearchParams } from 'react-router-dom'
 import { ArrowsPointingOutIcon, ArrowDownTrayIcon, XMarkIcon } from '@heroicons/react/24/outline'
 import api from '../../services/api'
+import { API_BASE_URL } from '../../config/constants'
 import Spinner from '../../components/common/Spinner'
+import { performanceTabs, performanceLink } from './performance-workspace'
 
 export const base = '/smart-performance'
 export const jdFields = [
@@ -18,6 +20,19 @@ export const jdFields = [
 ]
 export const control = 'w-full min-w-0 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-100 disabled:bg-gray-50'
 export const panel = 'min-w-0 rounded-2xl border border-gray-200 bg-white'
+
+export function PerformanceAvatar({ name = '', photoPath = '', large = false }) {
+  const [failed, setFailed] = useState(false)
+  useEffect(() => { setFailed(false) }, [photoPath])
+  const origin = API_BASE_URL.replace(/\/api\/?$/, '')
+  const source = /^https?:\/\//i.test(photoPath) ? photoPath : photoPath
+    ? `${origin}${photoPath.startsWith('/media/') ? photoPath : `/media/${photoPath.replace(/^\/+/, '')}`}` : ''
+  const size = large ? 'size-12 text-base' : 'size-10 text-sm'
+  const initials = name.trim().split(/\s+/).filter(Boolean).slice(0, 2).map(word => word[0]).join('').toUpperCase()
+  return source && !failed
+    ? <img src={source} alt={`${name} profile`} className={`${size} shrink-0 rounded-full object-cover`} onError={() => setFailed(true)} referrerPolicy="no-referrer" />
+    : <span aria-label={`${name} initials`} className={`${size} grid shrink-0 place-items-center rounded-full bg-indigo-100 font-semibold text-indigo-800`}>{initials || '—'}</span>
+}
 
 export const latest = track => track?.versions?.at(-1)
 export const apiError = (error, fallback = 'Could not load Performance. Try again.') =>
@@ -46,8 +61,8 @@ export function usePerformance(path) {
 }
 
 export function PerformanceNav({ editor, hr }) {
-  if (!editor && !hr) return null
   const [params, setParams] = useSearchParams()
+  if (!editor && !hr) return null
   const viewAs = params.get('viewAs') || 'HR'
   const setViewAs = value => setParams(current => {
     const next = new URLSearchParams(current)
@@ -55,14 +70,12 @@ export function PerformanceNav({ editor, hr }) {
     else next.set('viewAs', value)
     return next
   }, { replace: true })
-  const tabs = editor
-    ? [['Job Description', '/performance/library'], ['Performance Review', '/performance'], ...(hr ? [['Settings', '/performance/settings']] : [])]
-    : (hr ? [['Performance Review', '/performance'], ['Settings', '/performance/settings']] : [])
+  const tabs = performanceTabs(viewAs, editor, hr)
   return (
     <nav aria-label="Performance" className="mb-5 flex flex-wrap items-center justify-between gap-3 border-b border-gray-200">
       <div className="flex flex-wrap gap-5">
         {tabs.map(([label, to]) => (
-          <NavLink end key={to} to={`${to}${viewAs === 'HR' ? '' : `?viewAs=${viewAs}`}`} className={({ isActive }) =>
+          <NavLink end={to !== '/performance/library'} key={to} to={`${to}${viewAs === 'HR' ? '' : `?viewAs=${viewAs}`}`} className={({ isActive }) =>
             'border-b-2 px-1 pb-3 pt-1 text-sm font-semibold transition-colors ' + (isActive ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-gray-600 hover:text-indigo-700')}>
             {label}
           </NavLink>
@@ -163,7 +176,7 @@ export function Status({ value, label: labelOverride }) {
   }
   const labels = { NOT_ASSIGNED: 'Not assigned', NOT_STARTED: 'Not started', NOT_UPDATED: 'Not updated',
     NOT_RELEASED: 'Not released', CHANGES_REQUESTED: 'Changes requested', ON_TRACK: 'On track',
-    AT_RISK: 'At risk', OFF_TRACK: 'Off track' }
+    AT_RISK: 'At risk', OFF_TRACK: 'Off track', APPROVED: 'Targets agreed', RELEASED: 'Review approved' }
   const label = labelOverride || labels[value] || (value ? value[0] + value.slice(1).toLowerCase() : 'Not assigned')
   return <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${tones[value] || 'bg-gray-100 text-gray-600'}`}>{label}</span>
 }
@@ -219,5 +232,6 @@ export function Download({ path, filename, children }) {
 }
 
 export function BackToPerformance() {
-  return <Link to="/performance" className="text-sm font-medium text-indigo-700 hover:underline">← Performance overview</Link>
+  const [params] = useSearchParams()
+  return <Link to={performanceLink('/performance', params.get('viewAs') || 'HR')} className="text-sm font-medium text-indigo-700 hover:underline">← Performance overview</Link>
 }

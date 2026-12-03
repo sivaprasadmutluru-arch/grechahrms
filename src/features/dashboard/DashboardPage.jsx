@@ -28,7 +28,9 @@ import { fetchHeadcount as fetchHeadcountReport, fetchAttendanceReport } from '.
 import { fetchEmployeeDashboard } from '../employees/employeesSlice'
 import { fetchAttendanceDashboard, fetchNotIn, fetchCalendar, fetchToday, selectCalendarDays, selectCalendarLoading } from '../attendance/attendanceSlice'
 import { fetchMyAttendance, fetchClockStatus, checkIn, checkOut, selectEssAttendance, selectEssClockStatus, fetchMyWorkInfo, selectEssWorkInfo } from '../ess/essSlice'
-import { fetchAll as fetchNotifications, markAllRead as markAllNotificationsRead, selectAll as selectNotifications } from '../notifications/notificationsSlice'
+import { fetchAll as fetchNotifications, markRead as markNotificationRead, markAllRead as markAllNotificationsRead, selectAll as selectNotifications } from '../notifications/notificationsSlice'
+import { performanceNotificationTarget } from '../notifications/performanceNotificationRoute'
+import usePerformanceNotification from '../notifications/usePerformanceNotification'
 import { formatAttendanceTime, formatDate } from '../../utils/formatters'
 import { getProfileDisplayName } from '../../utils/profileDisplayName'
 import TodayShiftSummary from '../../components/common/TodayShiftSummary'
@@ -678,6 +680,7 @@ function DeptManagerDashboard({ leave, headcount }) {
 // ─── Personal attendance section — shown for ALL roles ────────────────────────
 function PersonalAttendanceSection({ attendanceDashboard }) {
   const dispatch = useDispatch()
+  const openPerformanceNotification = usePerformanceNotification()
   const notifications = useSelector(selectNotifications)
   const calendarDays = useSelector(selectCalendarDays)
   const calendarLoading = useSelector(selectCalendarLoading)
@@ -821,7 +824,9 @@ function PersonalAttendanceSection({ attendanceDashboard }) {
               <div key={n.id} className="flex items-start gap-3">
                 <span className={`w-2 h-2 rounded-full flex-shrink-0 mt-1.5 ${n.isRead ? 'bg-gray-300' : 'bg-indigo-500'}`} />
                 <div className="flex-1 min-w-0">
-                  <p className="text-xs font-medium text-gray-800 leading-snug">{n.message || n.title || 'Notification'}</p>
+                  {performanceNotificationTarget(n) ? <button type="button" className="text-left text-xs font-medium text-gray-800 leading-snug hover:text-indigo-700 hover:underline" onClick={() => openPerformanceNotification(n, async () => {
+                    if (!n.isRead) { try { await dispatch(markNotificationRead(n.id)).unwrap() } catch { /* Opening remains possible if marking read fails. */ } }
+                  })}>{n.message || n.title || 'Notification'}</button> : <p className="text-xs font-medium text-gray-800 leading-snug">{n.message || n.title || 'Notification'}</p>}
                   <p className="text-xs text-gray-400 mt-0.5">{timeAgo(n.createdAt || n.timestamp)} by {n.triggeredBy || n.senderName || 'system'}</p>
                 </div>
                 {!n.isRead && (

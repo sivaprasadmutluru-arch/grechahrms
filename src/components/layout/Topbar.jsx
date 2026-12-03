@@ -5,6 +5,7 @@ import Avatar from '../common/Avatar'
 import useAuth from '../../hooks/useAuth'
 import CompanySwitcher from './CompanySwitcher'
 import BranchSwitcher from './BranchSwitcher'
+import GlobalSearch from './GlobalSearch'
 import { API_BASE_URL } from '../../config/constants'
 import { getProfileDisplayName } from '../../utils/profileDisplayName'
 
@@ -52,6 +53,7 @@ export default function Topbar({ onOpenNavigation, navigationOpen }) {
         </nav>
       </div>
       <div className="flex shrink-0 items-center gap-0.5 sm:gap-2">
+        <GlobalSearch />
         {(auth.isPlatformAdmin?.() || auth.isSuperAdmin?.() || auth.isAccountManager?.()) && <CompanySwitcher />}
         {!auth.isPlatformAdmin?.() && !auth.isSuperAdmin?.() && !auth.isAccountManager?.() && auth.isEnterpriseAdmin?.() && <BranchSwitcher />}
         <button onClick={() => navigate('/help')} className="p-2 rounded-lg hover:bg-gray-100 transition-colors" title="Help" aria-label="Open Help">

@@ -649,6 +649,17 @@ function applyModuleVisibility(sections, visibility) {
     .filter(section => section.items.length)
 }
 
+// Reused by header search so hidden modules and role-specific pages stay aligned.
+export function getVisibleNavSections(auth, visibility) {
+  const managesPerformanceSettings = auth.hasRole('PLATFORM_SUPER_ADMIN', 'SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'COMPANY_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER')
+  return applyModuleVisibility(getNavSections(auth), visibility).map(section => ({
+    ...section,
+    items: section.items.map(item => item.group === 'performance' && !managesPerformanceSettings
+      ? { ...item, children: item.children.filter(child => child.to !== '/performance/settings') }
+      : item),
+  }))
+}
+
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function Sidebar({ onClose }) {
@@ -707,13 +718,7 @@ export default function Sidebar({ onClose }) {
   const [logoLoadError, setLogoLoadError] = useState(false)
   useEffect(() => { setLogoLoadError(false) }, [displayLogoUrl])
 
-  const managesPerformanceSettings = auth.hasRole('PLATFORM_SUPER_ADMIN', 'SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'COMPANY_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER')
-  const sections = applyModuleVisibility(getNavSections(auth), moduleVisibility).map(section => ({
-    ...section,
-    items: section.items.map(item => item.group === 'performance' && !managesPerformanceSettings
-      ? { ...item, children: item.children.filter(child => child.to !== '/performance/settings') }
-      : item),
-  }))
+  const sections = getVisibleNavSections(auth, moduleVisibility)
 
   // Auto-expand groups whose child route is active
   useEffect(() => {

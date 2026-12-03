@@ -1,48 +1,62 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Button from '../../components/common/Button'
 import Modal from '../../components/common/Modal'
 import { DraftTools } from './SmartPerformanceLibrary'
-import { control, dayText, Empty, ExpandableTextarea, Field, latest, panel, Status } from './SmartPerformanceUi'
+import { control, dayText, Download, Empty, ExpandableTextarea, Field, latest, panel, Status } from './SmartPerformanceUi'
+import { validKpiSchedule, kpiTargetLabels, performanceReviewLabels } from './performance-workspace'
 
 const progressChoices = [['ON_TRACK', 'On track'], ['AT_RISK', 'At risk'], ['OFF_TRACK', 'Off track']]
 const blank = () => ({ key: crypto.randomUUID(), description: '', target: '', weight: '', confirmationRequired: false })
 const displayScore = value => value == null ? '—' : Number(value).toFixed(2)
 
-export default function PerformanceKpis({ data, act, busy, initialEditing = false }) {
+export default function PerformanceKpis({ data, act, busy, initialEditing = false, initialMode = 'progress', approvalRequested = false }) {
   const cycle = data.cycle || {}
   const approved = latest(cycle.approved)
   const review = cycle.review
-  const [mode, setMode] = useState('progress')
+  const [mode, setMode] = useState(initialMode)
+  const approvalActions = useRef(null)
   const [editing, setEditing] = useState(false)
   const [changeDialog, setChangeDialog] = useState(false)
   const [comment, setComment] = useState('')
   const [history, setHistory] = useState(null)
   const [ackOpen, setAckOpen] = useState(false)
   const [ack, setAck] = useState('')
+  const [approvalHistoryOpen, setApprovalHistoryOpen] = useState(false)
+  const [discardOpen, setDiscardOpen] = useState(false)
+  const hasKpis = (approved?.items?.length || cycle.draft?.items?.length || 0) > 0
+  const approvalEvents = cycle.approvalEvents?.length ? cycle.approvalEvents
+    : (cycle.approved?.versions || []).map(version => ({ ...version, action: 'VERSION_PUBLISHED' }))
   const submitted = cycle.status === 'SUBMITTED'
   const current = data.currentCycle
-  const canEditKpis = current && data.editor && latest(data.jd) && !approved && !submitted
-  const canAmend = current && data.managerEdit && approved
-  const showReview = Boolean(review || (data.managerEdit && data.reviewOpen))
+  const canPropose = current && data.editor && !data.own && latest(data.jd) && !submitted && !review?.status
+  const canEditKpis = canPropose && !approved
+  const canAmend = canPropose && Boolean(approved)
+  const showReview = Boolean(review?.status || (approved && data.managerEdit && data.reviewOpen && !cycle.draft))
   const inReview = mode === 'review' && showReview
 
-  useEffect(() => { if (initialEditing && canEditKpis) setEditing(true) }, [initialEditing, canEditKpis])
+  useEffect(() => { if (initialEditing && (canEditKpis || canAmend)) setEditing(true) }, [initialEditing, canEditKpis, canAmend])
+  useEffect(() => {
+    setMode(initialMode)
+  }, [initialMode])
+  useEffect(() => {
+    if (approvalRequested && data.canDecide && !editing) {
+      approvalActions.current?.scrollIntoView({ block: 'center' })
+      approvalActions.current?.focus({ preventScroll: true })
+    }
+  }, [approvalRequested, data.canDecide, editing])
 
   return (
-    <section className={panel}>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 p-4 sm:p-5">
+    <section className={`${panel} kpi-plan-panel`}>
+      <div className="kpi-section-heading flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 p-4 sm:p-5">
         <div>
-          <h3 className="font-semibold text-gray-900">KPIs & performance</h3>
-          <p className="mt-1 text-xs text-gray-500">
-            Formal review opens {dayText(data.settings.reviewDate)}{approved ? ` · KPI version ${approved.version}` : ''}
-          </p>
+          <div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold text-gray-900">KPIs &amp; Performance</h3><Status value={approved?.acknowledgement ? 'ACKNOWLEDGED' : cycle.status} label={kpiTargetLabels[approved?.acknowledgement ? 'ACKNOWLEDGED' : cycle.status]} /></div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Status value={approved?.acknowledgement ? 'ACKNOWLEDGED' : cycle.status} />
+          {hasKpis && <Download path={`/employees/${data.id}/kpis.xlsx?cycleId=${encodeURIComponent(data.settings.id)}`} filename={`employee-${data.id}-kpis.xlsx`}>Export KPIs</Download>}
+          {(approved || approvalEvents.length > 0) && <Button type="button" variant="secondary" onClick={() => setApprovalHistoryOpen(true)}>Approval history</Button>}
           {!editing && canEditKpis && <Button type="button" variant="secondary" onClick={() => setEditing(true)}>{cycle.draft ? 'Review KPI draft' : 'Create KPIs'}</Button>}
-          {!editing && canAmend && !inReview && <Button type="button" variant="secondary" onClick={() => setEditing(true)}>Amend KPIs</Button>}
-          {data.own && approved && !approved.acknowledgement && <Button type="button" disabled={busy}
-            onClick={() => act('kpi-acknowledge', { version: approved.version }, 'KPI set acknowledged.')}>Acknowledge KPIs</Button>}
+          {!editing && canAmend && !inReview && <Button type="button" variant="secondary" onClick={() => setEditing(true)}>{cycle.draft ? 'Review KPI revision' : 'Add or revise KPIs'}</Button>}
+          {!editing && canAmend && !inReview && !cycle.draft && <Button type="button" variant="secondary" onClick={() => setEditing(true)}>Extend deadline</Button>}
         </div>
       </div>
 
@@ -51,31 +65,50 @@ export default function PerformanceKpis({ data, act, busy, initialEditing = fals
           Reporting manager is unassigned. You can review and save KPI drafts, but assign a reporting manager on the employee profile before submitting a KPI set for approval.
         </div>
       )}
-      {data.editor && cycle.changeComment && !approved && (
+
+      <Modal panelClassName="performance-kpi-dialog" open={approvalHistoryOpen} onClose={() => setApprovalHistoryOpen(false)} title="KPI approval history">
+        <p className="mb-4 text-sm text-gray-600">{data.name} · {dayText(data.settings.start)} – {dayText(data.settings.end)}{approved ? ` · KPI version ${approved.version}` : ''}</p>
+        {approvalEvents.length ? <ol className="space-y-3">{[...approvalEvents].reverse().map((entry, index) => <li key={`${entry.at}-${index}`} className="rounded-lg border border-gray-100 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2"><Status value={entry.action} label={entry.action === 'VERSION_PUBLISHED' ? 'KPI version published' : undefined} /><span className="text-xs text-gray-500">{dayText(entry.at)}</span></div>
+          <p className="mt-2 text-sm text-gray-700">{entry.actorName || entry.userName || (entry.actor ? `User #${entry.actor}` : 'Recorded event')}{entry.role ? ` · ${entry.role === 'HR' ? 'HR' : 'Reporting manager'}` : ''}{entry.version ? ` · Version ${entry.version}` : ''}</p>
+          {entry.comment && <p className="mt-2 whitespace-pre-wrap text-sm text-gray-600">{entry.comment}</p>}
+        </li>)}</ol> : <Empty>No approval events are available in your view.</Empty>}
+        <p className="mt-4 text-xs text-gray-500">Performance review opens {dayText(data.settings.reviewDate)}. History shows only the events available to your account.</p>
+      </Modal>
+      {data.editor && cycle.changeComment && (
         <div className="m-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-900"><strong>Changes requested</strong><p className="mt-1 whitespace-pre-wrap wrap-anywhere">{cycle.changeComment}</p></div>
       )}
+      {approvalRequested && !data.canDecide && <p role="status" className="m-4 rounded-lg bg-indigo-50 p-3 text-sm text-indigo-900">This KPI request is no longer awaiting your approval, or your account is not the current approver. The current status is shown above.</p>}
+      {approved && data.editor && !data.own && <p role="status" className="m-4 rounded-lg bg-indigo-50 p-3 text-sm text-indigo-900">The agreed targets remain active. {review?.status ? 'The formal review has started; KPI changes are locked for this cycle.' : 'Additions and changes must be submitted as a revision and approved before they take effect.'}</p>}
+      {approved && !editing && !review?.status && <div className="mx-4 mb-4 text-sm text-gray-600"><p>Performance review opens {dayText(data.settings.reviewDate)}. Targets must be agreed before the manager starts the review.{cycle.draft ? ' Approve or discard the proposed KPI changes before starting the review.' : ''}</p>{data.managerEdit && current ? <p className="mt-1">To add comments now, select a progress status, enter your evidence or comments, and select Save update.</p> : !data.own && <p className="mt-1">Progress comments are added by the reporting manager{data.manager ? `, ${data.manager}` : ''}.</p>}{data.managerEdit && data.reviewOpen && !cycle.draft && mode !== 'review' && <Button type="button" variant="secondary" className="mt-3" disabled={busy} onClick={() => setMode('review')}>Start performance review</Button>}</div>}
+      {approved && cycle.draft && data.editor && !editing && <div aria-label="Proposed KPI revision" className="m-4 rounded-xl border border-amber-200 p-4">
+        <h4 className="mb-3 font-semibold">Proposed KPI v{approved.version + 1} · {submitted ? 'Awaiting approval' : 'Draft revision'}</h4>
+        <KpiTable items={cycle.draft.items} custom={cycle.draft.custom} columns={[]} />
+        {canAmend && <Button type="button" variant="secondary" disabled={busy} onClick={() => setDiscardOpen(true)}>Discard revision draft</Button>}
+        {data.canDecide && <div className="mt-3 flex flex-wrap justify-end gap-2"><Button type="button" variant="secondary" disabled={busy} onClick={() => {setComment('');setChangeDialog(true)}}>Request changes</Button><Button type="button" disabled={busy} onClick={() => act('kpi-approve', {}, 'Target changes agreed.')}>Agree target changes</Button></div>}
+      </div>}
 
       {editing && (canEditKpis || canAmend) ? (
-        <KpiEditor initial={approved || cycle.draft} employeeId={data.id} amending={Boolean(approved)} busy={busy} canSubmit={Boolean(data.manager)}
+        <KpiEditor initial={cycle.draft || approved} approved={approved} settings={data.settings} employeeId={data.id} amending={Boolean(approved)} busy={busy} canSubmit={Boolean(data.manager)}
           cancel={() => setEditing(false)}
           save={async (values, submit) => {
-            const action = approved ? 'kpi-amend' : submit ? 'kpi-submit' : 'kpi-save'
-            if (await act(action, values, approved ? 'KPI amendments published.' : submit ? 'KPI set submitted for approval.' : 'KPI draft saved.')) setEditing(false)
+            const action = submit ? 'kpi-submit' : 'kpi-save'
+            if (await act(action, values, submit ? approved ? 'KPI revision submitted for approval. The approved version remains active.' : 'KPI targets sent for agreement.' : 'KPI draft saved.')) setEditing(false)
           }} />
       ) : !approved ? (
         <>
           {cycle.draft && data.editor ? (
             <KpiTable items={cycle.draft.items} custom={cycle.draft.custom} columns={[]} />
-          ) : <Empty>{data.editor ? 'Publish a job description to generate a KPI draft for this cycle.' : 'Approved KPIs will appear here.'}</Empty>}
-          {data.canDecide && <div className="flex flex-wrap justify-end gap-2 border-t border-gray-100 p-4">
+          ) : <Empty>{data.editor ? 'Publish a job description to generate a KPI draft for this cycle.' : 'Agreed targets will appear here.'}</Empty>}
+          {data.canDecide && <div ref={approvalActions} tabIndex={-1} aria-label="KPI approval actions" className="flex flex-wrap justify-end gap-2 border-t border-gray-100 p-4">
             <Button type="button" variant="secondary" disabled={busy} onClick={() => { setComment(''); setChangeDialog(true) }}>Request changes</Button>
-            <Button type="button" disabled={busy} onClick={() => act('kpi-approve', {}, 'KPI set approved.')}>Approve KPIs</Button>
+            <Button type="button" disabled={busy} onClick={() => act('kpi-approve', {}, 'KPI targets agreed.')}>Agree targets</Button>
           </div>}
         </>
       ) : (
         <>
           {showReview && <div className="flex flex-wrap gap-1 border-b border-gray-100 px-4 pt-3">
-            {[['progress', 'Progress'], ['review', 'Formal review']].map(([id, label]) => (
+            {[['progress', 'Progress & comments'], ['review', 'Performance review']].map(([id, label]) => (
               <button key={id} type="button" aria-pressed={mode === id} onClick={() => setMode(id)}
                 className={`rounded-t-lg px-3 py-2 text-sm font-medium ${mode === id ? 'bg-indigo-50 text-indigo-800' : 'text-gray-600 hover:text-indigo-700'}`}>{label}</button>
             ))}
@@ -111,7 +144,14 @@ export default function PerformanceKpis({ data, act, busy, initialEditing = fals
         </>
       )}
 
-      <Modal open={changeDialog} onClose={() => setChangeDialog(false)} title="Request KPI changes"
+      {approved && !editing && !inReview && <div className="kpi-acknowledgement flex flex-wrap items-center justify-between gap-3">
+        <p>{approved.acknowledgement ? `Employee acknowledged these KPIs on ${dayText(approved.acknowledgement.at)}.` : data.own ? 'Read the agreed targets and confirm you understand them.' : 'Awaiting employee acknowledgement'}</p>
+        {data.own && !approved.acknowledgement && <Button type="button" disabled={busy} onClick={() => act('kpi-acknowledge', { version: approved.version }, 'KPI set acknowledged.')}>Acknowledge KPIs</Button>}
+      </div>}
+      {!approved && <p className="kpi-plan-metadata px-4 pb-4 text-xs text-gray-500">Performance review opens {dayText(data.settings.reviewDate)}.</p>}
+      <Modal open={discardOpen} onClose={() => {if(!busy)setDiscardOpen(false)}} title="Discard KPI revision" footer={<div className="flex justify-end gap-2"><Button variant="secondary" disabled={busy} onClick={() => setDiscardOpen(false)}>Keep draft</Button><Button disabled={busy} onClick={async()=>{if(await act('kpi-discard',{},'Draft changes discarded. Agreed targets are unchanged.'))setDiscardOpen(false)}}>Discard revision</Button></div>}><p>Discard only the proposed changes? The agreed targets and their history will remain unchanged.</p></Modal>
+
+      <Modal panelClassName="performance-kpi-dialog" open={changeDialog} onClose={() => setChangeDialog(false)} title="Request KPI changes"
         footer={<div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="secondary" onClick={() => setChangeDialog(false)}>Cancel</Button>
           <Button type="button" disabled={busy || !comment.trim()} onClick={async () => {
@@ -122,7 +162,7 @@ export default function PerformanceKpis({ data, act, busy, initialEditing = fals
           hint="Explain what needs to change so the employee or manager can update the KPI draft." />
       </Modal>
 
-      <Modal open={Boolean(history)} onClose={() => setHistory(null)} title="Progress history">
+      <Modal panelClassName="performance-kpi-dialog" open={Boolean(history)} onClose={() => setHistory(null)} title="Progress history">
         <h4 className="mb-3 font-semibold text-gray-900">{history?.item.description}</h4>
         <ol className="space-y-2">
           {[...(history?.logs || [])].reverse().map((entry, index) => (
@@ -134,26 +174,29 @@ export default function PerformanceKpis({ data, act, busy, initialEditing = fals
         </ol>
       </Modal>
 
-      <Modal open={ackOpen} onClose={() => setAckOpen(false)} title="Acknowledge review discussion"
+      <Modal panelClassName="performance-kpi-dialog" open={ackOpen} onClose={() => setAckOpen(false)} title="Acknowledge review discussion"
         footer={<div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="secondary" onClick={() => setAckOpen(false)}>Cancel</Button>
           <Button type="button" disabled={busy} onClick={async () => {
             if (await act('review-acknowledge', { comment: ack }, 'Review discussion acknowledged.')) setAckOpen(false)
           }}>Acknowledge discussion</Button>
         </div>}>
-        <p className="mb-3 text-sm text-gray-600">This records that the discussion took place. It does not indicate agreement with the rating.</p>
+        <p className="mb-3 text-sm text-gray-600">This confirms that the review discussion took place. It does not mean you agree with the rating.</p>
         <ExpandableTextarea label="Comment (optional)" value={ack} maxLength={3000} rows={4} onChange={setAck} />
       </Modal>
     </section>
   )
 }
 
-function KpiEditor({ initial, employeeId, busy, amending, canSubmit, cancel, save }) {
+function KpiEditor({ initial, approved, settings, employeeId, busy, amending, canSubmit, cancel, save }) {
   const [custom, setCustom] = useState(Boolean(initial?.custom))
   const [items, setItems] = useState(() => initial?.items?.length
-    ? initial.items.map(item => ({ ...blank(), ...item, key: item.id }))
+    ? initial.items.map(item => ({ ...blank(), ...item, ...(initial === approved ? {extensionReason: ''} : {}), key: item.id }))
     : [blank()])
+  const previousDeadline = item => approved?.items?.find(old => old.id === item.id)?.deadline || settings.end
+  const extending = item => Boolean(approved?.items?.some(old => old.id === item.id)) && (item.deadline || settings.end) > previousDeadline(item)
   const complete = items.length > 0 && items.every(item => item.description.trim() && item.target.trim() && !item.confirmationRequired)
+    && validKpiSchedule(items, settings, approved?.items)
   const positive = !custom || items.every(item => Number(item.weight) > 0)
   const total = items.reduce((sum, item) => sum + (Number(item.weight) || 0), 0)
   const valid = complete && positive && (!custom || Math.abs(total - 100) < 1e-9)
@@ -165,7 +208,7 @@ function KpiEditor({ initial, employeeId, busy, amending, canSubmit, cancel, sav
       ({ ...item, ...(custom ? { weight: Number(weight) } : {}) })) }, submit)
   }
   return (
-    <div className="space-y-4 p-4 sm:p-5">
+    <div className="kpi-plan-editor space-y-4 p-4 sm:p-5">
       <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-4">
         <h4 className="font-semibold text-indigo-950">Build a clear KPI plan</h4>
         <p className="mt-1 text-sm leading-6 text-indigo-900">Add one measurable result at a time. Describe the outcome, define how success will be measured, and add more rows as needed. The employee’s reporting manager reviews the submitted plan.</p>
@@ -186,14 +229,19 @@ function KpiEditor({ initial, employeeId, busy, amending, canSubmit, cancel, sav
           setItems(data.items.map(item => ({ ...blank(), ...item })))
         }} />
       </div>
-      <div className="divide-y divide-gray-100 rounded-xl border border-gray-200">
+      <div className="kpi-editor-rows divide-y divide-gray-100 rounded-xl border border-gray-200">
         {items.map((item, index) => (
-          <div key={item.key} className={`grid gap-3 p-3 ${custom ? 'md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_6rem_auto]' : 'md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)_auto]'}`}>
+          <div key={item.key} className="kpi-editor-row grid gap-3 p-4 md:grid-cols-2">
             <Field label={`KPI ${index + 1} description`}><input className={control} maxLength={280} placeholder="Example: Improve first-response time" value={item.description} onChange={e => setItem(item.key, 'description', e.target.value)} /></Field>
             <ExpandableTextarea label="Agreed target / measure" maxLength={3000} rows={4}
               placeholder="Define the target, measurement method, and review period."
               hint="Make the target measurable and clear to the employee and manager."
               value={item.target} onChange={value => setItem(item.key, 'target', value)} />
+            <div className="grid gap-3 sm:grid-cols-2 md:col-span-full">
+              <Field label="Start date *"><input aria-label={`KPI ${index + 1} start date`} className={control} type="date" min={settings.start} max={item.deadline || settings.end} value={item.startDate || settings.start} onChange={e => setItem(item.key, 'startDate', e.target.value)} /></Field>
+              <Field label="Completion deadline *"><input aria-label={`KPI ${index + 1} deadline`} className={control} type="date" min={item.startDate || settings.start} max={settings.end} value={item.deadline || settings.end} onChange={e => setItem(item.key, 'deadline', e.target.value)} /></Field>
+              {extending(item) && <div className="sm:col-span-2"><p className="mb-2 text-sm text-amber-900">Deadline extension: {dayText(previousDeadline(item))} → {dayText(item.deadline)}. The existing deadline stays active until approval.</p><ExpandableTextarea label="Extension reason (required)" rows={2} maxLength={3000} value={item.extensionReason || ''} onChange={value => setItem(item.key, 'extensionReason', value)} /></div>}
+            </div>
             {custom && <Field label="Weight %"><input className={control} type="number" min="0.01" max="100" step="0.01" value={item.weight} onChange={e => setItem(item.key, 'weight', e.target.value)} /></Field>}
             <Button type="button" variant="ghost" size="sm" className="self-end" aria-label={`Remove KPI ${index + 1}`} onClick={() => setItems(current => current.filter(row => row.key !== item.key))}>Remove</Button>
             {item.confirmationRequired && <label className="col-span-full flex gap-2 text-sm text-amber-900">
@@ -207,8 +255,8 @@ function KpiEditor({ initial, employeeId, busy, amending, canSubmit, cancel, sav
         <Button type="button" size="sm" variant="secondary" disabled={items.length >= 30} onClick={() => setItems(current => [...current, blank()])}>Add KPI</Button>
         <div className="flex flex-wrap justify-end gap-2">
           <Button type="button" variant="ghost" onClick={cancel}>Cancel</Button>
-          {!amending && <Button type="button" variant="secondary" disabled={busy || !positive} onClick={() => send(false)}>Save draft</Button>}
-          <Button type="button" disabled={busy || !valid || !canSubmit} onClick={() => send(true)}>{amending ? 'Publish changes' : 'Submit for approval'}</Button>
+          <Button type="button" variant="secondary" disabled={busy || !positive} onClick={() => send(false)}>Save draft</Button>
+          <Button type="button" disabled={busy || !valid || !canSubmit} onClick={() => send(true)}>{amending ? 'Submit revision for approval' : 'Submit for approval'}</Button>
         </div>
       </div>
     </div>
@@ -217,17 +265,17 @@ function KpiEditor({ initial, employeeId, busy, amending, canSubmit, cancel, sav
 
 function KpiTable({ items = [], custom, columns, rows }) {
   return (
-    <table className="w-full table-fixed text-left text-sm">
+    <table className="kpi-data-table w-full table-fixed text-left text-sm">
       <thead className="hidden border-b border-gray-100 bg-gray-50 text-xs font-semibold text-gray-600 md:table-header-group">
-        <tr><th className="w-[25%] p-4">KPI description</th><th className="p-4">Agreed target / measure</th>
-          {custom && <th className="w-24 p-4">Weightage</th>}
-          {columns.map(label => <th key={label} className={`p-4 ${label === 'Evidence / Comments' ? 'w-[26%]' : 'w-[21%]'}`}>{label}</th>)}</tr>
+        <tr><th data-kpi-column="description" className="w-[25%] p-4">KPI Description</th><th data-kpi-column="target" className="p-4">Agreed Target / Measure</th>
+          {custom && <th data-kpi-column="weight" className="w-24 p-4">Weightage</th>}
+          {columns.map(label => <th key={label} data-kpi-column={label === 'Progress' ? 'progress' : label === 'Evidence / Comments' ? 'evidence' : 'other'} className={`p-4 ${label === 'Evidence / Comments' ? 'w-[26%]' : 'w-[21%]'}`}>{label}</th>)}</tr>
       </thead>
       <tbody className="divide-y divide-gray-100">
         {items.map(item => (
           <tr key={item.id} className="grid gap-3 p-4 md:table-row md:p-0">
             <KpiCell label="KPI description"><p className="font-semibold text-gray-900">{item.description}</p></KpiCell>
-            <KpiCell label="Agreed target / measure"><p className="whitespace-pre-wrap leading-5 text-gray-700">{item.target}</p></KpiCell>
+            <KpiCell label="Agreed target / measure"><p className="whitespace-pre-wrap leading-5 text-gray-700">{item.target}</p><div className="mt-2 text-xs text-gray-600"><p>Start: {item.startDate ? dayText(item.startDate) : 'Cycle start'} · Deadline: {item.deadline ? dayText(item.deadline) : 'Cycle end'}</p>{item.originalDeadline && item.originalDeadline !== item.deadline && <p>Original deadline: {dayText(item.originalDeadline)}</p>}{item.previousDeadline && <p>Extended from {dayText(item.previousDeadline)} · Reason: {item.extensionReason}</p>}</div></KpiCell>
             {custom && <KpiCell label="Weightage">{item.weight}%</KpiCell>}
             {rows?.(item)}
           </tr>
@@ -255,7 +303,7 @@ function ProgressCells({ item, latest, editable, onSave, histories, openHistory,
     <KpiCell label="Evidence / comments">
       {editable ? (
         <div className="space-y-2">
-          <textarea aria-label={`Evidence for ${item.description}`} className={control} placeholder="Optional note" rows={2} maxLength={3000}
+          <textarea aria-label={`Evidence for ${item.description}`} className={control} placeholder="Add progress comments or supporting evidence" rows={2} maxLength={3000}
             value={note ?? latest?.comment ?? ''} onChange={event => setNote(event.target.value)} />
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" size="sm" disabled={busy || !(status || latest?.status)} onClick={async () => {
@@ -275,7 +323,7 @@ function ProgressCells({ item, latest, editable, onSave, histories, openHistory,
 function ReviewTable({ data, approved, act, busy, onAcknowledge }) {
   const review = data.cycle.review || {}
   const snapshot = review.snapshot || approved
-  const editable = data.managerEdit && data.reviewOpen
+  const editable = data.managerEdit && data.reviewOpen && (!review.status || review.status === 'DRAFT')
   const scale = review.scale || data.settings.scale
   const [ratings, setRatings] = useState(review.ratings || {})
   const [recommendation, setRecommendation] = useState(review.recommendation || '')
@@ -309,7 +357,7 @@ function ReviewTable({ data, approved, act, busy, onAcknowledge }) {
           <p className="text-xs font-semibold text-indigo-800">Final overall rating</p>
           <p className="mt-1 text-lg font-semibold text-gray-900">{review.finalRating} · {optionLabel(review.finalRating)}</p>
         </div>}
-        {review.status && <Status value={review.status} />}
+        {review.status && <Status value={review.status} label={performanceReviewLabels[review.status]} />}
       </div>
       <KpiTable items={snapshot.items} custom={snapshot.custom} columns={['Manager rating (1–3)', 'Evidence / Comments']}
         rows={item => <>
@@ -356,7 +404,7 @@ function ReviewTable({ data, approved, act, busy, onAcknowledge }) {
             rows={4} maxLength={3000} value={reason} onChange={setReason} />
           <div className="flex justify-end">
             <Button type="button" disabled={busy || !finalRating || (review.recommendation && Number(finalRating) !== review.recommendation && !reason.trim())}
-              onClick={() => act('review-release', { finalRating: Number(finalRating), reason }, 'Final review released to the employee.')}>Release final review</Button>
+              onClick={() => act('review-release', { finalRating: Number(finalRating), reason }, 'Review approved and shared with the employee.')}>Approve and share review</Button>
           </div>
         </>}
         {released && review.calibrationReason && <p className="whitespace-pre-wrap text-sm text-gray-700">{review.calibrationReason}</p>}

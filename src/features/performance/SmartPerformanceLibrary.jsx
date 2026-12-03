@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Listbox } from '@headlessui/react'
 import { CheckCircleIcon, DocumentArrowUpIcon, EnvelopeIcon, PlusIcon, SparklesIcon, TrashIcon, UserPlusIcon } from '@heroicons/react/24/outline'
 import Button from '../../components/common/Button'
 import Combobox from '../../components/common/Combobox'
@@ -7,8 +8,42 @@ import Modal from '../../components/common/Modal'
 import PageHeader from '../../components/common/PageHeader'
 import api from '../../services/api'
 import { apiError, base, control, dayText, Empty, ExpandableTextarea, Field, jdFields, latest, LoadState, panel, PerformanceNav, Status, usePerformance } from './SmartPerformanceUi'
+import { performancePeople } from './performance-workspace'
 
-function ReportingManagerSelect({ employeeId, managerId, managerName, roleValue, onChange }) {
+const editableJdFields = jdFields.filter(([key]) => !['responsibleFor', 'workConditions', 'successMeasures'].includes(key))
+const degreeOptions = ['None', 'High school / Secondary school', 'Diploma', 'BA', 'BSc', 'BCom', 'BBA', 'BE / BTech', 'BCA', 'MA', 'MSc', 'MCom', 'MBA', 'ME / MTech', 'MCA', 'PhD', 'Professional certification', 'Equivalent practical experience']
+
+function QualificationsSelect({ value = '', onChange }) {
+  // Keep the saved JD text format, including custom or AI-generated requirements.
+  const lines = value.split('\n')
+  const selected = degreeOptions.filter(option => lines.includes(option))
+  const custom = lines.filter(line => !degreeOptions.includes(line)).join('\n')
+  const update = (degrees, text) => onChange([...degrees, ...(text ? [text] : [])].join('\n'))
+  function selectDegrees(degrees) {
+    if (degrees.includes('None') && !selected.includes('None')) onChange('None')
+    else update(degrees.filter(degree => degree !== 'None'), custom)
+  }
+  return <div className="space-y-2">
+    <Listbox value={selected} onChange={selectDegrees} multiple>
+      <Listbox.Label className="block text-sm font-medium text-gray-700">Qualifications</Listbox.Label>
+      <div className="relative">
+        <Listbox.Button className={`${control} flex items-center justify-between gap-2 text-left`}>
+          <span className="truncate">{selected.length ? selected.join(', ') : 'Select degrees / qualifications'}</span><span aria-hidden="true">▾</span>
+        </Listbox.Button>
+        <Listbox.Options className="absolute z-[60] mt-1 max-h-56 w-full overflow-auto rounded-lg border border-gray-200 bg-white p-1 text-sm shadow-lg focus:outline-none">
+          {degreeOptions.map(option => <Listbox.Option key={option} value={option} className={({ active }) => `cursor-pointer rounded-md px-3 py-2 ${active ? 'bg-indigo-50 text-indigo-900' : 'text-gray-700'}`}>
+            {({ selected: checked }) => <span className="flex items-center gap-2"><span aria-hidden="true" className="w-4">{checked ? '✓' : ''}</span>{option}</span>}
+          </Listbox.Option>)}
+        </Listbox.Options>
+      </div>
+    </Listbox>
+    <label className="block text-xs text-gray-500">Additional qualifications
+      <textarea rows={2} maxLength={6000} className={`${control} mt-1 resize-y`} value={custom} placeholder="Other degree, specialisation or certification" onChange={event => update(event.target.value.trim() ? selected.filter(degree => degree !== 'None') : selected, event.target.value)} />
+    </label>
+  </div>
+}
+
+function ReportingManagerSelect({ employeeId, managerId, managerName, roleValue, selectedManagerId, onChange, disabled = false, onPendingChange }) {
   const [employees, setEmployees] = useState([])
   const [selectedId, setSelectedId] = useState(employeeId ? String(managerId || '') : '')
   const [loading, setLoading] = useState(true)
@@ -23,14 +58,13 @@ function ReportingManagerSelect({ employeeId, managerId, managerName, roleValue,
     }).finally(() => { if (live) setLoading(false) })
     return () => { live = false }
   }, [])
-  const options = employees.filter(employee => String(employee.id) !== String(employeeId))
+  const options = employees.filter(employee => String(employee.id) !== String(employeeId) && employee.active !== false && employee.isActive !== false)
   useEffect(() => {
     if (employeeId) setSelectedId(String(managerId || ''))
     else {
-      const match = employees.find(employee => (employee.fullName || [employee.firstName, employee.lastName].filter(Boolean).join(' ') || employee.name || '').toLowerCase() === String(roleValue || '').trim().toLowerCase())
-      setSelectedId(match ? String(match.id) : roleValue ? '__existing__' : '')
+      setSelectedId(selectedManagerId ? String(selectedManagerId) : roleValue ? '__existing__' : '')
     }
-  }, [employeeId, managerId, employees, roleValue])
+  }, [employeeId, managerId, selectedManagerId, roleValue])
   async function select(event) {
     const id = event.target.value
     const manager = options.find(employee => String(employee.id) === id)
@@ -40,6 +74,7 @@ function ReportingManagerSelect({ employeeId, managerId, managerName, roleValue,
       return
     }
     setSaving(true)
+    onPendingChange?.(true)
     setError('')
     try {
       const { data } = await api.put(`${base}/employees/${employeeId}/manager`, { managerId: id ? Number(id) : null })
@@ -49,13 +84,15 @@ function ReportingManagerSelect({ employeeId, managerId, managerName, roleValue,
       setError(apiError(failure, 'Could not update the reporting manager.'))
     } finally {
       setSaving(false)
+      onPendingChange?.(false)
     }
   }
   return <div>
-    <label className="block text-sm font-medium text-gray-700">Reporting to</label>
-    <select aria-label="Reporting to" className={`${control} mt-1`} value={selectedId} onChange={select} disabled={loading || saving}>
+    <label className="block text-sm font-medium text-gray-700">Reporting manager <span className="text-red-600">*</span></label>
+    <select aria-label="Reporting manager" aria-required="true" className={`${control} mt-1`} value={selectedId} onChange={select} disabled={disabled || loading || saving}>
       <option value="">{loading ? 'Loading employees…' : 'Select a reporting manager'}</option>
-      {selectedId === '__existing__' && <option value="__existing__" disabled>{roleValue}</option>}
+      {selectedId === '__existing__' && <option value="__existing__" disabled>{roleValue} — select a manager to confirm</option>}
+      {!employeeId && selectedManagerId && !options.some(employee => String(employee.id) === String(selectedManagerId)) && <option value={selectedManagerId}>{roleValue || 'Saved reporting manager'}</option>}
       {employeeId && managerId && !options.some(employee => String(employee.id) === String(managerId)) && <option value={managerId}>{managerName || 'Current reporting manager'}</option>}
       {options.map(employee => <option key={employee.id} value={employee.id}>{employee.fullName || [employee.firstName, employee.lastName].filter(Boolean).join(' ') || employee.name}</option>)}
     </select>
@@ -67,10 +104,10 @@ function ReportingManagerSelect({ employeeId, managerId, managerName, roleValue,
 export function JobDescriptionFields({ values, onChange, employeeId, managerId, managerName, onManagerAssigned }) {
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      {jdFields.map(([key, label]) => <div key={key} className={['responsibilities', 'qualifications', 'skills', 'successMeasures'].includes(key) ? 'sm:col-span-2' : ''}>
-        {key === 'reportingTo' ? <ReportingManagerSelect employeeId={employeeId} managerId={managerId} managerName={managerName} roleValue={values?.reportingTo}
-          onChange={(manager, persisted) => { onChange({ ...values, reportingTo: manager.manager }); if (persisted) onManagerAssigned?.(manager) }} />
-          : <ExpandableTextarea label={label} rows={key === 'responsibilities' ? 7 : key === 'experience' || key === 'workConditions' ? 3 : 4} maxLength={6000}
+      {editableJdFields.filter(([key]) => key !== 'reportingTo').map(([key, label]) => <div key={key} className={['responsibilities', 'skills'].includes(key) ? 'sm:col-span-2' : ''}>
+        {key === 'qualifications' ? <QualificationsSelect value={values?.qualifications} onChange={value => onChange({ ...values, qualifications: value })} />
+          : key === 'experience' ? <label className="block text-sm font-medium text-gray-700">{label}<textarea aria-label={label} rows={2} maxLength={6000} className={`${control} mt-1 resize-y font-normal`} placeholder="e.g. 2–4 years in a similar role" value={values?.experience ?? ''} onChange={event => onChange({ ...values, experience: event.target.value })} /></label>
+          : <ExpandableTextarea label={label} rows={key === 'responsibilities' ? 7 : 4} maxLength={6000}
             placeholder={key === 'purpose' ? 'Why this role exists and the outcomes it owns' : key === 'responsibleFor' ? 'Main areas of ownership' : key === 'responsibilities' ? 'List the key duties and expected outcomes' : key === 'qualifications' ? 'Required education, certifications, and equivalent experience. State only confirmed requirements.' : key === 'experience' ? 'Relevant experience expected for the role. Confirm years or level with the hiring manager if unspecified.' : key === 'skills' ? 'Role-specific technical, functional, communication, and leadership skills.' : key === 'workConditions' ? 'Work location, schedule, travel, physical requirements, or environment, where applicable.' : key === 'successMeasures' ? 'Describe the outcomes that define good performance. Avoid inventing numeric targets.' : 'Write clear, specific details.'}
             hint="Write specific, outcome-focused details."
             value={values?.[key] ?? ''} onChange={value => onChange({ ...values, [key]: value })} />}
@@ -79,27 +116,31 @@ export function JobDescriptionFields({ values, onChange, employeeId, managerId, 
   )
 }
 
-export function DraftTools({ employeeId, roleId, type = 'jd', sourceText, currentFields, onGenerate, onUpload }) {
+export function DraftTools({ employeeId, roleId, type = 'jd', sourceText, currentFields, onGenerate, onUpload, allowGenerate = true, onPendingChange }) {
   const [generating, setGenerating] = useState(false)
   const [open, setOpen] = useState(false)
-  const [fields, setFields] = useState({ industry: '', industryDetails: '', roleLevel: '', workArrangement: '', workLocation: '', employmentType: '', teamResponsibilities: '', requiredQualifications: '', requiredSkills: '', toolsContext: '' })
+  const [fields, setFields] = useState({ industry: '', industryDetails: '', roleLevel: '', workArrangement: '', workLocation: '', employmentType: '', teamResponsibilities: '', requiredQualifications: '' })
   const [error, setError] = useState('')
   const [uploading, setUploading] = useState(false)
   const input = useRef(null)
+  const operation = useRef(false)
   const params = employeeId ? { employeeId } : { roleId }
   const hasCurrentContent = ['purpose', 'responsibleFor', 'responsibilities', 'qualifications', 'experience', 'skills', 'workConditions', 'successMeasures']
     .some(key => String(currentFields?.[key] || '').trim())
   const hasSource = Boolean(sourceText?.trim() || hasCurrentContent)
-  const requiredContext = ['industry', 'roleLevel', 'workArrangement', 'workLocation', 'employmentType', 'teamResponsibilities', 'requiredQualifications', 'requiredSkills', 'toolsContext']
+  const requiredContext = ['industry', 'roleLevel', 'workArrangement', 'workLocation', 'employmentType', 'teamResponsibilities', 'requiredQualifications']
   const canGenerateJd = hasSource
     ? (fields.industry !== 'Other' || fields.industryDetails.trim())
     : requiredContext.every(key => String(fields[key] || '').trim()) && (fields.industry !== 'Other' || fields.industryDetails.trim())
 
   async function generate(event) {
     event.preventDefault()
+    if (operation.current) return
     setError('')
     if (type === 'jd' && !canGenerateJd) { setError('Complete the required role details first. If a detail is unknown, enter “Not specified — confirm with the hiring manager.”'); return }
+    operation.current = true
     setGenerating(true)
+    onPendingChange?.(true)
     try {
       const { data } = await api.post(`${base}/draft/${type}`, { ...fields, sourceText: sourceText || '', currentFields: currentFields || {} }, { params })
       onGenerate(data)
@@ -107,7 +148,9 @@ export function DraftTools({ employeeId, roleId, type = 'jd', sourceText, curren
     } catch (error) {
       setError(apiError(error, 'Could not generate a draft. Retry or enter it manually.'))
     } finally {
+      operation.current = false
       setGenerating(false)
+      onPendingChange?.(false)
     }
   }
 
@@ -115,21 +158,31 @@ export function DraftTools({ employeeId, roleId, type = 'jd', sourceText, curren
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
+    if (operation.current) return
     if (file.size > 2 * 1024 * 1024) {
       setError('Choose a file no larger than 2 MB.')
       return
     }
+    if (!/\.(txt|docx)$/i.test(file.name)) {
+      setError('Choose a TXT or DOCX file no larger than 2 MB.')
+      return
+    }
+    operation.current = true
     setUploading(true)
+    onPendingChange?.(true)
     setError('')
     try {
       const form = new FormData()
       form.set('file', file)
       const { data } = await api.post(`${base}/upload`, form, { params })
+      if (typeof data.text !== 'string' || !data.text.trim() || data.text.length > 16000) throw new Error('Invalid extracted JD content')
       onUpload(data.text)
     } catch (error) {
       setError(apiError(error, 'Could not import this document. You can paste its text instead.'))
     } finally {
+      operation.current = false
       setUploading(false)
+      onPendingChange?.(false)
     }
   }
 
@@ -139,17 +192,18 @@ export function DraftTools({ employeeId, roleId, type = 'jd', sourceText, curren
       <div className="flex flex-wrap gap-2">
         {onUpload && <>
           <input ref={input} type="file" accept=".txt,.docx" className="hidden" onChange={upload} />
-          <Button type="button" variant="secondary" loading={uploading} onClick={() => input.current.click()}>
+          <Button type="button" variant="secondary" loading={uploading} disabled={uploading || generating} onClick={() => input.current.click()}>
             <DocumentArrowUpIcon className="mr-1.5 size-4" aria-hidden="true" /> Upload JD
           </Button>
         </>}
-        <Button type="button" variant="secondary" onClick={() => { setError(''); setOpen(true) }}>
+        {allowGenerate && <Button type="button" variant="secondary" disabled={uploading || generating} onClick={() => { setError(''); setOpen(true) }}>
           <SparklesIcon className="mr-1.5 size-4" aria-hidden="true" /> {type === 'kpi' ? 'Generate KPIs' : 'Generate JD'}
-        </Button>
+        </Button>}
       </div>
-      <Modal open={open} size={type === 'jd' ? 'lg' : 'md'} onClose={() => { if (!generating) { setOpen(false); setError('') } }} title={type === 'kpi' ? 'Generate KPI draft' : 'Generate job description'}
+      {uploading && <p role="status" className="mt-2 text-sm text-gray-600">Scanning your document securely. This may take up to a minute. Please don’t upload it again.</p>}
+      <Modal panelClassName={type === 'kpi' ? 'performance-kpi-dialog' : ''} open={open} size={type === 'jd' ? 'lg' : 'md'} onClose={() => { if (!generating) { setOpen(false); setError('') } }} title={type === 'kpi' ? 'Generate KPI suggestions' : 'Generate job description'}
         footer={<div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="secondary" disabled={generating} onClick={() => { setOpen(false); setError('') }}>Cancel</Button>
-          <Button type="submit" form={`performance-generate-${type}`} loading={generating} disabled={generating || (type === 'jd' && !canGenerateJd)}>Generate draft</Button></div>}>
+          <Button type="submit" form={`performance-generate-${type}`} loading={generating} disabled={generating || (type === 'jd' && !canGenerateJd)}>{type === 'jd' ? 'Generate JD' : 'Generate KPI suggestions'}</Button></div>}>
         <form id={`performance-generate-${type}`} onSubmit={generate} className="space-y-4">
           <p className="text-sm text-gray-600">{type === 'kpi' ? 'Uses the published job description and available department measures. You’ll confirm the targets before submitting.' : hasSource ? 'AI will use the uploaded document and existing JD fields as its source, then complete the full JD. Add extra context only if needed.' : 'AI will draft every JD section. Provide the role details below; if something is unknown, mark it for manager confirmation.'}</p>
           <LoadState error={error} />
@@ -181,13 +235,7 @@ export function DraftTools({ employeeId, roleId, type = 'jd', sourceText, curren
             <ExpandableTextarea required label="Required qualifications and experience *" rows={3} maxLength={2000}
               placeholder="List confirmed education, certifications, licenses, and experience requirements, or state that they need manager confirmation."
               value={fields.requiredQualifications} onChange={value => setFields({ ...fields, requiredQualifications: value })} />
-            <ExpandableTextarea required label="Required skills and competencies *" rows={3} maxLength={2000}
-              placeholder="List confirmed functional, communication, leadership, and role-specific skills, or state that they need manager confirmation."
-              value={fields.requiredSkills} onChange={value => setFields({ ...fields, requiredSkills: value })} />
-            <ExpandableTextarea required label="Tools, systems and programming languages *" rows={3} maxLength={1500}
-              hint="List confirmed items or enter Not applicable / Not specified — confirm with the hiring manager."
-              placeholder="For example: confirmed software, systems, programming languages, tools, or certifications."
-              value={fields.toolsContext} onChange={value => setFields({ ...fields, toolsContext: value })} />
+            <p className="rounded-lg bg-indigo-50 p-3 text-sm text-indigo-900">AI will draft role-relevant skills from the job position and the details above. Review the suggested skills and tools before using this JD.</p>
             <p className="text-xs text-gray-500">* Required before generation. Use “Not specified — confirm with the hiring manager” when a detail is unknown so the AI does not invent it.</p>
           </> : <ExpandableTextarea label={type === 'jd' ? 'Additional context (optional)' : 'Industry or company context'} rows={3} maxLength={1500}
             placeholder={hasSource ? 'Add only information that is missing from the uploaded JD or existing draft.' : undefined}
@@ -198,27 +246,51 @@ export function DraftTools({ employeeId, roleId, type = 'jd', sourceText, curren
   )
 }
 
-export function JobDescriptionEditor({ fields, employeeId, managerEmployeeId, roleId, managerId, managerName, onManagerAssigned, onSave, busy, children }) {
-  const [values, setValues] = useState(fields || {})
-  const [uploadText, setUploadText] = useState('')
-  const [uploaded, setUploaded] = useState(false)
+export function JobDescriptionEditor({ fields, employeeId, managerEmployeeId, roleId, managerId, managerName, onManagerAssigned, onSave, busy, canSave = true, publishLabel = 'Make available', draftLabel = 'Save draft', children }) {
+  const [values, setValues] = useState(() => ({ ...fields, ...((employeeId || managerEmployeeId) && managerId ? { reportingManagerId: managerId, reportingTo: managerName || fields?.reportingTo || '' } : {}) }))
+  const [pendingImport, setPendingImport] = useState(null)
+  const [processing, setProcessing] = useState(false)
+  const [assigningManager, setAssigningManager] = useState(false)
+  const documentMode = typeof values.documentText === 'string'
+  const documentReady = Boolean(values.documentText?.trim()) && values.documentText.length <= 16000
+  const managerReady = Number(values.reportingManagerId) > 0
+  const publishReady = managerReady && (documentMode ? documentReady : ['purpose', 'reportingTo', 'responsibilities'].every(key => values[key]?.trim()))
+  const locked = busy || processing || assigningManager
+  function uploadedValues(text) { return { documentText: text, reportingTo: values.reportingTo || '', ...(managerReady ? { reportingManagerId: values.reportingManagerId } : {}) } }
+  function acceptUpload(text) {
+    const hasContent = Object.entries(values).some(([key, value]) => key !== 'reportingTo' && typeof value === 'string' && value.trim())
+    if (hasContent) setPendingImport(text)
+    else setValues(uploadedValues(text))
+  }
   return (
     <div className="space-y-4">
-      <DraftTools employeeId={employeeId} roleId={roleId} sourceText={uploadText} currentFields={values} onGenerate={setValues}
-        onUpload={text => { setUploadText(text); setUploaded(true) }} />
-      {uploaded && <p role="status" className="rounded-lg bg-indigo-50 p-3 text-sm text-indigo-800">The document text is ready as the AI source. Choose Generate JD to turn it into a complete, structured JD; details already in the file don’t need to be entered again.</p>}
+      <ReportingManagerSelect employeeId={employeeId || managerEmployeeId} managerId={managerId} managerName={managerName}
+        selectedManagerId={values.reportingManagerId} roleValue={values.reportingTo} disabled={locked} onPendingChange={setAssigningManager}
+        onChange={(manager, persisted) => { setValues(current => ({ ...current, reportingTo: manager.manager, reportingManagerId: manager.managerId ? Number(manager.managerId) : null })); if (persisted) onManagerAssigned?.(manager) }} />
+      {!managerReady && <p className="text-xs text-amber-700">Choose a reporting manager before sharing the JD. You can save your work for later.</p>}
+      <DraftTools employeeId={employeeId} roleId={roleId} currentFields={values} onGenerate={generated => setValues(current => ({ ...generated, reportingTo: current.reportingTo || '', reportingManagerId: current.reportingManagerId }))}
+        allowGenerate={!documentMode} onPendingChange={setProcessing} onUpload={acceptUpload} />
       {children}
-      <JobDescriptionFields values={values} onChange={setValues} employeeId={employeeId || managerEmployeeId} managerId={managerId} managerName={managerName} onManagerAssigned={onManagerAssigned} />
+      {documentMode ? <div className="space-y-2">
+        <p role="status" className="text-sm text-emerald-700">Your document is ready. Review it below, then choose Save draft or the main action button.</p>
+        <ExpandableTextarea label="Uploaded JD content" rows={18} maxLength={16000} value={values.documentText}
+          onChange={text => setValues({ ...values, documentText: text })} hint="The document text is included. Images and document layout are not copied." />
+      </div> : <JobDescriptionFields values={values} onChange={setValues} employeeId={employeeId || managerEmployeeId} managerId={managerId} managerName={managerName} onManagerAssigned={onManagerAssigned} />}
       <div className="flex flex-wrap justify-end gap-2">
-        <Button type="button" variant="secondary" disabled={busy} onClick={() => onSave(values, false)}>Save draft</Button>
-        <Button type="button" disabled={busy || jdFields.some(([name]) => !values[name]?.trim())} onClick={() => onSave(values, true)}>Publish JD</Button>
+        <Button type="button" variant="secondary" disabled={locked || !canSave || pendingImport !== null || documentMode && !documentReady} onClick={() => onSave(values, false)}>{draftLabel}</Button>
+        <Button type="button" disabled={locked || !canSave || pendingImport !== null || !publishReady} onClick={() => onSave(values, true)}>{publishLabel}</Button>
       </div>
+      <Modal open={pendingImport !== null} onClose={() => setPendingImport(null)} title="Replace the current JD content?" size="lg"
+        footer={<div className="flex flex-wrap justify-end gap-2"><Button variant="secondary" onClick={() => setPendingImport(null)}>Keep current content</Button><Button onClick={() => { setValues(uploadedValues(pendingImport)); setPendingImport(null) }}>Use uploaded JD</Button></div>}>
+        <p className="mb-3 text-sm text-gray-600">This replaces the content in the current editor. The current JD stays unchanged until you apply your changes.</p>
+        <Field label="Uploaded content preview"><textarea className={control} readOnly rows={12} value={pendingImport || ''} /></Field>
+      </Modal>
     </div>
   )
 }
 
 export function JDView({ version, title, company, employee, department }) {
-  if (!version) return <Empty>No published job description yet.</Empty>
+  if (!version) return <Empty>No current JD yet.</Empty>
   return <article className="overflow-hidden rounded-xl border border-gray-200 bg-white">
     <header className="border-b border-indigo-100 bg-gradient-to-r from-indigo-50 to-white p-5 sm:p-7">
       <p className="text-xs font-bold tracking-[0.16em] text-indigo-700">JOB DESCRIPTION</p>
@@ -226,17 +298,18 @@ export function JDView({ version, title, company, employee, department }) {
       <p className="mt-1 text-sm text-gray-600">{[company, department].filter(Boolean).join(' · ')}</p>
       <dl className="mt-5 grid gap-3 text-sm sm:grid-cols-2">
         {employee && <div><dt className="text-xs font-medium text-gray-500">Employee</dt><dd className="mt-1 font-semibold text-gray-800">{employee}</dd></div>}
-        <div><dt className="text-xs font-medium text-gray-500">Document version</dt><dd className="mt-1 font-semibold text-gray-800">Version {version.version} · {dayText(version.at)}</dd></div>
+        {version.fields?.documentText && version.fields?.reportingTo && <div><dt className="text-xs font-medium text-gray-500">Reporting manager</dt><dd className="mt-1 font-semibold text-gray-800">{version.fields.reportingTo}</dd></div>}
+        <div><dt className="text-xs font-medium text-gray-500">{version.version==='Draft'?'Status':'Updated'}</dt><dd className="mt-1 font-semibold text-gray-800">{version.version==='Draft'?'Draft':dayText(version.at)}</dd></div>
       </dl>
     </header>
-    <dl className="grid gap-5 p-5 sm:grid-cols-2 sm:gap-6 sm:p-7">
+    {version.fields?.documentText ? <section className="p-5 sm:p-7"><h3 className="mb-3 text-sm font-semibold text-gray-700">Job description content</h3><p className="whitespace-pre-wrap wrap-anywhere text-sm leading-7 text-gray-700">{version.fields.documentText}</p></section> : <dl className="grid gap-5 p-5 sm:grid-cols-2 sm:gap-6 sm:p-7">
       {jdFields.map(([key, label]) => (
         <div key={key} className={['responsibilities', 'responsibleFor', 'qualifications', 'skills', 'successMeasures'].includes(key) ? 'sm:col-span-2' : ''}>
           <dt className="border-b border-gray-100 pb-2 text-xs font-bold uppercase tracking-wide text-gray-500">{label}</dt>
           <dd className="mt-3 whitespace-pre-wrap wrap-anywhere text-sm leading-7 text-gray-700">{version.fields?.[key] || '—'}</dd>
         </div>
       ))}
-    </dl>
+    </dl>}
   </article>
 }
 
@@ -256,13 +329,6 @@ export function PerformanceLibrary() {
   const [emailNote, setEmailNote] = useState('')
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [editingJd, setEditingJd] = useState(false)
-  const [newPositionOpen, setNewPositionOpen] = useState(false)
-  const [positionName, setPositionName] = useState('')
-  const [departmentId, setDepartmentId] = useState('')
-  const [departments, setDepartments] = useState([])
-  const [departmentsLoading, setDepartmentsLoading] = useState(false)
-  const [positionBusy, setPositionBusy] = useState(false)
-  const [positionError, setPositionError] = useState('')
   const [createJdOpen, setCreateJdOpen] = useState(false)
   const [createJdPosition, setCreateJdPosition] = useState('')
   const [employeeSearch, setEmployeeSearch] = useState('')
@@ -290,44 +356,6 @@ export function PerformanceLibrary() {
   const selectedDraft = selected?.document?.draft
   const savedJd = Boolean(selectedPublished || selectedDraft)
   const previewVersion = selectedPublished || (selectedDraft ? { version: 'Draft', fields: selectedDraft } : null)
-
-  async function openCreatePosition() {
-    setPositionName('')
-    setDepartmentId('')
-    setPositionError('')
-    setNewPositionOpen(true)
-    setDepartmentsLoading(true)
-    try {
-      const { data } = await api.get('/departments')
-      setDepartments(Array.isArray(data) ? data : data?.content || [])
-    } catch (error) {
-      setPositionError(apiError(error, 'Could not load departments.'))
-    } finally {
-      setDepartmentsLoading(false)
-    }
-  }
-
-  async function createPosition(event) {
-    event.preventDefault()
-    if (!positionName.trim() || !departmentId) return
-    setPositionBusy(true)
-    setPositionError('')
-    try {
-      const { data: created } = await api.post('/job-positions', {
-        name: positionName.trim(), department: { id: Number(departmentId) },
-      })
-      setRoleId(`position-${created.id}`)
-      setAssignTo('')
-      setEditingJd(true)
-      setNewPositionOpen(false)
-      setStatus(`Job position “${created.name}” created. Add its job description below.`)
-      resource.retry()
-    } catch (error) {
-      setPositionError(apiError(error, 'Could not create the job position.'))
-    } finally {
-      setPositionBusy(false)
-    }
-  }
 
   function openPositionJd(role, action = 'manage') {
     setRoleId(role.id)
@@ -415,7 +443,7 @@ export function PerformanceLibrary() {
       const { data: record } = await api.get(`${base}/employees/${assignTo}`)
       await api.post(`${base}/employees/${assignTo}/jd-assign`, { revision: record.revision, values: { roleId: selected.id } })
       overview.retry()
-      setStatus('Assigned as an employee draft. Open the employee record to edit or publish it.')
+      setStatus('Saved for review. Open the employee’s JD and apply the changes when ready.')
       setAssignTo('')
     } catch (error) {
       setError(apiError(error, 'Could not assign the job description.'))
@@ -427,15 +455,14 @@ export function PerformanceLibrary() {
   return (
     <>
       <PageHeader title="JD Library" subtitle="Create and maintain reusable job descriptions by job position."
-        actions={canEditLibrary && <><Link to={`/performance/library/create${viewAs === 'HR' ? '' : '?viewAs=' + viewAs}`} className="inline-flex items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700">Create JD</Link>
-          <Button type="button" variant="secondary" onClick={openCreatePosition}><PlusIcon className="mr-1.5 size-4" aria-hidden="true" />Create job position</Button></>} />
+        actions={canEditLibrary && <Link to={`/performance/library/create${viewAs === 'HR' ? '' : '?viewAs=' + viewAs}`} className="inline-flex items-center justify-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700">Create master JD</Link>} />
       <PerformanceNav editor hr={overview.data?.hr} />
       {overview.data?.hr && viewAs !== 'HR' && <div role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
         Previewing the {viewAs} view in read-only mode. Your signed-in account and permissions have not changed.
       </div>}
       <LoadState {...resource} />
       {data && <div className="mb-4 rounded-xl border border-indigo-100 bg-indigo-50 p-4 text-sm leading-6 text-indigo-950">
-        <strong>How job descriptions are assigned</strong><p className="mt-1">Create a JD for a job position such as Sales Executive. The employee must already have that position on their profile. Assign the published JD to eligible employees below; each employee receives an editable draft.</p>
+        <strong>How job descriptions are assigned</strong><p className="mt-1">Create a reusable JD for a job position, choose the employees, then review and apply it on each employee’s record.</p>
       </div>}
       {data && <div className="space-y-4">
         <section className={`${panel} overflow-hidden`}>
@@ -459,7 +486,7 @@ export function PerformanceLibrary() {
                     <td className="px-4 py-3 text-gray-600">{positionEmployees.length}</td>
                     <td className="px-4 py-3">{published ? <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs font-semibold text-gray-700">v{published.version}</span> : role.document?.draft ? <Status value="DRAFT" /> : <span className="text-gray-400">—</span>}</td>
                     <td className="px-4 py-3"><div className="flex flex-wrap items-center gap-1">
-                      {canEditLibrary && !isLegacy && <Link to={`/performance/library/create?position=${encodeURIComponent(role.id)}`} className="rounded-md px-2 py-1 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">{published || role.document?.draft ? 'Edit' : 'Create JD'}</Link>}
+                      {canEditLibrary && !isLegacy && <Link to={`/performance/library/create?position=${encodeURIComponent(role.id)}`} className="rounded-md px-2 py-1 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">{published || role.document?.draft ? 'Edit' : 'Create master JD'}</Link>}
                       {(published || role.document?.versions?.length) && <Link to={`/performance/library/history?position=${encodeURIComponent(role.id)}`} className="rounded-md px-2 py-1 text-sm font-semibold text-indigo-700 hover:bg-indigo-50">History</Link>}
                       {canEditLibrary && !isLegacy && <button type="button" disabled={!published || !assignable}
                         title={!published ? 'Publish the master JD before assigning it.' : !assignable ? 'No eligible employees have this job position.' : undefined}
@@ -472,14 +499,14 @@ export function PerformanceLibrary() {
               </tbody>
             </table>
           </div>
-          {!shown.length && <Empty>No matching job positions. Create a job position first, then create its JD.</Empty>}
+          {!shown.length && <Empty>No matching job positions. Choose Create master JD to select an existing position or add a new position and department while saving its JD.</Empty>}
         </section>
         {selected ? <section ref={detailsRef} className={`${panel} space-y-4 p-4 sm:p-6`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div><h2 className="text-lg font-semibold text-gray-900">{selected.name}</h2><p className="mt-1 text-sm text-gray-600">{selected.department || 'Department not set'} · {assignedEmployees.length} assigned employee{assignedEmployees.length === 1 ? '' : 's'}</p></div>
             <div className="flex flex-wrap items-center gap-2">
               <Status value={selectedPublished ? 'PUBLISHED' : selectedDraft ? 'DRAFT' : 'NOT_ASSIGNED'} />
-              {canEditLibrary && !editingJd && selected.kind !== 'LEGACY_ROLE' && <Button type="button" onClick={() => setEditingJd(true)}>{savedJd ? selectedDraft && !selectedPublished ? 'Edit draft' : 'Edit JD' : 'Create JD'}</Button>}
+              {canEditLibrary && !editingJd && selected.kind !== 'LEGACY_ROLE' && <Button type="button" onClick={() => setEditingJd(true)}>{savedJd ? selectedDraft && !selectedPublished ? 'Continue editing' : 'Edit JD' : 'Create master JD'}</Button>}
               {canEditLibrary && selectedPublished && !editingJd && <Button type="button" variant="secondary" onClick={() => setEmailOpen(true)}>
                 <EnvelopeIcon className="mr-1.5 size-4" aria-hidden="true" /> Email JD
               </Button>}
@@ -494,7 +521,7 @@ export function PerformanceLibrary() {
           {editingJd && canEditLibrary ? <JobDescriptionEditor key={`${selected.id}-${selected.revision}`} roleId={selected.id}
             fields={selectedDraft || selectedPublished?.fields} onSave={save} busy={busy} />
             : previewVersion ? <JDView version={previewVersion} title={selected.name} company={overview.data?.company} />
-              : <Empty>Select <strong>{selected.name}</strong>, then choose <strong>Create JD</strong> to start its first job description.</Empty>}
+              : <Empty>Select <strong>{selected.name}</strong>, then choose <strong>Create master JD</strong> to start its first job description.</Empty>}
           {canEditLibrary && selectedPublished && !editingJd && selected.kind !== 'LEGACY_ROLE' && (
             <div ref={assignRef} className="flex flex-wrap items-end gap-2 border-t border-gray-100 pt-4">
               <div className="w-full sm:max-w-sm">
@@ -506,7 +533,7 @@ export function PerformanceLibrary() {
                   })).filter(option => eligibleEmployees.some(employee => String(employee.id) === option.value))} />
                 <p className="mt-1 text-xs text-gray-500">Only employees whose profiles have this job position are listed.</p>
               </div>
-              <Button type="button" variant="secondary" disabled={!assignTo || busy} onClick={assign}>Assign as draft</Button>
+              <Button type="button" variant="secondary" disabled={!assignTo || busy} onClick={assign}>Save for employee review</Button>
             </div>
           )}
           {selectedPublished && !editingJd && selected.kind !== 'LEGACY_ROLE' && <div className="border-t border-gray-100 pt-4">
@@ -514,19 +541,19 @@ export function PerformanceLibrary() {
             {assignedEmployees.length ? <ul className="divide-y divide-gray-100 rounded-xl border border-gray-100">
               {assignedEmployees.map(employee => <li key={employee.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-sm">
                 <span className="font-medium text-gray-800">{employee.name}</span><span className="text-gray-500">{employee.department || selected.department || '—'}</span>
-                <span className="text-xs text-gray-500">{employee.jdStatus === 'PUBLISHED' || employee.jdStatus === 'ACKNOWLEDGED' ? 'JD assigned' : employee.jdStatus === 'DRAFT' ? 'Draft assigned' : 'No JD assigned'}</span>
+                <span className="text-xs text-gray-500">{employee.jdStatus === 'PUBLISHED' || employee.jdStatus === 'ACKNOWLEDGED' ? 'JD assigned' : employee.jdStatus === 'DRAFT' ? 'Draft' : 'No JD assigned'}</span>
               </li>)}
             </ul> : <p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-600">No employees currently have this job position. Assign the position on an employee profile first.</p>}
           </div>}
           {(selected.document?.versions || []).length > 0 && <details open={showHistory} onToggle={event => { if (!event.currentTarget.open) setShowHistory(false) }} className="rounded-xl bg-gray-50 p-3 text-sm">
-            <summary className="cursor-pointer font-semibold">Published versions</summary>
+            <summary className="cursor-pointer font-semibold">Previous JDs</summary>
             {[...selected.document.versions].reverse().map(version => <details key={version.version} className="mt-2 rounded-lg border border-gray-200 bg-white">
               <summary className="cursor-pointer p-3">Version {version.version} · {dayText(version.at)}</summary>
               <JDView version={version} title={selected.name} company={overview.data?.company} />
             </details>)}
           </details>}
         </section> : <section className={`${panel} grid min-h-48 place-items-center p-6 text-center`}>
-          <div><p className="font-semibold text-gray-900">Choose a job position</p><p className="mt-1 text-sm text-gray-600">Select Create JD or Manage JD in the table above. New job descriptions are created for positions.</p></div>
+          <div><p className="font-semibold text-gray-900">Choose a job position</p><p className="mt-1 text-sm text-gray-600">Select Create master JD or Manage JD in the table above. New job descriptions are created for positions.</p></div>
         </section>}
         <section className={`${panel} overflow-hidden`}>
           <div className="flex flex-wrap items-center justify-between gap-3 p-4">
@@ -553,28 +580,12 @@ export function PerformanceLibrary() {
           {!visibleEmployees.length && <Empty>{employees.length ? 'No employees match your search.' : 'No employee records are available in this company.'}</Empty>}
         </section>
       </div>}
-      <Modal open={createJdOpen} onClose={() => setCreateJdOpen(false)} title="Create master job description"
+      <Modal open={createJdOpen} onClose={() => setCreateJdOpen(false)} title="Create master JD"
         footer={<div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="secondary" onClick={() => setCreateJdOpen(false)}>Cancel</Button><Button type="button" disabled={!createJdPosition} onClick={startMasterJd}>Continue</Button></div>}>
         <div className="space-y-4"><p className="text-sm leading-6 text-gray-600">Choose the job position this master JD belongs to. Employees must be assigned the same position before you can assign this JD to them.</p>
           <Combobox label="Job position" value={createJdPosition} onChange={setCreateJdPosition} placeholder="Search job positions" emptyText="No job positions found" options={roles.filter(role => role.kind !== 'LEGACY_ROLE').map(role => ({ value: role.id, label: role.name, sublabel: role.department || 'Department not set' }))} />
           {!roles.some(role => role.kind !== 'LEGACY_ROLE') && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900">Create a job position first, then return here to create its JD.</p>}
         </div>
-      </Modal>
-      <Modal open={newPositionOpen} onClose={() => { if (!positionBusy) setNewPositionOpen(false) }} title="Create job position"
-        footer={<div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="secondary" disabled={positionBusy} onClick={() => setNewPositionOpen(false)}>Cancel</Button>
-          <Button type="submit" form="create-performance-job-position" loading={positionBusy} disabled={departmentsLoading || !departments.length}>Create position</Button>
-        </div>}>
-        <form id="create-performance-job-position" onSubmit={createPosition} className="space-y-4">
-          <p className="text-sm leading-6 text-gray-600">Add a position for this company. You can create its JD immediately after the position is added.</p>
-          <Field label="Job position name"><input className={control} required maxLength={150} autoFocus value={positionName} onChange={event => setPositionName(event.target.value)} placeholder="e.g. Sales Executive" /></Field>
-          <Field label="Department"><select className={control} required value={departmentId} onChange={event => setDepartmentId(event.target.value)} disabled={departmentsLoading || !departments.length}>
-            <option value="">{departmentsLoading ? 'Loading departments…' : 'Select a department'}</option>
-            {departments.map(department => <option key={department.id} value={department.id}>{department.name}</option>)}
-          </select></Field>
-          {positionError && <LoadState error={positionError} />}
-          {!departmentsLoading && !departments.length && !positionError && <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Create a department first under Setup → Departments, then return here.</p>}
-        </form>
       </Modal>
       <Modal open={emailOpen} onClose={() => { if (!busy) setEmailOpen(false) }} title={`Email ${selected?.name || 'job description'}`}
         footer={<div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="secondary" disabled={busy} onClick={() => setEmailOpen(false)}>Cancel</Button>
@@ -606,7 +617,7 @@ export function PerformanceOnboarding() {
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const viewAs = params.get('viewAs') || 'HR'
-  const employees = overview.data?.employees || []
+  const employees = performancePeople(overview.data?.employees, viewAs, overview.data?.selfId)
   const missingJd = employees.filter(employee => employee.jdStatus === 'NOT_ASSIGNED')
     .filter(employee => `${employee.name} ${employee.employeeCode || ''} ${employee.designation || ''} ${employee.department || ''}`.toLowerCase().includes(query.trim().toLowerCase()))
   const positions = (library.data?.roles || []).filter(role => role.kind !== 'LEGACY_ROLE')
@@ -666,7 +677,7 @@ export function PerformanceOnboarding() {
               placeholder="Select published JD" emptyText="Publish a JD for this position first"
               options={options.map(role => ({ value: role.id, label: role.name, sublabel: role.department || 'Published job description' }))} disabled={viewAs !== 'HR' || busyId !== null} />
               : position ? <div className="space-y-1"><p className="text-sm text-gray-600">{position.document?.draft ? `A JD draft exists for ${position.name}, but it must be published before assignment.` : `No published JD for ${position.name}.`}</p>
-                {viewAs === 'HR' && overview.data?.hr ? <Link to={`/performance/library/create?position=${encodeURIComponent(position.id)}&returnTo=onboarding`} className="inline-flex rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-100">{position.document?.draft ? 'Continue JD draft' : 'Create JD for this position'}</Link>
+                {viewAs === 'HR' && overview.data?.hr ? <Link to={`/performance/library/create?position=${encodeURIComponent(position.id)}&returnTo=onboarding`} className="inline-flex rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-sm font-semibold text-indigo-700 hover:bg-indigo-100">{position.document?.draft ? 'Continue JD draft' : 'Create master JD for this position'}</Link>
                   : <p className="text-xs text-gray-500">Switch View as to HR to create and publish its JD.</p>}</div>
                 : <p className="text-sm text-amber-800">Assign a job position to this employee profile before selecting a JD.</p>}</td>
             <td className="px-4 py-3"><Button type="button" size="sm" disabled={viewAs !== 'HR' || !value || busyId !== null}
@@ -687,13 +698,25 @@ export function PerformanceCreateJd() {
   const [params] = useSearchParams()
   const navigate = useNavigate()
   const [positionId, setPositionId] = useState(params.get('position') || '')
-  const [managerEmployeeId, setManagerEmployeeId] = useState('')
+  const [positionName, setPositionName] = useState('')
+  const [departmentName, setDepartmentName] = useState('')
+  const initialized = useRef(false)
+  const saving = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const roles = (resource.data?.roles || []).filter(role => role.kind !== 'LEGACY_ROLE')
-  const position = roles.find(role => role.id === positionId)
-  const managerEmployee = (overview.data?.employees || []).find(employee => String(employee.id) === String(managerEmployeeId))
+  const normalize = value => String(value || '').trim().replace(/\s+/g, ' ').toLowerCase()
+  const departments = resource.data?.departments || []
+  const department = departments.find(row => normalize(row.name) === normalize(departmentName))
+  const matchingPositions = roles.filter(row => normalize(row.name) === normalize(positionName) && normalize(row.department) === normalize(departmentName))
+  const position = matchingPositions.find(row => row.id === positionId) || (matchingPositions.length === 1 ? matchingPositions[0] : null)
+  useEffect(() => {
+    if (initialized.current || !resource.data) return
+    const existing = roles.find(row => row.id === positionId)
+    if (existing) { setPositionName(existing.name); setDepartmentName(existing.department || '') }
+    initialized.current = true
+  }, [resource.data, positionId])
   const version = latest(position?.document)
   const fields = position ? {
     ...(position.document?.draft || version?.fields || {}),
@@ -703,46 +726,66 @@ export function PerformanceCreateJd() {
   const canEdit = Boolean(overview.data?.hr && viewAs === 'HR')
 
   async function save(fields, publish) {
-    if (!position) return
+    if (saving.current) return
+    if (!positionName.trim() || !departmentName.trim()) { setError('Choose or enter a job position and department.'); return }
+    if (matchingPositions.length > 1 && !position) { setError('More than one matching position exists. Select an existing position from the list.'); return }
+    saving.current = true
     setBusy(true)
     setError('')
     setStatus('')
     try {
-      await api.put(`${base}/library/${position.id}`, { revision: position.revision, publish, fields })
-      setStatus(publish ? 'The master job description was published.' : 'The job description draft was saved.')
+      await api.post(`${base}/library/create-role`, {
+        title: positionName.trim(),
+        ...(position ? { positionId: Number(position.id.replace('position-', '')) } : {}),
+        ...(department ? { departmentId: department.id } : { departmentName: departmentName.trim() }),
+        revision: position?.revision || 0, publish, fields,
+      })
+      setStatus(publish ? 'The JD is now available in the library.' : 'Draft saved. Not yet available for employees.')
       navigate(params.get('returnTo') === 'onboarding' ? '/performance/onboarding' : '/performance/library')
     } catch (failure) {
       setError(apiError(failure, 'Could not save the job description.'))
     } finally {
+      saving.current = false
       setBusy(false)
     }
   }
 
   return <>
-    <PageHeader title="Create job description" subtitle="Build a reusable, role-specific JD for a job position. Review generated content before publishing."
+    <PageHeader title={params.get('position') ? 'Edit job description' : 'Create master JD'} subtitle="Choose a position and department, then write or upload the JD. Select Make available when it is ready to use."
       actions={<Link to={`/performance/library${viewAs === 'HR' ? '' : `?viewAs=${viewAs}`}`} className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">Back to JD library</Link>} />
     <PerformanceNav editor hr={overview.data?.hr} />
     <LoadState {...resource} />
     <LoadState {...overview} />
-    {overview.data?.hr && !canEdit && <p role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Switch View as to HR to create or publish a job description.</p>}
+    {overview.data?.hr && !canEdit && <p role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Switch View as to HR to create or update a JD.</p>}
     {error && <div className="mb-4"><LoadState error={error} /></div>}
     {status && <p role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{status}</p>}
-    {resource.data && overview.data && <section className={`${panel} space-y-5 p-4 sm:p-6`}>
+    {resource.data && overview.data && viewAs === 'HR' && <section className={`${panel} space-y-5 p-4 sm:p-6`}>
       <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] md:items-end">
-        <Field label="Job position"><Combobox label="" value={positionId} onChange={value => { setPositionId(value); setManagerEmployeeId('') }} placeholder="Search job positions" emptyText="No job positions found"
-          options={roles.map(role => ({ value: role.id, label: role.name, sublabel: role.department || 'Department not set' }))} disabled={!canEdit} /></Field>
-        {position && <Field label="Employee context (optional)"><Combobox label="" value={managerEmployeeId} onChange={setManagerEmployeeId} placeholder="Choose whose reporting line to use" emptyText="No employees found"
-          options={(overview.data?.employees || []).map(employee => ({ value: String(employee.id), label: employee.name, sublabel: [employee.designation, employee.department].filter(Boolean).join(' · ') || 'Employee' }))} disabled={!canEdit} /></Field>}
-        {position && <div className="rounded-xl bg-indigo-50 p-3 text-sm text-indigo-950"><p className="font-semibold">{position.name}</p><p className="mt-1">{position.department || 'Department not set'} · {[version ? `Published v${version.version}` : null, position.document?.draft ? 'Draft exists' : null].filter(Boolean).join(' · ') || 'No JD saved yet'}</p></div>}
+        <div>
+          <label htmlFor="jd-department" className="mb-1 block text-sm font-medium text-gray-700">Department *</label>
+          <input id="jd-department" className={control} list="jd-departments" maxLength={180} autoComplete="off" disabled={!canEdit || busy} value={departmentName}
+            placeholder="Select a department or type a new name" onChange={event => { setDepartmentName(event.target.value); setPositionId('') }} />
+          <datalist id="jd-departments">{departments.map(row => <option key={row.id} value={row.name} />)}</datalist>
+          <p className="mt-1 text-xs text-gray-500">{departmentName.trim() && !department ? 'New department — created only when you save the JD.' : 'Search existing departments or enter a new one.'}</p>
+        </div>
+        <div>
+          <label htmlFor="jd-position" className="mb-1 block text-sm font-medium text-gray-700">Job position *</label>
+          <input id="jd-position" className={control} list="jd-positions" maxLength={180} autoComplete="off" disabled={!canEdit || busy} value={positionName}
+            placeholder="Select a position or type a new name" onChange={event => {
+              setPositionName(event.target.value)
+              const matches = roles.filter(row => normalize(row.name) === normalize(event.target.value) && (!departmentName.trim() || normalize(row.department) === normalize(departmentName)))
+              const match = matches.length === 1 ? matches[0] : null
+              setPositionId(match?.id || '')
+              if (match && !departmentName.trim()) setDepartmentName(match.department || '')
+            }} />
+          <datalist id="jd-positions">{roles.filter(row => !departmentName.trim() || normalize(row.department) === normalize(departmentName)).map(role => <option key={role.id} value={role.name}>{role.department}</option>)}</datalist>
+          <p className="mt-1 text-xs text-gray-500">{positionName.trim() && !position ? 'New position in this department — created only when you save the JD.' : 'Selecting an existing position loads its saved JD. It does not change employee profiles.'}</p>
+        </div>
+        {position && <div className="rounded-xl bg-indigo-50 p-3 text-sm text-indigo-950"><p className="font-semibold">{position.name}</p><p className="mt-1">{position.department || 'Department not set'} · {[version ? 'Ready to use' : null, position.document?.draft ? 'Draft' : null].filter(Boolean).join(' · ') || 'No JD saved yet'}</p></div>}
       </div>
-      {managerEmployee && managerEmployee.roleId !== position?.id && <p className="-mt-3 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">{managerEmployee.name} has a different job position. Their manager is shown for reference; changing it here will update their employee profile.</p>}
-      {!roles.length && <div className="rounded-xl border border-dashed border-gray-300 p-5 text-sm text-gray-700">Create a job position first, then return here to create its JD. <Link to="/performance/library" className="font-semibold text-indigo-700 hover:underline">Open JD library</Link>.</div>}
-      {position && canEdit && <>
-        <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-4 text-sm leading-6 text-indigo-950"><p className="font-semibold">Industry-specific drafting</p><p className="mt-1">Complete the required role details in Generate JD. If something is unknown, mark it for manager confirmation so the AI does not invent requirements.</p></div>
-        <JobDescriptionEditor key={`${position.id}-${position.revision}-${managerEmployeeId}`} roleId={position.id} managerEmployeeId={managerEmployeeId || undefined}
-          managerId={managerEmployee?.managerId} managerName={managerEmployee?.manager} fields={{ ...fields, reportingTo: managerEmployee ? (managerEmployee.manager || '') : fields.reportingTo }}
-          onManagerAssigned={manager => overview.setData({ ...overview.data, employees: overview.data.employees.map(employee => employee.id === managerEmployee.id ? { ...employee, ...manager } : employee) })}
-          busy={busy} onSave={save} />
+      {canEdit && <>
+        <JobDescriptionEditor key={position ? `${position.id}-${position.revision}` : 'new-master-jd'} roleId={position?.id || positionName.trim()}
+          fields={fields} canSave={Boolean(positionName.trim() && departmentName.trim())} busy={busy} onSave={save} />
       </>}
       {position && !canEdit && <JDView version={version || (position.document?.draft ? { version: 'Draft', fields: position.document.draft } : null)} title={position.name} company={overview.data.company} department={position.department} />}
     </section>}
@@ -832,7 +875,7 @@ function SettingsForm({ data, onSuccess }) {
         <Field label="Formal review frequency"><select className={control} value={values.frequency} onChange={e => setFrequency(e.target.value)}>
           <option value="QUARTERLY">Quarterly</option><option value="HALF_YEARLY">Half-yearly</option><option value="ANNUAL">Annual</option>
         </select></Field>
-        {[['start', 'Cycle starts'], ['end', 'Cycle ends'], ['reviewDate', 'Formal review opens']].map(([key, label]) => (
+        {[['start', 'Cycle starts'], ['end', 'Cycle ends'], ['reviewDate', 'Performance review opens']].map(([key, label]) => (
           <Field key={key} label={label}><input type="date" required className={control} value={values[key]} onChange={e => setValue(key, e.target.value)} /></Field>
         ))}
       </fieldset>

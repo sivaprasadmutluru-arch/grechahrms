@@ -1,0 +1,149 @@
+/* Visual reference: supplied Smart HR prototype. Scope is deliberately limited to
+   KPI screens and their portal dialogs; no global component or workflow changes. */
+:is(.performance-kpis-view, .performance-kpi-dialog) {
+  --kpi-purple: #5036f1;
+  --kpi-ink: #151d2d;
+  --kpi-muted: #647083;
+  --kpi-line: #e4e6ed;
+  --kpi-type: 14px;
+  color: var(--kpi-ink);
+  font: var(--kpi-type)/1.45 Inter, system-ui, -apple-system, sans-serif;
+}
+.performance-kpis-view { background: #f6f7f9; max-width: 1950px; }
+.performance-kpis-view h1 { font-size: 27px; line-height: 1.3; letter-spacing: -.55px; font-weight: 700; }
+.performance-kpis-view h2 { font-size: 18px; letter-spacing: -.25px; }
+.performance-kpis-view h3 { font-size: 15px; }
+:is(.performance-kpis-view, .performance-kpi-dialog) .text-sm { font-size: var(--kpi-type); line-height: 1.45; }
+:is(.performance-kpis-view, .performance-kpi-dialog) .text-xs { font-size: 12px; line-height: 1.45; }
+:is(.performance-kpis-view, .performance-kpi-dialog) :is(.text-gray-500, .text-gray-600) { color: var(--kpi-muted); }
+:is(.performance-kpis-view, .performance-kpi-dialog) :is(.font-medium, .font-semibold) { font-weight: 650; }
+:is(.performance-kpis-view, .performance-kpi-dialog) :is(button, input, select, textarea) { font-family: inherit; }
+:is(.performance-kpis-view, .performance-kpi-dialog) button {
+  border-radius: 8px;
+  padding: 8px 12px;
+  border: 1px solid #dce0e9;
+  color: #344056;
+  background: #fff;
+  font-size: var(--kpi-type);
+  line-height: 1.45;
+  font-weight: 650;
+  cursor: pointer;
+}
+:is(.performance-kpis-view, .performance-kpi-dialog) button:hover:not(:disabled) { border-color: #9b8bf9; color: #4930db; }
+:is(.performance-kpis-view, .performance-kpi-dialog) button.bg-indigo-600 { background: var(--kpi-purple); border-color: var(--kpi-purple); color: #fff; }
+:is(.performance-kpis-view, .performance-kpi-dialog) button.bg-indigo-600:hover:not(:disabled) { background: #4128d6; color: #fff; }
+:is(.performance-kpis-view, .performance-kpi-dialog) button:disabled { opacity: .5; cursor: not-allowed; }
+:is(.performance-kpis-view, .performance-kpi-dialog) :is(button, input, select, textarea):focus-visible { outline: 3px solid #9384ff; outline-offset: 2px; }
+:is(.performance-kpis-view, .performance-kpi-dialog) :is(input:not([type="checkbox"]), select, textarea) {
+  border: 1px solid #dce0e9;
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: var(--kpi-ink);
+  background: #fff;
+  font-size: var(--kpi-type);
+  line-height: 1.45;
+  font-weight: 400;
+  min-width: 0;
+}
+:is(.performance-kpis-view, .performance-kpi-dialog) textarea { min-height: 78px; resize: vertical; }
+.performance-kpis-view nav[aria-label="Performance"] { gap: 14px; margin: -8px 0 21px; border-color: var(--kpi-line); }
+.performance-kpis-view nav[aria-label="Performance"] > div { gap: 14px; }
+.performance-kpis-view nav[aria-label="Performance"] a { padding: 10px 5px; font-size: var(--kpi-type); font-weight: 650; }
+.performance-kpis-view nav[aria-label="Performance"] select { padding: 5px 8px; font-size: 12px; }
+.performance-kpis-view .kpi-list-panel,
+.performance-kpis-view .kpi-metrics > div,
+.performance-kpis-view .kpi-record-summary,
+.performance-kpis-view .kpi-plan-panel {
+  border: 1px solid #e8e9ef;
+  border-radius: 13px;
+  background: #fff;
+  box-shadow: 0 1px 3px #1e16440a;
+}
+.performance-kpis-view .kpi-metrics { gap: 12px; margin-bottom: 17px; }
+.performance-kpis-view .kpi-metrics > div { display: block; padding: 14px 16px; }
+.performance-kpis-view .kpi-metrics > div > span { display: none; }
+.performance-kpis-view .kpi-metrics p:first-child { font-size: 25px; line-height: 1.45; font-weight: 700; }
+.performance-kpis-view .kpi-metrics p:last-child { margin-top: 2px; color: var(--kpi-muted); font-size: 12px; }
+.performance-kpis-view .kpi-list-filters { gap: 8px; padding: 13px; border-color: var(--kpi-line); }
+.performance-kpis-view .kpi-list-filters label { font-size: 12px; color: var(--kpi-muted); }
+.performance-kpis-view .kpi-list-filters label > span { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.performance-kpis-view :is(.kpi-employee-table, .kpi-data-table) { border-collapse: collapse; text-align: left; }
+.performance-kpis-view :is(.kpi-employee-table, .kpi-data-table) th { background: #f8f8fc; color: #59657a; font-size: 11px; font-weight: 650; white-space: nowrap; }
+.performance-kpis-view :is(.kpi-employee-table, .kpi-data-table) :is(td, th) { border-bottom: 1px solid #eaecf2; vertical-align: top; }
+.performance-kpis-view :is(.kpi-employee-table, .kpi-data-table) tr:last-child td { border-bottom: 0; }
+.performance-kpis-view .kpi-employee-table img,
+.performance-kpis-view .kpi-employee-table [aria-label$="initials"] { width: 30px; height: 30px; font-size: 11px; }
+.performance-kpis-view .kpi-employee-table td > div.flex { gap: 8px; }
+.performance-kpis-view :is(.kpi-employee-table, .kpi-data-table) span.rounded-full { padding: 3px 8px; font-size: 11px; font-weight: 650; }
+.performance-kpis-view .kpi-record-heading > div { margin-bottom: 15px; }
+.performance-kpis-view .kpi-record-heading h1 { font-size: 18px; letter-spacing: -.25px; }
+.performance-kpis-view .kpi-record-summary { gap: 8px; padding: 17px; margin-bottom: 15px; }
+.performance-kpis-view .kpi-record-summary h2 { font-size: 27px; font-weight: 700; letter-spacing: -.55px; }
+.performance-kpis-view .kpi-record-summary img,
+.performance-kpis-view .kpi-record-summary [aria-label$="initials"] { width: 44px; height: 44px; font-size: 15px; }
+.performance-kpis-view .kpi-record-summary > label { font-size: 12px; color: var(--kpi-muted); }
+.performance-kpis-view .kpi-section-heading { padding: 16px; gap: 9px; }
+.performance-kpis-view .kpi-section-heading h3 { font-size: 18px; letter-spacing: -.25px; }
+.performance-kpis-view .kpi-section-heading span.rounded-full { padding: 3px 8px; font-size: 11px; }
+.performance-kpis-view .kpi-plan-panel { --kpi-type: 16px; }
+.performance-kpis-view .kpi-plan-panel .kpi-section-heading { padding: 20px; border-bottom: 0; }
+.performance-kpis-view .kpi-plan-panel .kpi-section-heading h3 { font-size: 22px; font-weight: 700; }
+.performance-kpis-view .kpi-plan-panel .kpi-section-heading span.rounded-full { padding: 4px 10px; font-size: 13px; }
+.performance-kpis-view .kpi-plan-panel .kpi-section-heading button { padding: 11px 15px; }
+.performance-kpis-view .kpi-plan-panel .kpi-data-table { width: calc(100% - 40px); margin: 0 20px; }
+.performance-kpis-view .kpi-plan-panel .kpi-data-table th { font-size: 14px; }
+.performance-kpis-view .kpi-plan-panel .kpi-data-table td { font-size: 16px; }
+.performance-kpis-view .kpi-plan-panel .kpi-data-table span.rounded-full { font-size: 13px; padding: 4px 10px; }
+.performance-kpis-view .kpi-acknowledgement { padding: 20px; color: var(--kpi-muted); font-size: 16px; }
+.performance-kpis-view [aria-label="Employee record sections"] { gap: 18px; border-color: var(--kpi-line); margin-bottom: 15px; }
+.performance-kpis-view [aria-label="Employee record sections"] button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; padding: 10px 5px; color: #616b81; }
+.performance-kpis-view [aria-label="Employee record sections"] button[aria-pressed="true"] { color: #4c34de; border-bottom-color: var(--kpi-purple); }
+.performance-kpis-view .kpi-plan-editor { padding: 16px; }
+.performance-kpis-view .kpi-plan-editor > .bg-indigo-50 { padding: 12px; border-radius: 9px; background: #fafaff; border-color: #ececf5; }
+.performance-kpis-view .kpi-plan-editor h4 { font-size: 15px; }
+.performance-kpis-view .kpi-plan-editor label { font-size: 13px; }
+.performance-kpis-view .kpi-editor-rows { border-radius: 9px; border-color: var(--kpi-line); }
+.performance-kpis-view .kpi-editor-row { padding: 12px; gap: 12px; }
+.performance-kpi-dialog { border-radius: 15px; border: 1px solid var(--kpi-line); box-shadow: 0 20px 55px #1e144c44; }
+.performance-kpi-dialog > div > div { padding: 14px 17px; }
+.performance-kpi-dialog h2 { font-size: 18px; letter-spacing: -.25px; }
+.performance-kpi-dialog h4 { font-size: 15px; }
+@media (min-width: 768px) {
+  .performance-kpis-view :is(.kpi-employee-table, .kpi-data-table) :is(td, th) { padding: 10px 12px; }
+  .performance-kpis-view .kpi-record-summary { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .performance-kpis-view .kpi-record-summary > label { grid-column: auto; width: auto; }
+  .performance-kpis-view .kpi-plan-panel .kpi-data-table :is(td, th) { padding: 13px 15px; }
+  .performance-kpis-view .kpi-data-table [data-kpi-column="description"] { width: 17%; }
+  .performance-kpis-view .kpi-data-table [data-kpi-column="target"] { width: auto; }
+  .performance-kpis-view .kpi-data-table [data-kpi-column="progress"] { width: 11%; }
+  .performance-kpis-view .kpi-data-table [data-kpi-column="evidence"] { width: 13%; }
+  .performance-kpis-view .kpi-data-table [data-kpi-column="weight"] { width: 8%; }
+}
+@media (min-width: 1650px) {
+  :is(.performance-kpis-view, .performance-kpi-dialog) { --kpi-type: 18px; }
+}
+@media (max-width: 767px) {
+  .performance-kpis-view .kpi-approval-metrics { gap: 8px; }
+  .performance-kpis-view .kpi-approval-metrics > div { padding: 10px; }
+  .performance-kpis-view .kpi-approval-metrics p:last-child { font-size: 11px; }
+  .performance-kpis-view .kpi-approval-table,
+  .performance-kpis-view .kpi-approval-table tbody { display: block; }
+  .performance-kpis-view .kpi-approval-table thead { display: none; }
+  .performance-kpis-view .kpi-approval-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; border-bottom: 1px solid var(--kpi-line); }
+  .performance-kpis-view .kpi-approval-table td { border: 0; padding: 0; min-width: 0; overflow-wrap: anywhere; }
+  .performance-kpis-view .kpi-approval-table td:first-child,
+  .performance-kpis-view .kpi-approval-table td:nth-child(4),
+  .performance-kpis-view .kpi-approval-table td:last-child { grid-column: 1 / -1; }
+  .performance-kpis-view h1 { font-size: 24px; }
+  .performance-kpis-view .kpi-employee-table tr { gap: 10px; padding: 12px; }
+  .performance-kpis-view .kpi-data-table tr { padding: 12px; }
+  .performance-kpis-view .kpi-data-table td { border: 0; }
+  .performance-kpis-view .kpi-record-summary h2 { font-size: 23px; }
+  .performance-kpis-view .kpi-record-summary > label { grid-column: 1 / -1; }
+  .performance-kpis-view nav[aria-label="Performance"] { margin-top: 0; }
+  .performance-kpis-view .kpi-plan-panel .kpi-section-heading { padding: 16px; }
+  .performance-kpis-view .kpi-plan-panel .kpi-section-heading h3 { font-size: 19px; }
+  .performance-kpis-view .kpi-plan-panel .kpi-data-table { width: calc(100% - 24px); margin: 0 12px; }
+  .performance-kpis-view .kpi-plan-panel .kpi-data-table td { font-size: 14px; }
+  .performance-kpis-view .kpi-acknowledgement { padding: 16px; font-size: 14px; }
+}

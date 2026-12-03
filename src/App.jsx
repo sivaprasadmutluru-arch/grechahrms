@@ -261,6 +261,10 @@ export default function App() {
           <Route path="projects/:id"             element={<ProjectDetailPage />} />
           <Route path="projects/timesheets"      element={<TimeSheetsPage />} />
           <Route path="performance" element={<SmartPerformancePage />} />
+          <Route path="performance/reviews" element={<SmartPerformancePage screen="reviews" />} />
+          <Route path="performance/approvals" element={<SmartPerformancePage screen="approvals" />} />
+          <Route path="performance/assignments" element={<SmartPerformancePage screen="assignments" />} />
+          <Route path="performance/library/view" element={<SmartPerformancePage screen="library-view" />} />
           <Route path="performance/library" element={<SmartPerformancePage screen="library" />} />
           <Route path="performance/library/create" element={<SmartPerformancePage screen="library-create" />} />
           <Route path="performance/library/history" element={<SmartPerformancePage screen="library-history" />} />

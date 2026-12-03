@@ -13,6 +13,8 @@ import { formatDateTime } from '../../utils/formatters'
 import { BellIcon, CheckIcon, TrashIcon, XMarkIcon, PencilIcon } from '@heroicons/react/24/outline'
 import toast from 'react-hot-toast'
 import ConfirmModal from '../../components/common/ConfirmModal'
+import { performanceNotificationTarget } from './performanceNotificationRoute'
+import usePerformanceNotification from './usePerformanceNotification'
 
 const ROUTE_FIELDS = ['redirectUrl', 'redirectPath', 'targetUrl', 'targetPath', 'actionUrl', 'actionPath', 'link', 'url', 'path']
 const RELATED_ID_FIELDS = ['relatedEntityId', 'relatedId', 'entityId', 'referenceId', 'targetId']
@@ -87,6 +89,8 @@ const RELATED_ENTITY_ROUTES = {
 }
 
 const resolveNotificationRoute = (notification) => {
+  const performance = performanceNotificationTarget(notification)
+  if (performance) return performance.path
   for (const field of ROUTE_FIELDS) {
     const route = asLocalRoute(notification[field])
     if (route) return route
@@ -100,6 +104,7 @@ const resolveNotificationRoute = (notification) => {
 export default function NotificationsPage() {
   const dispatch = useDispatch()
   const navigate = useNavigate()
+  const openPerformanceNotification = usePerformanceNotification()
   const notifications = useSelector(selectAll)
   const loading = useSelector(selectLoading)
   const [confirmModal, setConfirmModal] = useState({ open: false })
@@ -144,6 +149,10 @@ export default function NotificationsPage() {
   }
 
   const handleOpen = (n) => {
+    if (performanceNotificationTarget(n)) {
+      openPerformanceNotification(n, async () => { if (!n.isRead) await handleMarkRead(n.id) })
+      return
+    }
     if (!n.isRead) handleMarkRead(n.id)
     const route = resolveNotificationRoute(n)
     if (route) navigate(route)

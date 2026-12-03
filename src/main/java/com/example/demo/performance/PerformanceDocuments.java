@@ -29,6 +29,8 @@ final class PerformanceDocuments {
         html.append("<table role='presentation' style='width:100%;border-collapse:collapse;margin-bottom:22px'><tbody>");
         if (!employee.isBlank()) row(html, "Employee", employee);
         if (!department.isBlank()) row(html, "Department", department);
+        if (fields.hasNonNull("documentText") && !fields.path("reportingTo").asText().isBlank())
+            row(html, "Reporting manager", fields.path("reportingTo").asText());
         row(html, "Document version", "Version " + version.path("version").asText("1"));
         row(html, "Published", publishedDate(version.path("at").asText("")));
         html.append("</tbody></table>");
@@ -38,7 +40,8 @@ final class PerformanceDocuments {
                 Map.entry("qualifications", "Qualifications and education"), Map.entry("experience", "Experience"),
                 Map.entry("skills", "Skills and competencies"), Map.entry("workConditions", "Work conditions"),
                 Map.entry("successMeasures", "Role outcomes and success measures"));
-        for (String field : PerformanceWorkflow.JD_FIELDS)
+        if (!fields.path("documentText").asText().isBlank()) section(html, "Job description", fields.path("documentText").asText());
+        else for (String field : PerformanceWorkflow.JD_FIELDS)
             section(html, titles.get(field), fields.path(field).asText());
         html.append("</div></div><p style='padding:0 8px;color:#687184;font-size:12px'>This job description was shared from ")
                 .append(escape(company)).append(" in GrechaHR.</p></div></body></html>");

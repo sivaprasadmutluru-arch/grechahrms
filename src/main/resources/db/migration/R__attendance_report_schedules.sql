@@ -21,3 +21,7 @@ CREATE TABLE IF NOT EXISTS public.attendance_report_schedules (
 
 CREATE INDEX IF NOT EXISTS idx_attendance_report_schedules_due
     ON public.attendance_report_schedules (enabled, company_id);
+
+-- Preserve the attempted period even if the schedule frequency is edited later.
+ALTER TABLE public.attendance_report_schedules ADD COLUMN IF NOT EXISTS last_run_from date;
+ALTER TABLE public.attendance_report_schedules ADD COLUMN IF NOT EXISTS last_run_to date;

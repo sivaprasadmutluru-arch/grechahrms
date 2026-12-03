@@ -28,6 +28,7 @@ import org.springframework.web.server.ResponseStatusException;
 import jakarta.mail.internet.InternetAddress;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.*;
@@ -55,6 +56,8 @@ class PerformanceService {
     private final CarrResponsibilityRepository legacyResponsibilities;
     private final ReportingManagerService reportingManagers;
     private final EmployeeRepository employees;
+    private final com.example.demo.base.repository.CompanyRepository companies;
+    private final com.example.demo.auth.repository.UserRepository users;
 
     record RoleOption(String id, String name, String department, String kind) {}
 
@@ -76,7 +79,15 @@ class PerformanceService {
             var approved = latest(cycle.path("approved"));
             ObjectNode row = identity(rights);
             row.put("jdStatus", jdStatus(data.path("jd"), rights.own()));
+            var employeeJd = data.path("jd");
+            var publishedJd = latest(employeeJd);
+            row.put("jdHasDraft", !rights.own() && employeeJd.has("draft"));
+            if (!publishedJd.isMissingNode()) row.put("jdVersion", publishedJd.path("version").asInt());
+            var sourceJd = !rights.own() && employeeJd.has("draft") ? employeeJd : publishedJd;
+            if (sourceJd.hasNonNull("masterRole")) row.put("jdMasterRole", sourceJd.path("masterRole").asText());
+            if (sourceJd.hasNonNull("masterVersion")) row.put("jdMasterVersion", sourceJd.path("masterVersion").asInt());
             row.put("kpiStatus", kpiStatus(cycle, rights.own()));
+            row.put("kpiChangesPending", !rights.own() && cycle.path("draft").isObject());
             var review = cycle.path("review");
             if (!rights.own() || released(review)) row.put("reviewStatus", review.path("status").asText("NOT_STARTED"));
             else row.put("reviewStatus", "NOT_RELEASED");
@@ -93,6 +104,74 @@ class PerformanceService {
             employees.add(row);
         }
         return result.put("editor", editor);
+    }
+
+    ObjectNode approvals(Authentication auth) {
+        var scope = access.scope(auth);
+        var settings = currentSettings(scope.companyId());
+        var documents = store.list(scope.companyId(), "employee");
+        ObjectNode result = object().put("company", scope.company().getName()).put("hr", scope.hr());
+        result.set("settings", settings);
+        ArrayNode requests = result.putArray("requests");
+        boolean editor = scope.hr();
+        Map<Long, String> actorNames = new HashMap<>();
+        for (Employee employee : access.staff(scope)) {
+            if (!employee.isActive() || employee.getCompany() == null || employee.getCompany().getId() == null
+                    || employee.getCompany().getId() != scope.companyId()) continue;
+            var right = access.access(scope, employee);
+            editor |= right.edit();
+            // Own records stay in the employee view; the inbox never exposes own unpublished KPIs.
+            if (!right.edit()) continue;
+            var saved = documents.get(employee.getId().toString());
+            if (saved == null) continue;
+            for (var entry : saved.data().path("cycles").properties()) {
+                JsonNode cycle = entry.getValue();
+                String status = cycle.path("status").asText();
+                JsonNode approved = latest(cycle.path("approved"));
+                if (!"SUBMITTED".equals(status) && cycle.path("approvalEvents").isEmpty() && approved.isMissingNode()) continue;
+                JsonNode period = entry.getKey().equals(settings.path("id").asText()) ? settings : cycle.path("settings");
+                if (!period.isObject()) continue;
+                long submitter = cycle.path("submittedBy").asLong(-1);
+                String submittedRole = cycle.path("submittedRole").asText();
+                String approver = "HR".equals(submittedRole)
+                        ? right.manager() == null ? "Reporting manager unassigned" : name(right.manager())
+                        : "MANAGER".equals(submittedRole) ? "HR / company administrator" : "Not assigned";
+                ObjectNode row = identity(right).put("employeeId", employee.getId()).put("revision", saved.revision())
+                        .put("cycleId", entry.getKey()).put("status", status).put("submittedRole", submittedRole)
+                        .put("submittedBy", submitter).put("submittedByName", approvalActorName(submitter, actorNames))
+                        .put("approver", approver).put("canApprove", entry.getKey().equals(settings.path("id").asText()) && canDecide(right, cycle));
+                boolean proposed = cycle.has("draft") && Set.of("DRAFT", "SUBMITTED", "CHANGES_REQUESTED").contains(status);
+                row.put("revisionPlan", !approved.isMissingNode() && proposed);
+                if (!approved.isMissingNode()) row.put("activeVersion", approved.path("version").asInt());
+                row.set("period", period.deepCopy());
+                JsonNode plan = proposed || approved.isMissingNode() ? cycle.path("draft") : approved;
+                if (plan.path("items").isArray()) row.set("items", plan.path("items").deepCopy());
+                else row.putArray("items");
+                row.put("custom", plan.path("custom").asBoolean());
+                ArrayNode events = row.putArray("approvalEvents");
+                for (JsonNode event : cycle.path("approvalEvents")) {
+                    ObjectNode copy = event.deepCopy();
+                    copy.put("actorName", approvalActorName(event.path("actor").asLong(-1), actorNames));
+                    events.add(copy);
+                    if ("SUBMITTED".equals(event.path("action").asText())) row.put("submittedAt", event.path("at").asText());
+                }
+                if ("SUBMITTED".equals(status)) row.put("decisionHint", submitter == scope.user()
+                        ? "You submitted this plan. A different reviewer must approve it."
+                        : canDecide(right, cycle) ? "Awaiting your decision" : "Awaiting " + approver);
+                else row.put("decisionHint", "No pending approval for this KPI plan.");
+                requests.add(row);
+            }
+        }
+        require(editor);
+        return result.put("editor", true);
+    }
+
+    private String approvalActorName(long userId, Map<Long, String> cache) {
+        if (userId <= 0) return "Not recorded";
+        return cache.computeIfAbsent(userId, id -> users.findById(id).map(user -> {
+            String fullName = (Objects.toString(user.getFirstName(), "") + " " + Objects.toString(user.getLastName(), "")).strip();
+            return fullName.isBlank() ? "User #" + id : fullName;
+        }).orElse("User #" + id));
     }
 
     @Transactional
@@ -117,11 +196,16 @@ class PerformanceService {
 
     @Transactional
     ObjectNode emailJobDescription(Authentication auth, long employeeId, String recipient, String note, String recipientName) {
+        return emailJobDescription(auth, employeeId, recipient, note, recipientName, null);
+    }
+
+    @Transactional
+    ObjectNode emailJobDescription(Authentication auth, long employeeId, String recipient, String note, String recipientName, Integer selectedVersion) {
         var scope = access.scope(auth);
         var right = access.record(scope, employeeId);
         require(right.edit() || right.own());
         var saved = store.get(scope.companyId(), "employee", Long.toString(employeeId));
-        JsonNode version = latest(saved.data().path("jd"));
+        JsonNode version = publishedVersion(saved.data().path("jd"), selectedVersion);
         if (version.isMissingNode()) throw invalid("Publish a job description before emailing it.");
         Employee employee = right.employee();
         String employeeName = (recipientName != null && !recipientName.isBlank()) ? recipientName.strip()
@@ -135,11 +219,16 @@ class PerformanceService {
 
     @Transactional
     ObjectNode emailMasterJobDescription(Authentication auth, String roleId, String recipient, String note, String recipientName) {
+        return emailMasterJobDescription(auth, roleId, recipient, note, recipientName, null);
+    }
+
+    @Transactional
+    ObjectNode emailMasterJobDescription(Authentication auth, String roleId, String recipient, String note, String recipientName, Integer selectedVersion) {
         var scope = access.scope(auth);
         require(scope.hr() || hasReports(scope));
         RoleOption option = roleOptions(scope).stream().filter(row -> row.id().equals(roleId)).findFirst()
                 .orElseThrow(PerformanceAccess::denied);
-        JsonNode version = latest(store.get(scope.companyId(), "library", roleId).data());
+        JsonNode version = publishedVersion(store.get(scope.companyId(), "library", roleId).data(), selectedVersion);
         if (version.isMissingNode()) throw invalid("Publish this master job description before emailing it.");
         String displayName = (recipientName != null && !recipientName.isBlank()) ? recipientName.strip() : "";
         return sendJobDescriptionEmail(scope, null, displayName, option.name(), option.department(), version, recipient, note);
@@ -148,6 +237,12 @@ class PerformanceService {
     @Transactional
     ObjectNode assignMasterJobDescription(Authentication auth, String roleId, List<Long> employeeIds,
                                           boolean publish, boolean sendEmail, String note) {
+        return assignMasterJobDescription(auth, roleId, employeeIds, publish, sendEmail, note, null);
+    }
+
+    @Transactional
+    ObjectNode assignMasterJobDescription(Authentication auth, String roleId, List<Long> employeeIds,
+                                          boolean publish, boolean sendEmail, String note, Integer selectedVersion) {
         var scope = access.scope(auth);
         require(scope.hr() || hasReports(scope));
         if (employeeIds == null || employeeIds.isEmpty()) {
@@ -155,7 +250,7 @@ class PerformanceService {
         }
         RoleOption option = roleOptions(scope).stream().filter(row -> row.id().equals(roleId)).findFirst()
                 .orElseThrow(PerformanceAccess::denied);
-        JsonNode master = latest(store.get(scope.companyId(), "library", roleId).data());
+        JsonNode master = publishedVersion(store.get(scope.companyId(), "library", roleId).data(), selectedVersion);
         if (master.isMissingNode()) throw invalid("Publish this master job description before assigning it.");
 
         var settings = currentSettings(scope.companyId());
@@ -178,7 +273,7 @@ class PerformanceService {
                 cycle.set("settings", settings.deepCopy());
 
                 if (publish) {
-                    publishJd(jd, cleanJd(master.path("fields"), true), scope.user());
+                    publishJd(jd, publishableJd(scope, master.path("fields"), employeeId), scope.user());
                     ObjectNode version = (ObjectNode) latest(jd);
                     if (version != null) {
                         version.put("masterRole", roleId).put("masterVersion", master.path("version").asInt());
@@ -187,7 +282,7 @@ class PerformanceService {
                     notify(right.employee(), scope, "Job description published", "Review and acknowledge your job description.", employeeId);
                     publishedCount++;
                 } else {
-                    jd.set("draft", cleanJd(master.path("fields"), true));
+                    jd.set("draft", cleanJd(master.path("fields"), false));
                     jd.put("masterRole", roleId).put("masterVersion", master.path("version").asInt());
                 }
 
@@ -284,7 +379,8 @@ class PerformanceService {
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
                     "The JD email could not be delivered to " + String.join(", ", failed) + ". Please verify the email address and SMTP configuration.");
         }
-        return object().put("message", "Job description emailed to " + String.join(", ", validRecipients) + ".");
+        return object().put("version", version.path("version").asInt())
+                .put("message", "Job description v" + version.path("version").asInt() + " emailed to " + String.join(", ", validRecipients) + ".");
     }
 
     private ObjectNode view(PerformanceAccess.RecordAccess right, PerformanceStore.Document saved, String requestedCycle) {
@@ -311,11 +407,13 @@ class PerformanceService {
         if (right.own()) {
             cycle.remove(List.of("draft", "approvalEvents", "submittedBy", "submittedRole", "changeComment", "lastEditedBy", "lastEditedRole"));
             if (!released(cycle.path("review"))) cycle.remove("review");
+            if (!approved(cycle).isMissingNode()) cycle.put("status", "APPROVED");
         }
         JsonNode review = cycle.path("review");
         result.put("reviewOpen", !LocalDate.now(ZONE).isBefore(date(result.path("settings"), "reviewDate"))
-                && (review.isMissingNode() || "DRAFT".equals(review.path("status").asText())));
-        result.put("canDecide", canDecide(right, cycle));
+                && !approved(cycle).isMissingNode() && !cycle.path("draft").isObject()
+                && (!review.hasNonNull("status") || "DRAFT".equals(review.path("status").asText())));
+        result.put("canDecide", requested.equals(currentId) && canDecide(right, cycle));
         result.put("canRelease", right.calibrate() && "SUBMITTED".equals(review.path("status").asText())
                 && review.path("submittedBy").asLong(-1) != right.scope().user());
         result.set("cycle", cycle);
@@ -365,16 +463,39 @@ class PerformanceService {
                 require(right.edit());
                 jd.set("draft", cleanJd(payload, false));
             }
+            case "jd-discard" -> {
+                require(right.edit());
+                if (latest(jd).isMissingNode() || !jd.path("draft").isObject())
+                    throw invalid("There is no saved JD revision to discard.");
+                // Discard only the working copy. Active versions, assignments and
+                // acknowledgements are deliberately left untouched.
+                jd.remove("draft");
+            }
             case "jd-assign" -> {
                 require(right.edit());
                 String role = text(payload, "roleId", 80, true);
                 RoleOption option = roleOptions(scope).stream().filter(item -> item.id().equals(role)).findFirst()
                         .orElseThrow(PerformanceAccess::denied);
-                JsonNode master = latest(store.get(scope.companyId(), "library", role).data());
+                Integer requestedVersion = null;
+                if (payload.has("masterVersion")) {
+                    if (!payload.path("masterVersion").isIntegralNumber() || !payload.path("masterVersion").canConvertToInt())
+                        throw invalid("Select a valid published JD version.");
+                    requestedVersion = payload.path("masterVersion").asInt();
+                }
+                JsonNode master = publishedVersion(store.get(scope.companyId(), "library", role).data(), requestedVersion);
                 if (master.isMissingNode()) throw invalid("Publish this master job description before assigning it.");
+                if (requestedVersion != null || payload.has("expectedMasterVersion")) {
+                    if (payload.has("expectedMasterVersion") && payload.path("expectedMasterVersion").asInt() != master.path("version").asInt())
+                        throw PerformanceStore.conflict();
+                    RoleOption employeeRole = role(right.employee());
+                    if (employeeRole == null || !employeeRole.id().equals(role))
+                        throw invalid("This employee no longer has the selected job position. Refresh assignments.");
+                    if (jd.has("draft") && !payload.path("replaceDraft").asBoolean(false))
+                        throw invalid("An employee JD draft already exists. Confirm replacement before assigning.");
+                }
                 boolean publish = payload.path("publish").asBoolean(false);
                 if (publish) {
-                    publishJd(jd, cleanJd(master.path("fields"), true), scope.user());
+                    publishJd(jd, publishableJd(scope, master.path("fields"), employeeId), scope.user());
                     ObjectNode version = (ObjectNode) latest(jd);
                     if (version != null) {
                         version.put("masterRole", role).put("masterVersion", master.path("version").asInt());
@@ -382,10 +503,10 @@ class PerformanceService {
                     jd.put("masterRole", role).put("masterVersion", master.path("version").asInt());
                     notify(right.employee(), scope, "Job description published", "Review and acknowledge your job description.", employeeId);
                 } else {
-                    jd.set("draft", cleanJd(master.path("fields"), true));
+                    jd.set("draft", cleanJd(master.path("fields"), false));
                     jd.put("masterRole", role).put("masterVersion", master.path("version").asInt());
                 }
-                if (role.startsWith("position-")) {
+                if (!payload.path("preserveProfile").asBoolean(false) && role.startsWith("position-")) {
                     try {
                         long posId = Long.parseLong(role.substring("position-".length()));
                         positions.findById(posId).ifPresent(p -> {
@@ -399,7 +520,8 @@ class PerformanceService {
                         log.warn("Could not set position on employee {}: {}", employeeId, ex.getMessage());
                     }
                 }
-                syncReportingManagerFromJd(right.employee(), master.path("fields"), scope.companyId());
+                if (!payload.path("preserveProfile").asBoolean(false))
+                    syncReportingManagerFromJd(right.employee(), master.path("fields"), scope.companyId());
 
                 if (payload.path("sendEmail").asBoolean(false) && right.employee().getEmail() != null && !right.employee().getEmail().isBlank()) {
                     try {
@@ -413,47 +535,60 @@ class PerformanceService {
             }
             case "jd-publish" -> {
                 require(right.edit());
-                publishJd(jd, cleanJd(payload, true), scope.user());
+                var fields = publishableJd(scope, payload, employeeId);
+                publishJd(jd, fields, scope.user());
                 ObjectNode version = (ObjectNode) latest(jd);
                 if (jd.has("masterRole")) {
                     version.set("masterRole", jd.path("masterRole"));
                     version.set("masterVersion", jd.path("masterVersion"));
                 }
-                syncReportingManagerFromJd(right.employee(), payload, scope.companyId());
+                syncReportingManagerFromJd(right.employee(), fields, scope.companyId());
                 notify(right.employee(), scope, "Job description published", "Review and acknowledge your job description.", employeeId);
             }
             case "jd-acknowledge" -> {
                 require(right.own());
                 acknowledge(version(jd, payload), scope.user(), "");
             }
-            case "kpi-save", "kpi-submit" -> {
+            case "kpi-save", "kpi-submit", "kpi-amend" -> {
                 require(right.edit());
-                boolean submit = "kpi-submit".equals(action);
-                if (!currentCycle || !approved(cycle).isMissingNode() || "SUBMITTED".equals(cycle.path("status").asText()))
+                boolean submit = !"kpi-save".equals(action);
+                JsonNode active = approved(cycle);
+                if ("kpi-amend".equals(action) && active.isMissingNode())
+                    throw invalid("Only the current approved KPI set can be revised.");
+                if (!currentCycle || cycle.path("review").has("status") || "SUBMITTED".equals(cycle.path("status").asText()))
                     throw invalid("This KPI set is no longer editable as a draft.");
                 if (submit && right.manager() == null)
                     throw invalid("Assign a reporting manager before submitting KPIs for approval.");
                 if (latest(jd).isMissingNode()) throw invalid("Publish the employee job description first.");
                 boolean custom = payload.path("custom").asBoolean();
                 ObjectNode draft = object().put("custom", custom);
-                draft.set("items", items(payload, custom, submit, cycle.path("draft").path("items")));
+                JsonNode priorItems = cycle.has("draft") ? cycle.path("draft").path("items") : active.path("items");
+                draft.set("items", items(payload, custom, submit, priorItems));
+                scheduleKpis((ArrayNode) draft.path("items"), settings, active, submit);
+                if (!active.isMissingNode()) draft.put("baseVersion", active.path("version").asInt());
                 cycle.set("draft", draft);
                 cycle.put("status", submit ? "SUBMITTED" : "DRAFT");
                 if (submit) {
                     String role = right.manages() ? "MANAGER" : "HR";
                     cycle.put("submittedBy", scope.user()).put("submittedRole", role);
-                    array(cycle, "approvalEvents").add(event(scope.user()).put("action", "SUBMITTED").put("role", role));
+                    array(cycle, "approvalEvents").add(event(scope.user()).put("action", "SUBMITTED").put("role", role)
+                            .put("baseVersion", draft.path("baseVersion").asInt(0)));
                     String message = name(right.employee()) + "’s proposed KPIs are ready to review.";
                     if ("HR".equals(role)) notify(right.manager(), scope, "KPIs ready for approval", message, employeeId);
                     else notifyHr(scope, "KPIs ready for approval", message, employeeId);
                 }
             }
             case "kpi-approve", "kpi-request-changes" -> {
+                if (!currentCycle) throw invalid("Historical KPI cycles cannot be changed.");
                 require(canDecide(right, cycle));
                 boolean approve = "kpi-approve".equals(action);
                 var approval = event(scope.user()).put("action", approve ? "APPROVED" : "CHANGES_REQUESTED");
                 if (approve) {
+                    if (cycle.path("draft").path("baseVersion").asInt(0) != approved(cycle).path("version").asInt(0))
+                        throw PerformanceStore.conflict();
+                    scheduleKpis((ArrayNode) cycle.path("draft").path("items"), settings, approved(cycle), true);
                     publishKpis(cycle, (ObjectNode) cycle.path("draft").deepCopy(), scope.user());
+                    approval.put("version", approved(cycle).path("version").asInt());
                     cycle.remove(List.of("draft", "changeComment"));
                     cycle.put("status", "APPROVED");
                     notify(right.employee(), scope, "KPIs approved", "Review and acknowledge your approved KPIs.", employeeId);
@@ -469,15 +604,14 @@ class PerformanceService {
                 require(right.own());
                 acknowledge(version(child(cycle, "approved"), payload), scope.user(), "");
             }
-            case "kpi-amend" -> {
-                require(right.manages());
-                if (!currentCycle || approved(cycle).isMissingNode())
-                    throw invalid("Only the current approved KPI set can be amended.");
-                boolean custom = payload.path("custom").asBoolean();
-                ObjectNode replacement = object().put("custom", custom);
-                replacement.set("items", items(payload, custom, true, approved(cycle).path("items")));
-                publishKpis(cycle, replacement, scope.user());
-                notify(right.employee(), scope, "KPI targets updated", "Your manager updated your KPI targets. Review and acknowledge the new version.", employeeId);
+            case "kpi-discard" -> {
+                require(right.edit());
+                if (!currentCycle || approved(cycle).isMissingNode() || !cycle.has("draft")
+                        || "SUBMITTED".equals(cycle.path("status").asText()) || cycle.path("review").has("status"))
+                    throw invalid("Only an unsubmitted revision draft can be discarded.");
+                cycle.remove(List.of("draft", "changeComment", "submittedBy", "submittedRole"));
+                cycle.put("status", "APPROVED");
+                array(cycle, "approvalEvents").add(event(scope.user()).put("action", "REVISION_DISCARDED"));
             }
             case "progress" -> {
                 require(right.manages());
@@ -522,7 +656,8 @@ class PerformanceService {
     }
 
     private static boolean canDecide(PerformanceAccess.RecordAccess right, JsonNode cycle) {
-        if (!"SUBMITTED".equals(cycle.path("status").asText()) || right.scope().user() == cycle.path("submittedBy").asLong(-1))
+        if (!cycle.path("draft").isObject() || cycle.path("review").has("status")
+                || !"SUBMITTED".equals(cycle.path("status").asText()) || right.scope().user() == cycle.path("submittedBy").asLong(-1))
             return false;
         return switch (cycle.path("submittedRole").asText()) {
             case "HR" -> right.manages();
@@ -537,10 +672,18 @@ class PerformanceService {
         ObjectNode version = event(actor).put("version", history.size() + 1);
         version.set("items", content.path("items").deepCopy());
         version.put("custom", content.path("custom").asBoolean());
+        ArrayNode changes = version.putArray("deadlineChanges");
+        for (JsonNode item : content.path("items")) {
+            if (item.has("previousDeadline")) changes.addObject().put("id", item.path("id").asText())
+                    .put("description", item.path("description").asText())
+                    .put("from", item.path("previousDeadline").asText()).put("to", item.path("deadline").asText())
+                    .put("reason", item.path("extensionReason").asText());
+        }
         history.add(version);
     }
 
     private static void saveReview(ObjectNode cycle, JsonNode payload, JsonNode settings, long actor, boolean submit) {
+        if (cycle.has("draft")) throw invalid("Approve or discard the proposed KPI revision before starting the formal review.");
         if (approved(cycle).isMissingNode()) throw invalid("Approve the KPI set before reviewing it.");
         if (LocalDate.now(ZONE).isBefore(date(settings, "reviewDate"))) throw invalid("The formal review has not opened.");
         ObjectNode review = child(cycle, "review");
@@ -584,7 +727,13 @@ class PerformanceService {
                     .put("department", option.department()).put("kind", option.kind());
             var saved = templates.get(option.id());
             row.put("revision", saved == null ? 0 : saved.revision());
-            if (saved != null) row.set("document", saved.data());
+            if (saved != null) {
+                // Real manager sessions, not just UI previews, must receive published content only.
+                ObjectNode visible = scope.hr() ? saved.data() : object();
+                if (!scope.hr() && saved.data().path("versions").isArray())
+                    visible.set("versions", saved.data().path("versions").deepCopy());
+                row.set("document", visible);
+            }
             entries.add(row);
         }
         ArrayNode depts = result.putArray("departments");
@@ -615,55 +764,98 @@ class PerformanceService {
     ObjectNode createRoleAndJobDescription(Authentication auth, JsonNode payload) {
         var scope = access.scope(auth);
         require(scope.hr());
-        String title = text(payload, "title", 180, true);
+        ObjectNode fields = payload.path("publish").asBoolean(false)
+                ? publishableJd(scope, payload.path("fields")) : cleanJd(payload.path("fields"), false);
+        if (fields.path("documentText").asText().isBlank() && JD_FIELDS.stream().noneMatch(key -> !fields.path(key).asText().isBlank()))
+            throw invalid("Enter job description content before saving.");
+        String title = text(payload, "title", 180, true).replaceAll("\\s+", " ");
+        companies.lockForPerformanceSetup(scope.companyId()).orElseThrow(() -> invalid("Select an active company."));
         Long departmentId = payload.hasNonNull("departmentId") && !payload.path("departmentId").asText().isBlank()
                 ? payload.path("departmentId").asLong() : null;
         Department dept = null;
-        if (departmentId != null && departmentId > 0) {
-            dept = departments.findById(departmentId).orElse(null);
-        }
-        if (dept == null) {
-            var activeDepts = departments.findByCompanyIdAndIsActiveTrue(scope.companyId());
-            if (!activeDepts.isEmpty()) {
-                dept = activeDepts.get(0);
+        if (departmentId != null) {
+            dept = departments.findById(departmentId).orElseThrow(() -> invalid("Select a valid department."));
+            if (!Objects.equals(scope.companyId(), dept.getCompany().getId()) || !dept.isActive())
+                throw invalid("Select an active department in the selected company.");
+        } else {
+            String name = text(payload, "departmentName", 180, true).replaceAll("\\s+", " ");
+            var matches = departments.findByCompanyId(scope.companyId()).stream()
+                    .filter(d -> sameSetupName(d.getName(), name)).toList();
+            if (matches.size() > 1) throw invalid("Multiple departments have this name. Select an existing department.");
+            if (!matches.isEmpty()) {
+                dept = matches.getFirst();
+                if (!dept.isActive()) throw invalid("This department is inactive. Contact HR to reactivate it.");
             } else {
-                var allDepts = departments.findByCompanyId(scope.companyId());
-                if (!allDepts.isEmpty()) dept = allDepts.get(0);
-                else throw invalid("Please create at least one department first before creating a job position.");
+                dept = new Department();dept.setName(name);dept.setCompany(scope.company());dept.setActive(true);
+                dept = departments.save(dept);
             }
         }
-        JobPosition position = new JobPosition();
-        position.setName(title);
-        position.setDepartment(dept);
-        position.setCompany(scope.company());
-        position.setActive(true);
-        position = positions.save(position);
-
+        JobPosition position;
+        if (payload.hasNonNull("positionId")) {
+            position = positions.findById(payload.path("positionId").asLong()).orElseThrow(() -> invalid("Select a valid job position."));
+            if (!Objects.equals(scope.companyId(), position.getCompany().getId()) || !position.isActive()
+                    || !dept.getId().equals(position.getDepartment().getId()) || !sameSetupName(position.getName(), title))
+                throw invalid("The selected position must belong to this company and department. Choose or enter a different position instead.");
+        } else {
+            final Long deptId = dept.getId();
+            var matches = positions.findByCompanyId(scope.companyId()).stream()
+                    .filter(p -> sameSetupName(p.getName(), title) && deptId.equals(p.getDepartment().getId())).toList();
+            if (matches.size() > 1) throw invalid("Multiple positions have this name in the department. Select an existing position.");
+            if (!matches.isEmpty()) {
+                position = matches.getFirst();
+                if (!position.isActive()) throw invalid("This job position is inactive. Contact HR to reactivate it.");
+            } else {
+                position = new JobPosition();position.setName(title);position.setDepartment(dept);
+                position.setCompany(scope.company());position.setActive(true);position = positions.save(position);
+            }
+        }
         String roleKey = "position-" + position.getId();
-        boolean publish = payload.path("publish").asBoolean(false);
-        JsonNode fields = payload.path("fields");
-        if (fields.isObject() && !fields.isEmpty()) {
-            ObjectNode document = object();
-            if (publish) {
-                publishJd(document, cleanJd(fields, true), scope.user());
-            } else {
-                document.set("draft", cleanJd(fields, false));
-            }
-            store.save(scope.companyId(), "library", roleKey, 0L, document);
-        }
+        var existing = store.get(scope.companyId(), "library", roleKey);
+        long revision = payload.path("revision").asLong(0);
+        if (revision != existing.revision()) throw PerformanceStore.conflict();
+        ObjectNode document = existing.data();
+        if (payload.path("publish").asBoolean(false)) publishJd(document, fields, scope.user());
+        else document.set("draft", fields);
+        store.save(scope.companyId(), "library", roleKey, revision, document);
         ObjectNode res = library(auth);
         res.put("createdRoleId", roleKey);
         return res;
     }
 
+    private ObjectNode publishableJd(PerformanceAccess.Scope scope, JsonNode input) {
+        return publishableJd(scope, input, null);
+    }
+
+    private ObjectNode publishableJd(PerformanceAccess.Scope scope, JsonNode input, Long employeeId) {
+        JsonNode selected = input.path("reportingManagerId");
+        if (!selected.isIntegralNumber() || !selected.canConvertToLong() || selected.asLong() <= 0)
+            throw invalid("Select a reporting manager before publishing the job description.");
+        if (employeeId != null && selected.asLong() == employeeId.longValue())
+            throw invalid("An employee cannot be their own reporting manager.");
+        Employee manager = employees.findById(selected.asLong())
+                .filter(row -> row.isActive() && row.getCompany() != null
+                        && Long.valueOf(scope.companyId()).equals(row.getCompany().getId()))
+                .orElseThrow(() -> invalid("Select an active reporting manager from the selected company before publishing."));
+        ObjectNode fields = input.deepCopy();
+        fields.put("reportingTo", name(manager));
+        return cleanJd(fields, true);
+    }
+
+    private static boolean sameSetupName(String left, String right) {
+        return left != null && right != null && left.strip().replaceAll("\\s+", " ")
+                .equalsIgnoreCase(right.strip().replaceAll("\\s+", " "));
+    }
+
     @Transactional
     ObjectNode updateLibrary(Authentication auth, String role, long revision, boolean publish, JsonNode fields) {
         var scope = access.scope(auth);
+        // Employee/team editing does not grant reusable master-template editing.
+        require(scope.hr());
         require(roleOptions(scope).stream().anyMatch(option -> option.id().equals(role)));
         var existing = store.get(scope.companyId(), "library", role);
         if (revision != existing.revision()) throw PerformanceStore.conflict();
         var document = existing.data();
-        if (publish) publishJd(document, cleanJd(fields, true), scope.user());
+        if (publish) publishJd(document, publishableJd(scope, fields), scope.user());
         else document.set("draft", cleanJd(fields, false));
         store.save(scope.companyId(), "library", role, revision, document);
         return library(auth);
@@ -798,26 +990,49 @@ class PerformanceService {
         LocalDate start = date(settings, "start");
         LocalDate end = date(settings, "end");
         int months = "QUARTERLY".equals(settings.path("monitoring").asText()) ? 3 : 1;
-        LocalDate period = start;
         var currentKpis = approved(cycle);
+        // Monitoring belongs to the active approved version, not to periods before
+        // that version existed. Keep company cycle boundaries (monthly/quarterly).
+        LocalDate effective = start;
+        String approvedAt = currentKpis.path("at").asText("");
+        if (!approvedAt.isBlank()) {
+            try {
+                LocalDate approvalDate = Instant.parse(approvedAt).atZone(ZONE).toLocalDate();
+                if (approvalDate.isAfter(effective)) effective = approvalDate;
+            } catch (DateTimeParseException ignored) {
+                // Legacy records without a valid timestamp retain their existing schedule.
+            }
+        }
+        if (effective.isAfter(end)) return null;
         int version = currentKpis.path("version").asInt();
         Map<String, String> latest = new HashMap<>();
         cycle.path("progress").forEach(entry -> {
             if (entry.path("version").asInt() == version)
                 latest.put(entry.path("id").asText(), entry.path("date").asText());
         });
-        while (!period.isAfter(end)) {
-            String periodStart = period.toString();
-            boolean updated = StreamSupport.stream(currentKpis.path("items").spliterator(), false)
-                    .allMatch(item -> latest.getOrDefault(item.path("id").asText(), "").compareTo(periodStart) >= 0);
-            LocalDate next = period.plusMonths(months);
-            if (!updated) {
-                LocalDate deadline = next.minusDays(1);
-                return deadline.isAfter(end) ? end : deadline;
+        LocalDate earliest = null;
+        for (JsonNode item : currentKpis.path("items")) {
+            LocalDate itemStart = scheduleDate(item, "startDate", start);
+            LocalDate itemEnd = scheduleDate(item, "deadline", end);
+            if (itemEnd.isAfter(end)) itemEnd = end;
+            LocalDate begins = itemStart.isAfter(effective) ? itemStart : effective;
+            // An already-expired target is genuinely overdue, but never backdate
+            // monitoring to a period before this approved version became active.
+            if (begins.isAfter(itemEnd)) itemEnd = begins.isAfter(end) ? end : begins;
+            LocalDate period = start;
+            while (!period.plusMonths(months).isAfter(begins)) period = period.plusMonths(months);
+            while (!period.isAfter(itemEnd)) {
+                LocalDate from = period.isBefore(begins) ? begins : period;
+                LocalDate next = period.plusMonths(months);
+                if (latest.getOrDefault(item.path("id").asText(), "").compareTo(from.toString()) < 0) {
+                    LocalDate due = next.minusDays(1).isAfter(itemEnd) ? itemEnd : next.minusDays(1);
+                    if (earliest == null || due.isBefore(earliest)) earliest = due;
+                    break;
+                }
+                period = next;
             }
-            period = next;
         }
-        return null;
+        return earliest;
     }
 
     Object archive(Authentication auth, Long id, Long employeeId) {
@@ -916,6 +1131,7 @@ class PerformanceService {
         Employee employee = right.employee();
         RoleOption role = role(employee);
         return object().put("id", employee.getId()).put("name", name(employee))
+                .put("photoPath", Objects.toString(employee.getPhotoPath(), ""))
                 .put("employeeCode", Objects.toString(employee.getBadgeId(), ""))
                 .put("email", Objects.toString(employee.getEmail(), ""))
                 .put("company", right.scope().company().getName())

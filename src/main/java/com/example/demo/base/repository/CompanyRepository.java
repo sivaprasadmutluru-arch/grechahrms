@@ -14,6 +14,10 @@ import java.util.Optional;
 @Repository
 public interface CompanyRepository extends JpaRepository<Company, Long>, JpaSpecificationExecutor<Company> {
 
+    // Serialize inline JD setup within the selected company, avoiding concurrent duplicate names.
+    @Query(value = "SELECT * FROM public.companies WHERE id = :id FOR UPDATE", nativeQuery = true)
+    Optional<Company> lockForPerformanceSetup(@Param("id") Long id);
+
     Optional<Company> findByName(String name);
 
     // Get all active companies

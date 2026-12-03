@@ -16,8 +16,9 @@ import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 
-import jakarta.mail.Session;
 import jakarta.mail.internet.MimeMessage;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -37,6 +38,14 @@ public class EmailService {
     private final DynamicEmailConfigRepository emailConfigRepository;
     private final EmailLogRepository emailLogRepository;
     private final MailTemplateRepository mailTemplateRepository;
+    private final ObjectProvider<JavaMailSender> platformSenders;
+
+    @Value("${spring.mail.host:}") private String platformHost;
+    @Value("${spring.mail.port:587}") private int platformPort = 587;
+    @Value("${spring.mail.username:}") private String platformUsername;
+    @Value("${spring.mail.password:}") private String platformPassword;
+    @Value("${app.mail.from:}") private String platformFrom;
+    private record Delivery(JavaMailSender sender, String fromEmail, String fromName) {}
 
     /** Creates editable defaults once per tenant; never overwrites a client's custom copy. */
     @Transactional
@@ -86,7 +95,8 @@ public class EmailService {
         emailLogRepository.save(emailLog);
 
         try {
-            JavaMailSender sender = buildSender(companyId);
+            Delivery delivery = delivery(companyId);
+            JavaMailSender sender = delivery.sender();
             MimeMessage message = sender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
             helper.setTo(to);
@@ -94,8 +104,7 @@ public class EmailService {
             helper.setText(htmlBody, true);
 
             // Set from address from config
-            String fromEmail = getFromEmail(companyId);
-            if (fromEmail != null) helper.setFrom(fromEmail);
+            setFrom(helper, delivery);
 
             sender.send(message);
             emailLog.setStatus(EmailLog.EmailStatus.SENT);
@@ -124,14 +133,14 @@ public class EmailService {
         emailLogRepository.save(emailLog);
 
         try {
-            JavaMailSender sender = buildSender(companyId);
+            Delivery delivery = delivery(companyId);
+            JavaMailSender sender = delivery.sender();
             MimeMessage message = sender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
             helper.setTo(to);
             helper.setSubject(subject);
             helper.setText(htmlBody, true);
-            String fromEmail = getFromEmail(companyId);
-            if (fromEmail != null) helper.setFrom(fromEmail);
+            setFrom(helper, delivery);
             helper.addAttachment(filename, new ByteArrayResource(attachment));
             sender.send(message);
             emailLog.setStatus(EmailLog.EmailStatus.SENT);
@@ -146,24 +155,34 @@ public class EmailService {
         }
     }
 
-    /** Whether this company can deliver email rather than falling back to the no-op sender. */
+    /** Configuration readiness only; a real send can still fail and must be logged as FAILED. */
     public boolean hasActiveSmtpConfig(Long companyId) {
-        return resolveActiveConfig(companyId)
-                .map(config -> Boolean.TRUE.equals(config.getIsActive())
-                        && config.getHost() != null && !config.getHost().isBlank()
-                        && config.getUsername() != null && !config.getUsername().isBlank()
-                        && config.getPassword() != null && !config.getPassword().isBlank())
-                .orElse(false);
+        return resolveActiveConfig(companyId).isPresent() || platformConfigured();
     }
 
     private java.util.Optional<DynamicEmailConfig> resolveActiveConfig(Long companyId) {
-        java.util.Optional<DynamicEmailConfig> companyConfig = companyId == null
-                ? java.util.Optional.empty()
-                : emailConfigRepository.findFirstByCompanyId(companyId)
-                        .filter(config -> Boolean.TRUE.equals(config.getIsActive()));
-        return companyConfig.isPresent()
-                ? companyConfig
-                : emailConfigRepository.findFirstByIsActiveTrueOrderByIdAsc();
+        if (companyId == null) return java.util.Optional.empty();
+        // Never borrow another company's credentials as a substitute for platform SMTP.
+        return emailConfigRepository.findAllByCompanyId(companyId).stream()
+                .filter(config -> config.getCompany() != null && companyId.equals(config.getCompany().getId()))
+                .filter(config -> Boolean.TRUE.equals(config.getIsActive())
+                        && present(config.getHost()) && present(config.getUsername()) && present(config.getPassword())
+                        && (config.getPort() == null || config.getPort() > 0 && config.getPort() <= 65535))
+                .min(java.util.Comparator.comparing(DynamicEmailConfig::getId,
+                        java.util.Comparator.nullsLast(java.util.Comparator.naturalOrder())));
+    }
+
+    private static boolean present(String value) { return value != null && !value.isBlank(); }
+
+    private boolean platformConfigured() {
+        return present(platformHost) && platformPort > 0 && platformPort <= 65535
+                && present(platformUsername) && present(platformPassword)
+                && platformSenders.getIfAvailable() != null;
+    }
+
+    private void setFrom(MimeMessageHelper helper, Delivery delivery) throws Exception {
+        if (present(delivery.fromName())) helper.setFrom(delivery.fromEmail(), delivery.fromName());
+        else helper.setFrom(delivery.fromEmail());
     }
 
     /**
@@ -214,12 +233,13 @@ public class EmailService {
 
     /**
      * Build a JavaMailSender configured from the company's DynamicEmailConfig.
-     * Falls back to a minimal default SMTP if no config exists.
+     * Falls back only to the configured platform sender. Never retries a failed company send
+     * through another sender: an ambiguous delivery failure could otherwise duplicate email.
      */
-    private JavaMailSender buildSender(Long companyId) {
+    private Delivery delivery(Long companyId) {
         DynamicEmailConfig config = resolveActiveConfig(companyId).orElse(null);
-        if (config != null && config.getHost() != null) {
-            JavaMailSenderImpl sender = new JavaMailSenderImpl();
+        if (config != null) {
+            JavaMailSenderImpl sender = createCompanySender();
             sender.setHost(config.getHost());
             sender.setPort(config.getPort() != null ? config.getPort() : 587);
             sender.setUsername(config.getUsername());
@@ -228,36 +248,20 @@ public class EmailService {
             Properties props = sender.getJavaMailProperties();
             props.put("mail.transport.protocol", "smtp");
             props.put("mail.smtp.auth", "true");
+            props.put("mail.smtp.connectiontimeout", "10000");
+            props.put("mail.smtp.timeout", "10000");
+            props.put("mail.smtp.writetimeout", "10000");
             if (Boolean.TRUE.equals(config.getUseTls())) {
                 props.put("mail.smtp.starttls.enable", "true");
             }
             if (Boolean.TRUE.equals(config.getUseSsl())) {
                 props.put("mail.smtp.ssl.enable", "true");
             }
-            return sender;
+            return new Delivery(sender, present(config.getFromEmail()) ? config.getFromEmail() : config.getUsername(), config.getFromName());
         }
-        // Return a no-op sender that logs but does not actually connect
-        return new NoOpMailSender();
+        if (!platformConfigured()) throw new IllegalStateException("No usable company or platform SMTP is configured. Contact Support.");
+        return new Delivery(platformSenders.getIfAvailable(), present(platformFrom) ? platformFrom : platformUsername, null);
     }
 
-    private String getFromEmail(Long companyId) {
-        return resolveActiveConfig(companyId)
-                .map(DynamicEmailConfig::getFromEmail)
-                .orElse(null);
-    }
-
-    /**
-     * A JavaMailSender that does nothing (used when no SMTP config is available).
-     */
-    private static class NoOpMailSender extends JavaMailSenderImpl {
-        @Override
-        public void send(MimeMessage mimeMessage) {
-            // No-op: silently discard when no SMTP is configured
-        }
-
-        @Override
-        public MimeMessage createMimeMessage() {
-            return new MimeMessage(Session.getDefaultInstance(new Properties()));
-        }
-    }
+    JavaMailSenderImpl createCompanySender() { return new JavaMailSenderImpl(); }
 }

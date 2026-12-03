@@ -19,7 +19,7 @@ final class PerformanceWorkflow {
     static final ZoneId ZONE = ZoneId.of("Asia/Dubai");
     static final List<String> JD_FIELDS = List.of("purpose", "reportingTo", "responsibleFor", "responsibilities",
             "qualifications", "experience", "skills", "workConditions", "successMeasures");
-    static final List<String> REQUIRED_JD_FIELDS = List.of("purpose", "reportingTo", "responsibleFor", "responsibilities");
+    static final List<String> REQUIRED_JD_FIELDS = List.of("purpose", "reportingTo", "responsibilities");
     private static final Set<String> PROGRESS = Set.of("ON_TRACK", "AT_RISK", "OFF_TRACK");
     private static final JsonNodeFactory JSON = JsonNodeFactory.instance;
 
@@ -62,8 +62,10 @@ final class PerformanceWorkflow {
 
     static ObjectNode cleanJd(JsonNode input, boolean publish) {
         ObjectNode jd = object();
+        boolean documentMode = input.has("documentText");
+        if (documentMode) jd.put("documentText", text(input, "documentText", 16000, true));
         for (String field : JD_FIELDS) {
-            boolean required = publish && REQUIRED_JD_FIELDS.contains(field);
+            boolean required = publish && !documentMode && REQUIRED_JD_FIELDS.contains(field);
             jd.put(field, text(input, field, 6000, required));
         }
         if (input != null && input.hasNonNull("reportingManagerId") && input.path("reportingManagerId").asLong() > 0) {
@@ -85,6 +87,15 @@ final class PerformanceWorkflow {
         return history.isEmpty() ? MissingNode.getInstance() : history.get(history.size() - 1);
     }
 
+    static JsonNode publishedVersion(JsonNode track, Integer number) {
+        if (number == null) return latest(track);
+        if (number < 1) throw invalid("Select a valid published JD version.");
+        for (JsonNode version : track.path("versions")) {
+            if (version.path("version").asInt() == number) return version;
+        }
+        throw invalid("The selected published JD version is unavailable. Refresh and select an available version.");
+    }
+
     static ArrayNode items(JsonNode input, boolean custom, boolean complete, JsonNode existing) {
         JsonNode supplied = input.path("items");
         if (!supplied.isArray() || supplied.size() > 30 || complete && supplied.isEmpty())
@@ -104,6 +115,8 @@ final class PerformanceWorkflow {
                     .put("description", text(row, "description", 280, complete))
                     .put("target", text(row, "target", 3000, complete))
                     .put("confirmationRequired", confirm);
+            for (String field : List.of("startDate", "deadline", "extensionReason"))
+                item.put(field, text(row, field, "extensionReason".equals(field) ? 3000 : 10, false));
             if (custom) {
                 JsonNode number = row.path("weight");
                 if (!number.isNumber() || number.decimalValue().signum() <= 0
@@ -117,6 +130,40 @@ final class PerformanceWorkflow {
         if (complete && custom && total.compareTo(BigDecimal.valueOf(100)) != 0)
             throw invalid("Custom KPI weights must total 100%.");
         return result;
+    }
+
+    /** Dates are cycle-scoped. Extensions are proposals until the normal approval completes. */
+    static void scheduleKpis(ArrayNode items, JsonNode settings, JsonNode active, boolean complete) {
+        LocalDate cycleStart = LocalDate.parse(settings.path("start").asText()), cycleEnd = LocalDate.parse(settings.path("end").asText());
+        java.util.Map<String, JsonNode> baseline = new java.util.HashMap<>();
+        active.path("items").forEach(item -> baseline.put(item.path("id").asText(), item));
+        for (JsonNode raw : items) {
+            ObjectNode item = (ObjectNode) raw;
+            JsonNode prior = baseline.get(item.path("id").asText());
+            LocalDate start = scheduleDate(item, "startDate", prior == null ? cycleStart : scheduleDate(prior, "startDate", cycleStart));
+            LocalDate deadline = scheduleDate(item, "deadline", prior == null ? cycleEnd : scheduleDate(prior, "deadline", cycleEnd));
+            if (start.isBefore(cycleStart) || deadline.isAfter(cycleEnd) || deadline.isBefore(start))
+                throw invalid("KPI dates must be within the review cycle, with the deadline on or after the start date.");
+            item.put("startDate", start.toString()).put("deadline", deadline.toString());
+            LocalDate previous = prior == null ? deadline : scheduleDate(prior, "deadline", cycleEnd);
+            // Never trust a client-supplied original date or change-history array.
+            item.put("originalDeadline", prior == null ? deadline.toString()
+                    : prior.path("originalDeadline").asText(previous.toString()));
+            String reason = text(item, "extensionReason", 3000, false);
+            if (prior != null && deadline.isAfter(previous)) {
+                if (complete && reason.isBlank()) throw invalid("Provide a reason for each KPI deadline extension.");
+                item.put("previousDeadline", previous.toString()).put("extensionReason", reason);
+            } else {
+                item.remove(List.of("previousDeadline", "extensionReason"));
+            }
+        }
+    }
+
+    static LocalDate scheduleDate(JsonNode item, String field, LocalDate fallback) {
+        String value = item.path(field).asText("");
+        if (value.isBlank()) return fallback;
+        try { return LocalDate.parse(value); }
+        catch (java.time.format.DateTimeParseException ex) { throw invalid("Enter a valid KPI " + field + " in YYYY-MM-DD format."); }
     }
 
     static ObjectNode ratings(JsonNode supplied, JsonNode snapshot, boolean complete) {

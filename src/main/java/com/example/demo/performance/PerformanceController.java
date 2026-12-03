@@ -25,8 +25,8 @@ public class PerformanceController {
     record Change(long revision, JsonNode values) {}
     record LibraryChange(long revision, boolean publish, JsonNode fields) {}
     record DeleteLibrary(long revision) {}
-    record EmailJd(String to, String note, String recipientName) {}
-    record AssignJd(java.util.List<Long> employeeIds, Boolean publish, Boolean sendEmail, String note) {}
+    record EmailJd(String to, String note, String recipientName, Integer version) {}
+    record AssignJd(java.util.List<Long> employeeIds, Boolean publish, Boolean sendEmail, String note, Integer version) {}
 
     @PutMapping("/employees/{employeeId}/manager") public Object assignManager(Authentication authentication,
             @PathVariable long employeeId, @RequestBody JsonNode request) {
@@ -38,14 +38,27 @@ public class PerformanceController {
         return service.overview(authentication);
     }
 
+    @GetMapping("/approvals") public Object approvals(Authentication authentication) {
+        return service.approvals(authentication);
+    }
+
     @GetMapping("/employees/{employeeId}") public Object record(Authentication authentication,
             @PathVariable long employeeId, @RequestParam(required = false) String cycleId) {
         return service.record(authentication, employeeId, cycleId);
     }
 
+    @GetMapping("/employees/{employeeId}/kpis.xlsx") public ResponseEntity<byte[]> exportKpis(Authentication authentication,
+            @PathVariable long employeeId, @RequestParam(required = false) String cycleId) throws java.io.IOException {
+        JsonNode record=service.record(authentication,employeeId,cycleId);
+        return ResponseEntity.ok().contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .cacheControl(CacheControl.noStore()).header("X-Content-Type-Options","nosniff")
+                .header(HttpHeaders.CONTENT_DISPOSITION,ContentDisposition.attachment().filename("employee-"+employeeId+"-kpis.xlsx").build().toString())
+                .body(PerformanceKpiExport.workbook(record));
+    }
+
     @PostMapping("/employees/{employeeId}/jd-email") public Object emailJobDescription(Authentication authentication,
             @PathVariable long employeeId, @RequestBody EmailJd request) {
-        return service.emailJobDescription(authentication, employeeId, request.to(), request.note(), request.recipientName());
+        return service.emailJobDescription(authentication, employeeId, request.to(), request.note(), request.recipientName(), request.version());
     }
 
     @PostMapping("/employees/{employeeId}/{action}") public Object action(Authentication authentication,
@@ -53,6 +66,10 @@ public class PerformanceController {
         ObjectNode result = service.act(authentication, employeeId, action, change.revision(), required(change.values()));
         boolean isPublished = "jd-publish".equals(action) || ("jd-assign".equals(action) && change.values().path("publish").asBoolean(false));
         if (!isPublished) return result;
+
+        if (!PerformanceWorkflow.latest(result.path("jd")).path("fields").path("documentText").asText().isBlank())
+            return result.put("kpiAutoGeneration", "SKIPPED")
+                    .put("kpiAutoMessage", "The uploaded JD was published without AI. Create or generate the KPI plan separately when needed.");
 
         JsonNode cycle = result.path("cycle");
         if (!result.path("currentCycle").asBoolean())
@@ -89,7 +106,7 @@ public class PerformanceController {
 
     @PostMapping("/library/{roleId}/email") public Object emailMasterJobDescription(Authentication authentication,
             @PathVariable String roleId, @RequestBody EmailJd request) {
-        return service.emailMasterJobDescription(authentication, roleId, request.to(), request.note(), request.recipientName());
+        return service.emailMasterJobDescription(authentication, roleId, request.to(), request.note(), request.recipientName(), request.version());
     }
 
     @PostMapping("/library/create-role") public Object createRole(Authentication authentication,
@@ -100,7 +117,7 @@ public class PerformanceController {
     @PostMapping("/library/{roleId}/assign") public Object assignMasterJobDescription(Authentication authentication,
             @PathVariable String roleId, @RequestBody AssignJd request) {
         return service.assignMasterJobDescription(authentication, roleId, request.employeeIds(),
-                Boolean.TRUE.equals(request.publish()), Boolean.TRUE.equals(request.sendEmail()), request.note());
+                Boolean.TRUE.equals(request.publish()), Boolean.TRUE.equals(request.sendEmail()), request.note(), request.version());
     }
 
     @DeleteMapping("/library/{roleId}") public Object deleteLibrary(Authentication authentication,
@@ -165,7 +182,11 @@ public class PerformanceController {
                 Map.entry("qualifications", "Qualifications & Education"), Map.entry("experience", "Experience"),
                 Map.entry("skills", "Skills & Competencies"), Map.entry("workConditions", "Work Conditions"),
                 Map.entry("successMeasures", "Role Outcomes & Success Measures"));
-        for (String field : PerformanceWorkflow.JD_FIELDS) html.append("<h3>").append(titles.get(field))
+        if (!jd.path("documentText").asText().isBlank()) {
+            if (!jd.path("reportingTo").asText().isBlank()) html.append("<h3>Reporting manager</h3><p>").append(escaped(jd,"reportingTo")).append("</p>");
+            html.append("<p>").append(escaped(jd, "documentText")).append("</p>");
+        }
+        else for (String field : PerformanceWorkflow.JD_FIELDS) html.append("<h3>").append(titles.get(field))
                 .append("</h3><p>").append(escaped(jd, field)).append("</p>");
         html.append("<h2>Approved KPIs</h2><table><thead><tr><th>KPI Description</th><th>Agreed Target / Measure</th>");
         boolean weights = kpis.path("custom").asBoolean();
@@ -173,7 +194,11 @@ public class PerformanceController {
         html.append("</tr></thead><tbody>");
         for (JsonNode item : kpis.path("items")) {
             html.append("<tr><td>").append(escaped(item, "description")).append("</td><td>")
-                    .append(escaped(item, "target")).append("</td>");
+                    .append(escaped(item, "target")).append("<p>Start: ").append(escaped(item,"startDate"))
+                    .append(" · Deadline: ").append(escaped(item,"deadline")).append("</p>");
+            if (item.has("previousDeadline")) html.append("<p>Extended from ").append(escaped(item,"previousDeadline"))
+                    .append(" · Reason: ").append(escaped(item,"extensionReason")).append("</p>");
+            html.append("</td>");
             if (weights) html.append("<td>").append(escaped(item, "weight")).append("%</td>");
             html.append("</tr>");
         }

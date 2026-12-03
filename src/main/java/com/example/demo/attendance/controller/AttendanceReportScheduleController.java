@@ -52,4 +52,12 @@ public class AttendanceReportScheduleController {
         schedules.delete(companyId, id);
         return ResponseEntity.noContent().build();
     }
+
+    public record RetryRequest(@jakarta.validation.constraints.NotBlank String expectedLastRunAt) {}
+
+    @PostMapping("/{id}/retry")
+    public ResponseEntity<Map<String, Object>> retry(@RequestParam Long companyId, @PathVariable Long id,
+                                                    @Valid @RequestBody RetryRequest request) {
+        return ResponseEntity.ok(schedules.retryFailed(companyId, id, request.expectedLastRunAt()));
+    }
 }

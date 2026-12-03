@@ -9,6 +9,18 @@ import static com.example.demo.performance.PerformanceWorkflow.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PerformanceWorkflowTest {
+    @Test void publishedVersionSelectsExactHistoryAndNeverFallsBackForInvalidSelection() {
+        var track=object();
+        publishJd(track,object().put("purpose","Original"),1L);
+        publishJd(track,object().put("purpose","Revised"),1L);
+        track.putObject("draft").put("purpose","Unpublished");
+        assertEquals("Original",publishedVersion(track,1).path("fields").path("purpose").asText());
+        assertEquals(2,publishedVersion(track,null).path("version").asInt());
+        for(int number:new int[]{0,-1,3}) assertThrows(ResponseStatusException.class,()->publishedVersion(track,number));
+        assertThrows(ResponseStatusException.class,()->publishedVersion(object(),1));
+        assertTrue(publishedVersion(object(),null).isMissingNode());
+        assertEquals(2,track.path("versions").size());
+    }
     @Test
     void calculatesEqualAndCustomScoresUsingOnlyRatedItems() {
         var items = object().putArray("items");

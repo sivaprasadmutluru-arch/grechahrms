@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.*;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.apache.poi.xwpf.extractor.XWPFWordExtractor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -22,7 +23,7 @@ import java.nio.file.*;
 import java.time.Duration;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Collectors;
+import java.util.concurrent.Semaphore;
 
 import static com.example.demo.performance.PerformanceWorkflow.*;
 
@@ -40,6 +41,8 @@ class PerformanceDrafts {
     @Value("${performance.ai.token:}") private String token;
     @Value("${performance.ai.model:}") private String model;
     @Value("${performance.upload.scanner:}") private String scanner;
+    @Value("${performance.upload.scan-timeout-seconds:45}") private int scanTimeoutSeconds = 45;
+    private final Semaphore scanSlots = new Semaphore(2);
 
     private String resolveModel(String configuredModel) {
         if (configuredModel == null || configuredModel.isBlank()
@@ -156,13 +159,14 @@ class PerformanceDrafts {
 
             String primaryModel = resolveModel(model);
             var response = sendOpenAiRequest(uri, token, primaryModel, body);
-            if (response.statusCode() != 200 && !"gpt-4o-mini".equals(primaryModel)) {
+            if ((response.statusCode() == 400 || response.statusCode() == 404)
+                    && "model_not_found".equals(providerCode(response.body())) && !"gpt-4o-mini".equals(primaryModel)) {
                 log.warn("Performance draft provider model {} returned HTTP {}. Retrying with gpt-4o-mini...", primaryModel, response.statusCode());
                 response = sendOpenAiRequest(uri, token, "gpt-4o-mini", body);
             }
             if (response.statusCode() != 200 || response.body().length() > 100000) {
-                log.warn("Performance draft provider returned HTTP {}: {}", response.statusCode(), response.body());
-                throw new IOException("Provider response: " + response.statusCode());
+                if (response.statusCode() != 200) throw providerFailure(response.statusCode(), response.body());
+                throw new IOException("Provider response exceeded the allowed size");
             }
             var content = json.readTree(response.body()).path("choices").path(0).path("message").path("content").asText();
             JsonNode output = json.readTree(content);
@@ -191,10 +195,44 @@ class PerformanceDrafts {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Draft generation was interrupted. Retry or enter a draft manually.");
+        } catch (ResponseStatusException e) {
+            throw e;
         } catch (IOException | RuntimeException e) {
-            log.warn("Performance draft response could not be processed ({}): {}", e.getClass().getSimpleName(), e.getMessage());
+            log.warn("Performance draft response could not be processed ({})", e.getClass().getSimpleName());
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Draft generation failed. Retry or enter a draft manually.");
         }
+    }
+
+    private String providerCode(String body) {
+        try {
+            if (body == null || body.length() > 100000) return "unknown";
+            var error = json.readTree(body).path("error");
+            String code = error.path("code").asText("");
+            if (code.isBlank()) code = error.path("type").asText("unknown");
+            return code.matches("[a-zA-Z0-9_-]{1,80}") ? code : "unknown";
+        } catch (IOException | RuntimeException ignored) { return "unknown"; }
+    }
+
+    ResponseStatusException providerFailure(int status, String body) {
+        String code = providerCode(body);
+        // Do not log raw provider responses: they can contain submitted JD text or credentials.
+        log.warn("Performance draft provider returned HTTP {} (code={})", status, code);
+        if (java.util.Set.of("credit_balance_exhausted", "insufficient_quota", "billing_hard_limit_reached", "quota_exceeded").contains(code))
+            return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "AI draft generation is unavailable because the provider's credits or quota are exhausted. Contact Support to restore AI service. Your entered JD content is unchanged; you can continue manually.");
+        if (status == 429)
+            return new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,
+                    "AI draft generation is busy. Wait a moment before retrying. Your entered JD content is unchanged.");
+        if (status == 401 || status == 403)
+            return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "AI draft generation needs administrator attention. Contact Support to check the provider credentials. You can continue manually.");
+        return new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                "AI draft generation is temporarily unavailable. Retry later or continue manually; your entered JD content is unchanged.");
+    }
+
+    Process startScan(Path temp) throws IOException {
+        return new ProcessBuilder(scanner, "--no-summary", temp.toString())
+                .redirectError(ProcessBuilder.Redirect.DISCARD).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
     }
 
     String extract(Authentication auth, Long employeeId, String role, MultipartFile file) {
@@ -205,6 +243,8 @@ class PerformanceDrafts {
             throw invalid("Upload a TXT or DOCX file no larger than 2 MB.");
         if (scanner.isBlank())
             throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Upload scanning is unavailable. Paste the document text instead.");
+        if (!scanSlots.tryAcquire())
+            throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS, "Document scanning is busy. Wait for the current uploads to finish, then retry.");
         Path temp = null;
         Process scan = null;
         try {
@@ -214,17 +254,20 @@ class PerformanceDrafts {
                 if (bytes.length > MAX_UPLOAD) throw invalid("Upload a file no larger than 2 MB.");
                 Files.write(temp, bytes);
             }
-            scan = new ProcessBuilder(scanner, "--no-summary", temp.toString())
-                    .redirectError(ProcessBuilder.Redirect.DISCARD).redirectOutput(ProcessBuilder.Redirect.DISCARD).start();
-            if (!scan.waitFor(20, TimeUnit.SECONDS) || scan.exitValue() > 1)
+            scan = startScan(temp);
+            // Standalone ClamAV loads its signatures for every scan; production cold starts exceed 20s.
+            int timeout = Math.max(20, Math.min(120, scanTimeoutSeconds));
+            if (!scan.waitFor(timeout, TimeUnit.SECONDS))
+                throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "The document security scan timed out. Retry later or paste the document text instead.");
+            if (scan.exitValue() > 1 || scan.exitValue() < 0)
                 throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Upload scanning is temporarily unavailable.");
             if (scan.exitValue() == 1) throw invalid("The uploaded file did not pass the security scan.");
 
             String value;
             if (docx) {
-                try (var input = Files.newInputStream(temp); var document = new XWPFDocument(input)) {
-                    value = document.getParagraphs().stream().map(p -> p.getText())
-                            .collect(Collectors.joining("\n"));
+                try (var input = Files.newInputStream(temp); var document = new XWPFDocument(input);
+                     var extractor = new XWPFWordExtractor(document)) {
+                    value = extractor.getText();
                 }
             } else {
                 value = StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
@@ -246,6 +289,7 @@ class PerformanceDrafts {
             if (temp != null) {
                 try { Files.deleteIfExists(temp); } catch (IOException ignored) { }
             }
+            scanSlots.release();
         }
     }
 }

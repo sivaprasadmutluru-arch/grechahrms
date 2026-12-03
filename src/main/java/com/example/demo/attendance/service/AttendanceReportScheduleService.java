@@ -33,16 +33,17 @@ public class AttendanceReportScheduleService {
     private final EmployeeRepository employees;
     private final AttendanceService attendance;
     private final EmailService email;
+    private final AttendanceReportCalendar calendar;
 
     public List<Map<String, Object>> list(Long companyId) {
         requireSelectedCompany(companyId);
         return jdbc.query("SELECT * FROM public.attendance_report_schedules WHERE company_id=? ORDER BY created_at DESC, id DESC",
-                (rs, n) -> scheduleMap(rs.getLong("id"), rs.getString("name"), rs.getString("frequency"),
+                (rs, n) -> runDetails(scheduleMap(rs.getLong("id"), rs.getString("name"), rs.getString("frequency"),
                         rs.getObject("day_of_week", Integer.class), rs.getObject("day_of_month", Integer.class),
                         rs.getObject("send_at", LocalTime.class), rs.getString("time_zone"),
                         rs.getString("recipient_employee_ids"), rs.getBoolean("enabled"),
                         rs.getObject("last_run_date", LocalDate.class), rs.getString("last_run_status"),
-                        rs.getString("last_run_message"), companyId), companyId);
+                        rs.getString("last_run_message"), companyId), rs), companyId);
     }
 
     @Transactional(readOnly = true)
@@ -92,27 +93,27 @@ public class AttendanceReportScheduleService {
         int changed = jdbc.update("""
                 UPDATE public.attendance_report_schedules SET name=?, frequency=?, day_of_week=?, day_of_month=?,
                   send_at=?, time_zone=?, recipient_employee_ids=?, enabled=?, updated_at=now()
-                WHERE id=? AND company_id=?
+                WHERE id=? AND company_id=? AND last_run_status IS DISTINCT FROM 'RUNNING'
                 """, request.name().trim(), request.frequency().name(),
                 request.frequency() == Frequency.WEEKLY ? request.dayOfWeek() : null,
                 request.frequency() == Frequency.MONTHLY ? request.dayOfMonth() : null,
                 request.sendAt(), request.timeZone(), normalizeIds(request.recipientEmployeeIds()),
                 !Boolean.FALSE.equals(request.enabled()), id, companyId);
-        if (changed == 0) throw new ResourceNotFoundException("AttendanceReportSchedule", id);
+        if (changed == 0) throw new BadRequestException("Schedule not found or a report is being sent. Refresh before editing.");
         return getById(companyId, id);
     }
 
     @Transactional
     public void setEnabled(Long companyId, Long id, boolean enabled) {
         requireSelectedCompany(companyId);
-        if (jdbc.update("UPDATE public.attendance_report_schedules SET enabled=?, updated_at=now() WHERE id=? AND company_id=?",
+        if (jdbc.update("UPDATE public.attendance_report_schedules SET enabled=?, updated_at=now() WHERE id=? AND company_id=? AND last_run_status IS DISTINCT FROM 'RUNNING'",
                 enabled, id, companyId) == 0) throw new ResourceNotFoundException("AttendanceReportSchedule", id);
     }
 
     @Transactional
     public void delete(Long companyId, Long id) {
         requireSelectedCompany(companyId);
-        if (jdbc.update("DELETE FROM public.attendance_report_schedules WHERE id=? AND company_id=?", id, companyId) == 0)
+        if (jdbc.update("DELETE FROM public.attendance_report_schedules WHERE id=? AND company_id=? AND last_run_status IS DISTINCT FROM 'RUNNING'", id, companyId) == 0)
             throw new ResourceNotFoundException("AttendanceReportSchedule", id);
     }
 
@@ -138,6 +139,31 @@ public class AttendanceReportScheduleService {
         if (frequency == Frequency.WEEKLY && today.getDayOfWeek().getValue() != dayOfWeek) return;
         if (frequency == Frequency.MONTHLY && today.getDayOfMonth() != Math.min(dayOfMonth, today.lengthOfMonth())) return;
 
+        LocalDate[] period = reportPeriod(frequency, today);
+        if (frequency == Frequency.DAILY) {
+            var window = calendar.dailyWindow(companyId, today);
+            if (!window.workingDay()) {
+                jdbc.update("""
+                        UPDATE public.attendance_report_schedules SET last_run_status='SKIPPED', last_run_date=?,
+                          last_run_at=now(), last_run_from=NULL, last_run_to=NULL,
+                          last_run_message='Company week-off: no email sent', updated_at=now()
+                        WHERE id=? AND company_id=? AND enabled=true AND last_run_date IS DISTINCT FROM ?
+                          AND last_run_status IS DISTINCT FROM 'RUNNING'
+                        """, today, scheduleId, companyId, today);
+                return;
+            }
+            period = new LocalDate[]{window.from(), window.to()};
+        }
+        if (jdbc.update("""
+                UPDATE public.attendance_report_schedules SET last_run_status='RUNNING', last_run_date=?,
+                  last_run_at=now(), last_run_from=?, last_run_to=?, last_run_message='Sending report', updated_at=now()
+                WHERE id=? AND company_id=? AND enabled=true AND last_run_date IS DISTINCT FROM ?
+                  AND last_run_status IS DISTINCT FROM 'RUNNING'
+                """, today, period[0], period[1], scheduleId, companyId, today) != 1) return;
+        deliverReport(scheduleId, companyId, (String) row[5], period[0], period[1], (String) row[7], today);
+    }
+
+    static LocalDate[] reportPeriod(Frequency frequency, LocalDate today) {
         LocalDate from;
         LocalDate to;
         switch (frequency) {
@@ -153,7 +179,41 @@ public class AttendanceReportScheduleService {
             }
             default -> throw new IllegalStateException("Unsupported report frequency");
         }
-        deliverReport(scheduleId, companyId, (String) row[5], from, to, (String) row[7], today);
+        return new LocalDate[]{from, to};
+    }
+
+    /** Manual retry never changes cadence or send time. Claim is committed before any SMTP side effect. */
+    public Map<String, Object> retryFailed(Long companyId, Long id, String expectedLastRunAt) {
+        requireSelectedCompany(companyId);
+        java.time.OffsetDateTime expected;
+        try { expected = java.time.OffsetDateTime.parse(expectedLastRunAt); }
+        catch (Exception ex) { throw new BadRequestException("Refresh the schedule before retrying this failed run."); }
+        List<Map<String, Object>> claimed = jdbc.query("""
+                UPDATE public.attendance_report_schedules SET last_run_status='RUNNING', last_run_at=now(),
+                  last_run_message='Retrying failed report', updated_at=now()
+                WHERE id=? AND company_id=? AND last_run_status='FAILED' AND last_run_at=? AND last_run_date IS NOT NULL
+                RETURNING name, frequency, recipient_employee_ids, last_run_date, last_run_from, last_run_to
+                """, (rs, n) -> {
+                    Map<String, Object> attempt = new HashMap<>();
+                    attempt.put("name", rs.getString("name"));
+                    attempt.put("frequency", rs.getString("frequency"));
+                    attempt.put("recipients", rs.getString("recipient_employee_ids"));
+                    attempt.put("date", rs.getObject("last_run_date", LocalDate.class));
+                    attempt.put("from", rs.getObject("last_run_from", LocalDate.class));
+                    attempt.put("to", rs.getObject("last_run_to", LocalDate.class));
+                    return attempt;
+                }, id, companyId, expected);
+        if (claimed.isEmpty()) throw new BadRequestException("This run changed, is already sending, or is not fully failed. Refresh before retrying.");
+        Map<String, Object> attempt = claimed.get(0);
+        LocalDate date = (LocalDate) attempt.get("date");
+        LocalDate[] fallback = reportPeriod(Frequency.valueOf((String) attempt.get("frequency")), date);
+        LocalDate from = attempt.get("from") instanceof LocalDate value ? value : fallback[0];
+        LocalDate to = attempt.get("to") instanceof LocalDate value ? value : fallback[1];
+        // Legacy failed runs have no period snapshot. Persist their inferred period for subsequent retries.
+        jdbc.update("UPDATE public.attendance_report_schedules SET last_run_from=?, last_run_to=? WHERE id=? AND company_id=? AND last_run_status='RUNNING'",
+                from, to, id, companyId);
+        deliverReport(id, companyId, (String) attempt.get("recipients"), from, to, (String) attempt.get("name"), date);
+        return getById(companyId, id);
     }
 
     private void deliverReport(long scheduleId, long companyId, String recipientIds, LocalDate from, LocalDate to, String name, LocalDate scheduleDate) {
@@ -164,7 +224,7 @@ public class AttendanceReportScheduleService {
             List<Employee> recipients = employees.findByCompanyIdAndIsActiveTrue(companyId).stream()
                     .filter(employee -> ids.contains(employee.getId()) && recipientEmail(employee) != null).toList();
             if (recipients.isEmpty()) throw new IllegalStateException(message);
-            if (!email.hasActiveSmtpConfig(companyId)) throw new IllegalStateException("Configure active email delivery for this company before enabling scheduled reports.");
+            if (!email.hasActiveSmtpConfig(companyId)) throw new IllegalStateException("Email delivery is unavailable. Configure company SMTP or contact Support to restore platform SMTP.");
             byte[] report = attendance.exportToExcelBytes(companyId, null, from, to);
             String filename = "attendance-" + from + "-to-" + to + ".xlsx";
             String subject = "Attendance report: " + name + " (" + from + " to " + to + ")";
@@ -181,7 +241,7 @@ public class AttendanceReportScheduleService {
             message = Optional.ofNullable(ex.getMessage()).orElse("Report delivery failed.");
             log.error("Scheduled attendance report {} failed for company {}", scheduleId, companyId, ex);
         }
-        jdbc.update("UPDATE public.attendance_report_schedules SET last_run_date=?, last_run_at=now(), last_run_status=?, last_run_message=?, updated_at=now() WHERE id=? AND company_id=?",
+        jdbc.update("UPDATE public.attendance_report_schedules SET last_run_date=?, last_run_at=now(), last_run_status=?, last_run_message=?, updated_at=now() WHERE id=? AND company_id=? AND last_run_status='RUNNING'",
                 scheduleDate, status, message, scheduleId, companyId);
     }
 
@@ -216,11 +276,25 @@ public class AttendanceReportScheduleService {
 
     private Map<String, Object> getById(Long companyId, Long id) {
         return jdbc.query("SELECT * FROM public.attendance_report_schedules WHERE id=? AND company_id=?",
-                rs -> rs.next() ? scheduleMap(rs.getLong("id"), rs.getString("name"), rs.getString("frequency"),
+                rs -> rs.next() ? runDetails(scheduleMap(rs.getLong("id"), rs.getString("name"), rs.getString("frequency"),
                         rs.getObject("day_of_week", Integer.class), rs.getObject("day_of_month", Integer.class),
                         rs.getObject("send_at", LocalTime.class), rs.getString("time_zone"), rs.getString("recipient_employee_ids"),
                         rs.getBoolean("enabled"), rs.getObject("last_run_date", LocalDate.class), rs.getString("last_run_status"),
-                        rs.getString("last_run_message"), companyId) : null, id, companyId);
+                        rs.getString("last_run_message"), companyId), rs) : null, id, companyId);
+    }
+
+    private Map<String, Object> runDetails(Map<String, Object> result, java.sql.ResultSet rs) throws java.sql.SQLException {
+        var at = rs.getObject("last_run_at", java.time.OffsetDateTime.class);
+        result.put("lastRunAt", at == null ? null : at.toString());
+        LocalDate from = rs.getObject("last_run_from", LocalDate.class);
+        LocalDate to = rs.getObject("last_run_to", LocalDate.class);
+        if (!"SKIPPED".equals(result.get("lastRunStatus")) && (from == null || to == null) && result.get("lastRunDate") instanceof LocalDate date) {
+            LocalDate[] legacy = reportPeriod(Frequency.valueOf((String) result.get("frequency")), date);
+            from = legacy[0]; to = legacy[1];
+            result.put("inferredReportPeriod", true);
+        }
+        result.put("lastRunFrom", from); result.put("lastRunTo", to);
+        return result;
     }
 
     private Map<String, Object> scheduleMap(Long id, String name, String frequency, Integer dayOfWeek, Integer dayOfMonth,

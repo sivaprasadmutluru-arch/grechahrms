@@ -36,8 +36,10 @@ import {moduleIsVisible} from '../utils/moduleVisibility';
 import {useModuleVisibility} from '../utils/useModuleVisibility';
 import HelpdeskScreen from './HelpdeskScreen';
 import NotificationsScreen from './NotificationsScreen';
+import PerformanceScreen from './PerformanceScreen';
+import {PerformanceTarget} from '../utils/performance';
 
-type ModuleKey = 'overview' | 'attendance' | 'leave' | 'leaveRequest' | 'payslips' | 'documents' | 'hours' | 'holidays' | 'announcements' | 'carr' | 'notifications' | 'helpdesk' | 'loans';
+type ModuleKey = 'overview' | 'attendance' | 'leave' | 'leaveRequest' | 'payslips' | 'documents' | 'hours' | 'holidays' | 'announcements' | 'performance' | 'notifications' | 'helpdesk' | 'loans';
 
 const LOAN_TYPES = [
   {value: 'LOAN', label: 'Loan'},
@@ -66,7 +68,7 @@ const moduleInfo: Record<ModuleKey, {label: string; icon: string; subtitle: stri
   hours: {label: 'Hours', icon: 'time-outline', subtitle: 'Shift timings and worked hours summary'},
   holidays: {label: 'Holidays', icon: 'sparkles-outline', subtitle: 'Company holiday calendar'},
   announcements: {label: 'Announcements', icon: 'megaphone-outline', subtitle: 'Company news and important updates'},
-  carr: {label: 'CAR Tasks', icon: 'checkmark-done-outline', subtitle: 'Your responsibilities, progress, and reviews'},
+  performance: {label: 'Performance', icon: 'checkmark-done-outline', subtitle: 'Job descriptions, KPIs and approvals'},
   notifications: {label: 'Notifications', icon: 'notifications-outline', subtitle: 'Read, unread, and cleared notifications'},
   helpdesk: {label: 'Helpdesk', icon: 'help-circle-outline', subtitle: 'Tickets and support request status'},
   loans: {label: 'Loans', icon: 'cash-outline', subtitle: 'Apply for a loan and track requests'},
@@ -1047,6 +1049,7 @@ export default function HomeScreen({onRootChange}: {onRootChange?: (isRoot: bool
   const {width: windowWidth} = useWindowDimensions();
   const {user, profile, refreshProfile} = useAuth();
   const [active, setActive] = useState<ModuleKey>('overview');
+  const [performanceTarget, setPerformanceTarget] = useState<PerformanceTarget>();
   const [clock, setClock] = useState<any>(null);
   const [workInfo, setWorkInfo] = useState<any>(null);
   const [documents, setDocuments] = useState<any[]>([]);
@@ -1060,11 +1063,6 @@ export default function HomeScreen({onRootChange}: {onRootChange?: (isRoot: bool
   const {visibility: moduleVisibility, refreshVisibility} = useModuleVisibility(profile?.companyId || user?.companyId);
   const [holidays, setHolidays] = useState<any[]>([]);
   const [announcements, setAnnouncements] = useState<any[]>([]);
-  const [carrTasks, setCarrTasks] = useState<any[]>([]);
-  const [carrTaskTarget, setCarrTaskTarget] = useState<any>(null);
-  const [carrProgress, setCarrProgress] = useState('0');
-  const [carrComment, setCarrComment] = useState('');
-  const [savingCarrTask, setSavingCarrTask] = useState(false);
   const [loanRequests, setLoanRequests] = useState<any[]>([]);
   const [submittingLoan, setSubmittingLoan] = useState(false);
   const [loanModalVisible, setLoanModalVisible] = useState(false);
@@ -1105,12 +1103,11 @@ export default function HomeScreen({onRootChange}: {onRootChange?: (isRoot: bool
       api.myPayslips(),
       api.holidays(),
       api.announcements(),
-      api.carrMyTasks(),
       api.myLoanRequests(),
       refreshProfile(),
     ]);
 
-    const [clockRes, workRes, docsRes, attendanceRes, leaveRes, typesRes, balanceRes, paysRes, holidayRes, announcementsRes, carrTasksRes, loansRes] = results;
+    const [clockRes, workRes, docsRes, attendanceRes, leaveRes, typesRes, balanceRes, paysRes, holidayRes, announcementsRes, loansRes] = results;
     if (clockRes.status === 'fulfilled') setClock(clockRes.value);
     if (workRes.status === 'fulfilled') setWorkInfo(workRes.value);
     if (docsRes.status === 'fulfilled') setDocuments(asArray(docsRes.value));
@@ -1125,7 +1122,6 @@ export default function HomeScreen({onRootChange}: {onRootChange?: (isRoot: bool
     if (paysRes.status === 'fulfilled') setPayslips(asArray(paysRes.value));
     if (holidayRes.status === 'fulfilled') setHolidays(asArray(holidayRes.value));
     if (announcementsRes.status === 'fulfilled') setAnnouncements(asArray(announcementsRes.value));
-    if (carrTasksRes.status === 'fulfilled') setCarrTasks(asArray(carrTasksRes.value));
     if (loansRes.status === 'fulfilled') setLoanRequests(asArray(loansRes.value));
   }, [refreshProfile]);
 
@@ -1487,7 +1483,7 @@ export default function HomeScreen({onRootChange}: {onRootChange?: (isRoot: bool
           <View style={styles.quickActionsRow}>
             <QuickActionTile icon="sunny" label="Holidays" tone="success" onPress={() => setActive('holidays')} />
             <QuickActionTile icon="megaphone-outline" label="Announcements" tone="danger" onPress={() => setActive('announcements')} />
-            <QuickActionTile icon="checkmark-circle" label="CAR Tasks" tone="violet" onPress={() => setActive('carr')} />
+            <QuickActionTile icon="checkmark-circle" label="Performance" tone="violet" onPress={() => {setPerformanceTarget(undefined); setActive('performance');}} />
             {moduleIsVisible('payslips', moduleVisibility) && (
               <QuickActionTile icon="wallet" label="Payslips" tone="teal" onPress={() => setActive('payslips')} />
             )}
@@ -1963,94 +1959,10 @@ export default function HomeScreen({onRootChange}: {onRootChange?: (isRoot: bool
     );
   }
 
-  function openCarrTask(task: any) {
-    setCarrTaskTarget(task);
-    setCarrProgress(String(field(task, ['progress'], 0)));
-    setCarrComment('');
-  }
-
-  async function saveCarrProgress(status: string) {
-    if (!carrTaskTarget?.id) return;
-    const progress = status === 'COMPLETED' ? 100 : Number(carrProgress);
-    if (!Number.isFinite(progress) || progress < 0 || progress > 100) {
-      Alert.alert('CARR Task', 'Progress must be between 0 and 100.');
-      return;
-    }
-    setSavingCarrTask(true);
-    try {
-      await api.updateCarrTaskProgress(carrTaskTarget.id, {
-        status,
-        progress,
-        comment: carrComment.trim() || null,
-        workDetails: carrComment.trim() || null,
-        actualCompletionDate: status === 'COMPLETED' ? todayDateKey() : null,
-      });
-      setCarrTaskTarget(null);
-      await load();
-      Alert.alert('CARR Task', 'Progress updated successfully.');
-    } catch (err: any) {
-      Alert.alert('CARR Task', err.message || 'Unable to update task progress.');
-    } finally {
-      setSavingCarrTask(false);
-    }
-  }
-
-  function renderCarr() {
-    const ordered = [...carrTasks].sort((a, b) => {
-      const overdue = Number(Boolean(b.overdue)) - Number(Boolean(a.overdue));
-      return overdue || String(field(a, ['dueDate'], '')).localeCompare(String(field(b, ['dueDate'], '')));
-    });
-    return (
-      <>
-        <Card style={styles.panel}>
-          <SectionTitle title="My CARR Tasks" subtitle={`${ordered.length} assigned responsibility${ordered.length === 1 ? '' : 'ies'}`} icon="checkmark-done-outline" />
-          {ordered.length ? ordered.map(task => (
-            <Pressable key={String(task.id)} onPress={() => openCarrTask(task)} style={({pressed}) => [styles.carrTask, pressed && styles.pressed]}>
-              <View style={styles.recordTop}>
-                <View style={styles.recordText}>
-                  <Text style={styles.recordTitle}>{field(task, ['title'], 'CARR responsibility')}</Text>
-                  <Text style={styles.recordSub}>{field(task, ['departmentName', 'companyName'], 'Assigned responsibility')}</Text>
-                </View>
-                <Pill text={field(task, ['status'], 'TODO')} />
-              </View>
-              <Text style={styles.recordMeta}>{field(task, ['description', 'instructions'], '')}</Text>
-              <View style={styles.carrProgressRow}>
-                <View style={styles.carrProgressTrack}><View style={[styles.carrProgressFill, {width: `${Math.min(100, Math.max(0, Number(field(task, ['progress'], 0)) || 0))}%`}]} /></View>
-                <Text style={styles.carrProgressText}>{field(task, ['progress'], 0)}%</Text>
-              </View>
-              <Text style={[styles.carrDueDate, task.overdue && styles.carrOverdue]}>{task.overdue ? 'Overdue' : 'Due'} {dateText(field(task, ['dueDate'], ''))}</Text>
-            </Pressable>
-          )) : <Empty title="No CARR Tasks" text="Assigned responsibilities will appear here." icon="checkmark-done-outline" />}
-        </Card>
-
-        <Modal visible={!!carrTaskTarget} animationType="slide" transparent onRequestClose={() => setCarrTaskTarget(null)}>
-          <View style={styles.modalOverlay}><View style={styles.modalSheet}>
-            <View style={styles.modalHandle} />
-            <Pressable onPress={() => setCarrTaskTarget(null)} style={styles.modalClose}><Icon name="close-outline" size={20} color={colors.textMid} /></Pressable>
-            <ScrollView keyboardShouldPersistTaps="handled">
-              <SectionTitle title={field(carrTaskTarget, ['title'], 'CARR Task')} subtitle={`Due ${dateText(field(carrTaskTarget, ['dueDate'], ''))}`} icon="checkmark-done-outline" />
-              <Text style={styles.recordMeta}>{field(carrTaskTarget, ['description', 'instructions'], 'No description provided.')}</Text>
-              {!!field(carrTaskTarget, ['requiredDeliverables'], '') && <Text style={styles.carrDeliverable}>Deliverable: {field(carrTaskTarget, ['requiredDeliverables'], '')}</Text>}
-              {(carrTaskTarget?.canUpdateProgress || carrTaskTarget?.canSubmit) ? <>
-                <Text style={styles.inputLabel}>Progress (%)</Text>
-                <TextInput value={carrProgress} onChangeText={setCarrProgress} keyboardType="number-pad" style={styles.input} placeholder="0 to 100" placeholderTextColor={colors.subtle} />
-                <Text style={styles.inputLabel}>Work update</Text>
-                <TextInput value={carrComment} onChangeText={setCarrComment} multiline style={[styles.input, styles.reasonInput]} placeholder="Describe completed work or any blocker" placeholderTextColor={colors.subtle} />
-                <View style={styles.regularisationActions}>
-                  <PrimaryButton title="Save Progress" loading={savingCarrTask} onPress={() => saveCarrProgress('IN_PROGRESS')} />
-                  <PrimaryButton title="Mark Complete" loading={savingCarrTask} onPress={() => saveCarrProgress('COMPLETED')} />
-                </View>
-              </> : <Text style={styles.carrReadOnly}>This task is currently read-only for your role.</Text>}
-            </ScrollView>
-          </View></View>
-        </Modal>
-      </>
-    );
-  }
 
   function renderActiveModule() {
     if (!moduleIsVisible(active, moduleVisibility)) return null;
-    if (active === 'notifications') return <NotificationsScreen onBack={() => setActive('overview')} />;
+    if (active === 'notifications') return <NotificationsScreen onBack={() => setActive('overview')} onOpenPerformance={target => {setPerformanceTarget(target); setActive('performance');}} />;
     if (active === 'helpdesk') return <HelpdeskScreen onBack={() => setActive('overview')} />;
     if (active === 'attendance') return renderAttendance();
     if (active === 'leave') return renderLeave();
@@ -2060,7 +1972,7 @@ export default function HomeScreen({onRootChange}: {onRootChange?: (isRoot: bool
     if (active === 'hours') return renderHours();
     if (active === 'holidays') return renderHolidays();
     if (active === 'announcements') return renderAnnouncements();
-    if (active === 'carr') return renderCarr();
+    if (active === 'performance') return <PerformanceScreen key={String(profile?.companyId || user?.companyId || '')} onBack={() => setActive('overview')} target={performanceTarget} />;
     if (active === 'loans') return renderLoans();
     return renderOverview();
   }
@@ -2068,7 +1980,7 @@ export default function HomeScreen({onRootChange}: {onRootChange?: (isRoot: bool
   const homeAvatarUrl = profilePhotoUrl(profile);
 
   return (
-    active === 'notifications' || active === 'helpdesk' ? (
+    active === 'notifications' || active === 'helpdesk' || active === 'performance' ? (
       renderActiveModule()
     ) : active === 'overview' ? (
       <View className="flex-1 bg-background" style={styles.screen}>
@@ -2595,15 +2507,6 @@ const styles = StyleSheet.create({
   regularisationChipText: {color: colors.textMid, fontSize: 12, fontWeight: '900'},
   regularisationChipTextActive: {color: colors.white},
   regularisationActions: {gap: 10, paddingHorizontal: 16, paddingBottom: 16},
-  carrTask: {borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 14},
-  carrProgressRow: {flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 10},
-  carrProgressTrack: {flex: 1, height: 7, borderRadius: 999, overflow: 'hidden', backgroundColor: colors.primaryLight},
-  carrProgressFill: {height: '100%', borderRadius: 999, backgroundColor: colors.primary},
-  carrProgressText: {color: colors.text, fontSize: 12, fontWeight: '900', minWidth: 34, textAlign: 'right'},
-  carrDueDate: {marginTop: 8, color: colors.muted, fontSize: 12, fontWeight: '800'},
-  carrOverdue: {color: colors.danger},
-  carrDeliverable: {marginTop: 12, color: colors.textMid, fontSize: 13, fontWeight: '800'},
-  carrReadOnly: {marginTop: 18, color: colors.muted, fontSize: 13, fontWeight: '700'},
   payslipIntro: {flexDirection: 'row', gap: 11, alignItems: 'center', paddingHorizontal: 4, marginBottom: 16},
   payslipIntroIcon: {width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight},
   payslipIntroCopy: {flex: 1},

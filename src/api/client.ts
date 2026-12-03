@@ -69,7 +69,9 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
 
   if (!response.ok) {
-    throw new Error(data?.message || data?.error || data || `Request failed (${response.status})`);
+    const error = new Error(data?.message || data?.error || data || `Request failed (${response.status})`);
+    Object.assign(error, {status: response.status});
+    throw error;
   }
 
   return data as T;
@@ -92,7 +94,24 @@ function companyEmployeePage(selectedCompanyId: number | string, page: number, s
   });
 }
 
+function performanceHeaders(selectedCompanyId: number | string) {
+  if (!/^\d+$/.test(String(selectedCompanyId)) || Number(selectedCompanyId) <= 0) {
+    throw new Error('Select a company before opening Performance.');
+  }
+  return {'X-Company-Id': String(selectedCompanyId), 'X-Filter-Company-Id': String(selectedCompanyId)};
+}
+
 export const api = {
+  performanceOverview: (selectedCompanyId: number | string) =>
+    request<any>('/smart-performance/overview', {headers: performanceHeaders(selectedCompanyId)}),
+  performanceRecord: (selectedCompanyId: number | string, employeeId: number | string, cycleId?: string) =>
+    request<any>(`/smart-performance/employees/${encodeURIComponent(String(employeeId))}${queryString({cycleId})}`, {headers: performanceHeaders(selectedCompanyId)}),
+  performanceApprovals: (selectedCompanyId: number | string) =>
+    request<any>('/smart-performance/approvals', {headers: performanceHeaders(selectedCompanyId)}),
+  performanceAction: (selectedCompanyId: number | string, employeeId: number | string, action: string, revision: number, values: Record<string, any>) =>
+    request<any>(`/smart-performance/employees/${encodeURIComponent(String(employeeId))}/${encodeURIComponent(action)}`, {
+      method: 'POST', headers: performanceHeaders(selectedCompanyId), body: JSON.stringify({revision, values}),
+    }),
   leaveRequestFiles: (requestId: number | string, selectedCompanyId: number | string) =>
     request<any[]>(`/leave/requests/${encodeURIComponent(String(requestId))}/files`, {
       headers: {'X-Company-Id': String(selectedCompanyId), 'X-Filter-Company-Id': String(selectedCompanyId)},
@@ -254,9 +273,6 @@ export const api = {
     }),
   myLeave: () => request<any[]>('/ess/my-leave'),
   announcements: () => request<any[]>('/announcements'),
-  carrMyTasks: () => request<any[]>('/carr/tasks?mine=true'),
-  updateCarrTaskProgress: (id: number | string, data: Record<string, any>) =>
-    request<any>(`/carr/tasks/${id}/progress`, {method: 'PATCH', body: JSON.stringify(data)}),
   leaveTypes: () => request<any[]>('/ess/leave-types'),
   createLeaveType: (data: Record<string, any>, filterCompanyId?: number | string | null) =>
     request<any>('/leave/types', {

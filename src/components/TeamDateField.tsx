@@ -3,7 +3,7 @@ import {Modal, Pressable, StyleSheet, Text, View} from 'react-native';
 import {colors} from '../theme/colors';
 import Icon from './Icon';
 
-export default function TeamDateField({label, value, onChange}: {label: string; value: string; onChange: (date: string) => void}) {
+export default function TeamDateField({label, value, onChange, minDate, maxDate}: {label: string; value: string; onChange: (date: string) => void; minDate?: string; maxDate?: string}) {
   const [open, setOpen] = useState(false);
   const [month, setMonth] = useState(() => new Date(`${value}T12:00:00`));
   const first = new Date(month.getFullYear(), month.getMonth(), 1).getDay();
@@ -27,9 +27,10 @@ export default function TeamDateField({label, value, onChange}: {label: string; 
         <View style={styles.grid}>{Array.from({length: first + days}, (_, index) => {
           const day = index - first + 1;
           const date = `${month.getFullYear()}-${String(month.getMonth()+1).padStart(2,'0')}-${String(day).padStart(2,'0')}`;
-          return <Pressable key={index} accessibilityLabel={day > 0 ? `Select ${date}` : undefined} disabled={day <= 0}
+          const unavailable = day <= 0 || !!minDate && date < minDate || !!maxDate && date > maxDate;
+          return <Pressable key={index} accessibilityLabel={day > 0 ? `Select ${date}` : undefined} disabled={unavailable}
             onPress={() => {onChange(date); setOpen(false);}} style={[styles.day, date === value && {backgroundColor:colors.primary}]}>
-            <Text style={[styles.label, date === value && {color:'white'}]}>{day > 0 ? day : ''}</Text>
+            <Text style={[styles.label, date === value && {color:'white'}, unavailable && {opacity:0.3}]}>{day > 0 ? day : ''}</Text>
           </Pressable>;
         })}</View>
         <Pressable accessibilityLabel={`Close calendar ${label}`} onPress={() => setOpen(false)} style={styles.close}><Text style={[styles.label,{color:colors.primary}]}>Close</Text></Pressable>

@@ -6,6 +6,7 @@ import Icon from '../components/Icon';
 import {api} from '../api/client';
 import {colors} from '../theme/colors';
 import {dateText} from '../utils/format';
+import {PerformanceTarget, performanceNotificationTarget} from '../utils/performance';
 
 function asArray(value: any) {
   if (Array.isArray(value)) return value;
@@ -17,10 +18,12 @@ function NotificationCard({
   item,
   onRead,
   onDelete,
+  onOpenPerformance,
 }: {
   item: any;
   onRead: (id: number | string) => void;
   onDelete: (id: number | string) => void;
+  onOpenPerformance?: (target: PerformanceTarget) => void;
 }) {
   const unread = !item?.isRead;
   return (
@@ -39,6 +42,9 @@ function NotificationCard({
         </View>
       </View>
       <View style={styles.notificationActions}>
+        {!!onOpenPerformance && !!performanceNotificationTarget(item) && <Pressable accessibilityRole="button" accessibilityLabel="Open Performance notification" onPress={() => onOpenPerformance(performanceNotificationTarget(item)!)} style={styles.smallAction}>
+          <Text style={styles.smallActionText}>Open Performance</Text>
+        </Pressable>}
         {unread ? (
           <Pressable onPress={() => onRead(item.id)} style={styles.smallAction}>
             <Icon name="checkmark-outline" size={14} color={colors.primary} />
@@ -58,7 +64,7 @@ function NotificationCard({
   );
 }
 
-export default function NotificationsScreen({onBack}: {onBack: () => void}) {
+export default function NotificationsScreen({onBack, onOpenPerformance}: {onBack: () => void; onOpenPerformance?: (target: PerformanceTarget) => void}) {
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState<'all' | 'unread' | 'read'>('all');
@@ -173,7 +179,7 @@ export default function NotificationsScreen({onBack}: {onBack: () => void}) {
       </View>
 
       {visible.length ? (
-        visible.map(item => <NotificationCard key={String(item.id)} item={item} onRead={markRead} onDelete={deleteOne} />)
+        visible.map(item => <NotificationCard key={String(item.id)} item={item} onRead={markRead} onDelete={deleteOne} onOpenPerformance={onOpenPerformance} />)
       ) : (
         <Card style={styles.emptyCard}>
           <Icon name="notifications-off-outline" size={32} color={colors.muted} />

@@ -116,7 +116,11 @@ const essSlice = createSlice({
     error: null,
   },
   reducers: {
-    clearPunchReasonPrompt: (state) => { state.punchReasonPrompt = null },
+    clearPunchReasonPrompt: (state, action) => {
+      const expected = action.payload
+      if (!expected || (state.punchReasonPrompt?.id === expected.id
+        && state.punchReasonPrompt?.punchReasonType === expected.punchReasonType)) state.punchReasonPrompt = null
+    },
   },
   extraReducers: (builder) => {
     const pending = (state) => { state.loading = true; state.error = null }

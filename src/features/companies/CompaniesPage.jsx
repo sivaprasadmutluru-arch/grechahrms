@@ -125,7 +125,7 @@ function BranchCard({ branch, headOfficeId, canEdit, onEdit, onDelete, onLogoUpl
 }
 
 // ─── Enterprise Admin View ───────────────────────────────────────────────────
-function EnterpriseView({ headOffice, branches, canAddBranch, onAddBranch, onEditBranch, onDeleteBranch, onLogoUpload }) {
+function EnterpriseView({ headOffice, branches, canAddBranch, onAddBranch, onEditHeadOffice, onEditBranch, onDeleteBranch, onLogoUpload }) {
   const branchList = branches[headOffice?.id] || []
   const atLimit = branchList.length >= 5
 
@@ -134,13 +134,13 @@ function EnterpriseView({ headOffice, branches, canAddBranch, onAddBranch, onEdi
   const location = [headOffice.city, headOffice.state, headOffice.country].filter(Boolean).join(', ')
 
   return (
-    <div className="flex gap-6 items-start">
+    <div className="flex flex-col gap-6 items-start lg:flex-row">
 
       {/* ── LEFT: Company profile sidebar ── */}
-      <div className="w-72 flex-shrink-0 space-y-4">
+      <div className="w-full lg:w-72 flex-shrink-0 space-y-4">
         {/* Identity block */}
         <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-          <div className="h-20 bg-gradient-to-br from-indigo-500 to-violet-600" />
+          <div className="h-20 bg-gradient-to-br from-[#1D4ED8] to-[#2563EB]" />
           <div className="px-5 pb-5">
             <div className="-mt-8 mb-4">
               <LogoAvatar
@@ -152,7 +152,7 @@ function EnterpriseView({ headOffice, branches, canAddBranch, onAddBranch, onEdi
                 className="border-2 border-white shadow-md"
               />
             </div>
-            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 mb-2 inline-block">
+            <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-[#1D4ED8] mb-2 inline-block">
               Head Office
             </span>
             <h2 className="text-base font-bold text-gray-900 leading-snug">{headOffice.name}</h2>
@@ -162,9 +162,28 @@ function EnterpriseView({ headOffice, branches, canAddBranch, onAddBranch, onEdi
                 {location}
               </p>
             )}
-            {canAddBranch && (
-              <p className="text-xs text-gray-400 mt-2">Click logo to change</p>
+            {canAddBranch && onEditHeadOffice && (
+              <button
+                type="button"
+                onClick={() => onEditHeadOffice(headOffice)}
+                className="mt-3 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-2 text-xs font-semibold text-[#1D4ED8] transition-colors hover:bg-[#DBEAFE]"
+              >
+                <PencilIcon className="h-3.5 w-3.5" />
+                Edit Details, Logo &amp; Signature
+              </button>
             )}
+            {/* Quick status badges for Logo / Stamp / Signature */}
+            <div className="mt-3 flex flex-wrap gap-1.5 text-[11px] font-semibold">
+              <span className={`rounded-full px-2 py-0.5 ${headOffice.logoPath ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                {headOffice.logoPath ? '✓ Logo' : 'No Logo'}
+              </span>
+              <span className={`rounded-full px-2 py-0.5 ${headOffice.stampPath ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-500'}`}>
+                {headOffice.stampPath ? '✓ Stamp' : 'No Stamp'}
+              </span>
+              <span className={`rounded-full px-2 py-0.5 ${headOffice.signaturePath ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
+                {headOffice.signaturePath ? '✓ Signature' : 'No Signature'}
+              </span>
+            </div>
           </div>
         </div>
 
@@ -603,21 +622,26 @@ export default function CompaniesPage() {
   const showAllAssignedCompanies = isMultiCompanyAdmin && !selectedCompanyId
 
   useEffect(() => {
-    if (isPlatformAdmin()) {
-      dispatch(fetchAll({ page: 0, size: 50 }))
-    } else if (showAllAssignedCompanies) {
+    if (showAllAssignedCompanies) {
+      if (isPlatformAdmin()) {
+        dispatch(fetchAll({ page: 0, size: 50 }))
+      }
       dispatch(fetchAllCompaniesForScope())
-    } else if (isEnterpriseAdmin()) {
-      if (effectiveCompanyId) dispatch(fetchMyCompany(effectiveCompanyId))
+    } else if (effectiveCompanyId) {
+      dispatch(fetchMyCompany(effectiveCompanyId))
+    } else if (isPlatformAdmin()) {
+      dispatch(fetchAll({ page: 0, size: 50 }))
     }
-  }, [dispatch, effectiveCompanyId, selectedCompanyId])
+  }, [dispatch, effectiveCompanyId, selectedCompanyId, showAllAssignedCompanies])
 
   const allModeCompanies = scopedCompanies.map(company => ({
     ...company,
     companyType: company.companyType || company.type,
     logoPath: company.logoPath || company.logoUrl?.replace(/^\/api\/files\//, ''),
   }))
-  const visibleCompanies = showAllAssignedCompanies ? allModeCompanies : companies
+  const visibleCompanies = showAllAssignedCompanies
+    ? (allModeCompanies.length > 0 ? allModeCompanies : companies)
+    : companies
 
   useEffect(() => {
     if (showAllAssignedCompanies && visibleCompanies.length > 0) {
@@ -625,11 +649,13 @@ export default function CompaniesPage() {
       headOfficeList.forEach(ho => {
         if (!branches[ho.id]) dispatch(fetchBranches(ho.id))
       })
-    } else if (isEnterpriseAdmin() && visibleCompanies.length > 0) {
-      const headOffice = visibleCompanies.find(c => (c.companyType || c.type) === 'HEAD_OFFICE')
-      if (headOffice) dispatch(fetchBranches(headOffice.id))
+    } else if (!showAllAssignedCompanies && visibleCompanies.length > 0) {
+      const target = (selectedCompanyId
+        ? visibleCompanies.find(c => String(c.id) === String(selectedCompanyId))
+        : null) || visibleCompanies.find(c => (c.companyType || c.type) === 'HEAD_OFFICE') || visibleCompanies[0]
+      if (target && !branches[target.id]) dispatch(fetchBranches(target.id))
     }
-  }, [visibleCompanies, showAllAssignedCompanies])
+  }, [visibleCompanies, showAllAssignedCompanies, selectedCompanyId])
 
   const handleDeleteHeadOffice = (company) => setConfirmModal({ open: true, company, action: 'headoffice' })
   const handleDeleteBranch = (branch) => setConfirmModal({ open: true, company: branch, action: 'branch' })
@@ -777,6 +803,12 @@ export default function CompaniesPage() {
           toast.error('Saved, but signature upload failed')
         }
       }
+      if (showAllAssignedCompanies) {
+        if (isPlatformAdmin()) dispatch(fetchAll({ page: 0, size: 50 }))
+        dispatch(fetchAllCompaniesForScope())
+      } else if (effectiveCompanyId) {
+        dispatch(fetchMyCompany(effectiveCompanyId))
+      }
       setModalOpen(false)
     } catch (e) {
       toast.error(e || 'Error')
@@ -786,7 +818,11 @@ export default function CompaniesPage() {
   }
 
   const headOffices = visibleCompanies.filter(c => (c.companyType || c.type) === 'HEAD_OFFICE')
-  const enterpriseHeadOffice = isEnterpriseAdmin() ? headOffices[0] || companies[0] : null
+  const selectedCompanyRecord =
+    (selectedCompanyId && visibleCompanies.find(c => String(c.id) === String(selectedCompanyId))) ||
+    headOffices[0] ||
+    visibleCompanies[0] ||
+    null
 
   return (
     <div className="space-y-6">
@@ -794,10 +830,8 @@ export default function CompaniesPage() {
         title="Companies"
         subtitle={
           showAllAssignedCompanies
-            ? 'Companies and branches assigned to your account'
-            : isEnterpriseAdmin()
-            ? 'Your company and branch offices'
-            : 'Manage all head offices and their branches'
+            ? 'All head offices and branches assigned to your account'
+            : 'Company profile, logo, stamp, signature, and branch offices'
         }
       />
 
@@ -818,12 +852,13 @@ export default function CompaniesPage() {
         />
       )}
 
-      {!loading && isEnterpriseAdmin() && !showAllAssignedCompanies && (
+      {!loading && !showAllAssignedCompanies && selectedCompanyRecord && (
         <EnterpriseView
-          headOffice={enterpriseHeadOffice}
+          headOffice={selectedCompanyRecord}
           branches={branches}
           canAddBranch={canAddBranch}
           onAddBranch={openBranch}
+          onEditHeadOffice={openEditHeadOffice}
           onEditBranch={openEditBranch}
           onDeleteBranch={handleDeleteBranch}
           onLogoUpload={handleLogoUpload}
@@ -898,7 +933,7 @@ export default function CompaniesPage() {
               <input ref={signatureInputRef} type="file" accept="image/png,image/jpeg,image/jpg" className="hidden" onChange={onSignatureFileChange} />
             </div>
           </div>
-          <p className="text-xs text-gray-400 text-center -mt-2">Use PNG/JPG. Logo, stamp and signature are printed on generated payslips.</p>
+          <p className="text-xs text-gray-500 text-center -mt-2">Use PNG/JPG. Logo, stamp, and signature are used on payslips, HR letters, and branded emails.</p>
 
           <Input label="Company Name" error={errors.name?.message} {...register('name', { required: 'Required' })} />
           <div className="grid grid-cols-2 gap-3">

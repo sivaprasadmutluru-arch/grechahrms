@@ -219,6 +219,11 @@ export default function GratuityPage() {
       cell: ({ row }) => <strong>{format(row.original.finalSettlementAmount)}</strong>,
     },
     {
+      accessorKey: 'createdAt',
+      header: 'Created',
+      cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span>,
+    },
+    {
       id: 'status',
       header: 'Status',
       cell: ({ row }) => <Badge label={row.original.status} variant={STATUS_COLORS[row.original.status?.toLowerCase()] || 'default'} />,

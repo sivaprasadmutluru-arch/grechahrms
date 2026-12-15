@@ -54,7 +54,6 @@ function ProfileTab({ profile }) {
     ['Employee ID', profile.badgeId],
     ['Department', profile.departmentName],
     ['Job Position', profile.jobPositionName],
-    ['Job Role', profile.jobRoleName],
     ['Work Type', profile.workTypeName],
     ['Employee Type', profile.employeeType?.replace(/_/g, ' ')],
     ['Date Joined', formatDate(profile.dateJoining)],

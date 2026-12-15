@@ -202,7 +202,7 @@ export default function BiometricEmployeesPage() {
         const emp = row.original.employee
         return (
           <div className="flex items-center gap-3">
-            <Avatar name={employeeName(emp)} size="sm" />
+            <Avatar name={employeeName(emp)} src={emp?.photoPath} size="sm" />
             <div className="min-w-0">
               <p className="font-medium text-gray-900 truncate">{employeeName(emp)}</p>
               <p className="text-xs text-gray-400 truncate">

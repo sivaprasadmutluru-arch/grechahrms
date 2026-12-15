@@ -1,4 +1,9 @@
 // Keep the menu's visibility rules aligned with the existing row actions.
+export function leaveDashboardActions(request) {
+  return request.status === 'REQUESTED' && request.canReview === true
+    ? ['approve', 'reject', 'details'] : ['details']
+}
+
 export function leaveRequestActions(request, canDeleteCancelledLeave) {
   const actions = []
   if (request.status === 'REQUESTED' && request.canReview) actions.push('approve', 'reject')

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { useForm } from 'react-hook-form'
-import toast from 'react-hot-toast'
+import { toast } from 'react-hot-toast'
 import {
   fetchMyRequests, fetchMyDocuments, createDocument, approveDocument, rejectDocument,
   selectMyRequests, selectDocuments, selectDocumentsLoading
@@ -12,7 +12,9 @@ import DataTable from '../../components/common/DataTable'
 import Badge from '../../components/common/Badge'
 import Modal from '../../components/common/Modal'
 import Input from '../../components/common/Input'
+import ProtectedFileActions from '../../components/common/ProtectedFileActions'
 import useAuth from '../../hooks/useAuth'
+import { formatDate } from '../../utils/formatters'
 
 const STATUS_VARIANT = { APPROVED: 'success', REJECTED: 'danger', SUBMITTED: 'info', REQUESTED: 'warning' }
 
@@ -87,11 +89,13 @@ export default function MyDocumentsPage() {
 
   const columns = [
     { accessorKey: 'title', header: 'Title' },
+    { id: 'file', header: 'Document', cell: ({ row }) => <ProtectedFileActions filePath={row.original.filePath} companyId={row.original.company?.id} /> },
     { id: 'employee', header: 'Employee', cell: ({ row }) => {
       const emp = row.original.employee
       return emp ? `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || '—' : '—'
     }},
-    { accessorKey: 'expiryDate', header: 'Expires', cell: ({ getValue }) => getValue() || '—' },
+    { accessorKey: 'createdAt', header: 'Uploaded Date', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
+    { accessorKey: 'expiryDate', header: 'Expires', cell: ({ getValue }) => formatDate(getValue()) },
     { id: 'status', header: 'Status', cell: ({ row }) => (
       <Badge label={row.original.status || 'SUBMITTED'} variant={STATUS_VARIANT[row.original.status] || 'default'} />
     )},
@@ -124,7 +128,8 @@ export default function MyDocumentsPage() {
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-gray-900 truncate">{req.title}</p>
                   {req.description && <p className="text-xs text-gray-500 mt-0.5 truncate">{req.description}</p>}
-                  <div className="flex gap-3 mt-1 text-xs text-gray-400">
+                  <div className="flex flex-wrap gap-3 mt-1 text-xs text-gray-400">
+                    {req.createdAt && <span>Requested: {formatDate(req.createdAt)}</span>}
                     {req.documentFormat && <span>Format: {req.documentFormat}</span>}
                     {req.maxSizeMb && <span>Max: {req.maxSizeMb} MB</span>}
                   </div>

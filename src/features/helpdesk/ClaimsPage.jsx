@@ -13,6 +13,7 @@ import Badge from '../../components/common/Badge'
 import Modal from '../../components/common/Modal'
 import Input from '../../components/common/Input'
 import useAuth from '../../hooks/useAuth'
+import { formatDate } from '../../utils/formatters'
 
 export default function ClaimsPage() {
   const dispatch = useDispatch()
@@ -62,6 +63,7 @@ export default function ClaimsPage() {
       const emp = row.original.employee
       return emp ? `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || emp.employeeCode || '—' : '—'
     }},
+    { accessorKey: 'createdAt', header: 'Requested On', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
     { id: 'status', header: 'Status', cell: ({ row }) => {
       const status = getStatus(row.original)
       return <Badge label={status} variant={STATUS_MAP[status.toLowerCase()] || 'default'} />

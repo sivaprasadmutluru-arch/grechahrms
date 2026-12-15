@@ -14,6 +14,7 @@ import Modal from '../../components/common/Modal'
 import Input from '../../components/common/Input'
 import ConfirmModal from '../../components/common/ConfirmModal'
 import useAuth from '../../hooks/useAuth'
+import { formatDate } from '../../utils/formatters'
 
 export default function AnnouncementsPage() {
   const dispatch = useDispatch()
@@ -80,7 +81,8 @@ export default function AnnouncementsPage() {
     { accessorKey: 'description', header: 'Description', cell: ({ getValue }) => (
       <span className="max-w-sm truncate block">{getValue() || '—'}</span>
     )},
-    { accessorKey: 'expiresOn', header: 'Expires On', cell: ({ getValue }) => getValue() || '—' },
+    { accessorKey: 'createdAt', header: 'Posted On', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
+    { accessorKey: 'expiresOn', header: 'Expires On', cell: ({ getValue }) => formatDate(getValue()) },
     { id: 'actions', header: '', cell: ({ row }) => (
       <div className="flex gap-2">
         <Button size="sm" variant="ghost" onClick={() => handleView(row.original.id)}>Mark Viewed</Button>

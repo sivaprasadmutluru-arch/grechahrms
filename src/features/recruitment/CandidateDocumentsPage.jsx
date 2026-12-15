@@ -14,6 +14,7 @@ import Modal from '../../components/common/Modal'
 import Input from '../../components/common/Input'
 import Badge from '../../components/common/Badge'
 import useAuth from '../../hooks/useAuth'
+import { formatDate } from '../../utils/formatters'
 
 const TABS = ['Document Requests', 'Rejected Candidates']
 
@@ -62,12 +63,14 @@ export default function CandidateDocumentsPage() {
     { id: 'post', header: 'Post', cell: ({ row }) => row.original.recruitmentPost?.name || '—' },
     { id: 'reason', header: 'Reason', cell: ({ row }) => row.original.rejectReason?.reason || '—' },
     { accessorKey: 'description', header: 'Notes', cell: ({ getValue }) => <span className="max-w-xs truncate block">{getValue() || '—'}</span> },
+    { accessorKey: 'createdAt', header: 'Date', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
   ]
 
   const docColumns = [
     { id: 'candidate', header: 'Candidate', cell: ({ row }) => row.original.candidate?.name || `ID:${row.original.candidate?.id}` || '—' },
     { accessorKey: 'documentName', header: 'Document' },
     { accessorKey: 'description', header: 'Description', cell: ({ getValue }) => <span className="max-w-xs truncate block">{getValue() || '—'}</span> },
+    { accessorKey: 'createdAt', header: 'Requested On', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
     { accessorKey: 'status', header: 'Status', cell: ({ getValue }) => <Badge label={getValue()} variant={getValue() === 'RECEIVED' ? 'success' : getValue() === 'REJECTED' ? 'danger' : 'default'} /> },
   ]
 

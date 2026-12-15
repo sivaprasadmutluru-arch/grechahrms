@@ -1,21 +1,39 @@
+import { AlertTriangle } from 'lucide-react'
 import Modal from './Modal'
 import Button from './Button'
-import { ExclamationTriangleIcon } from '@heroicons/react/24/outline'
 
-export default function ConfirmModal({ open, onClose, onConfirm, title = 'Confirm Action', message = 'Are you sure?', confirmLabel = 'Confirm', loading = false }) {
+export default function ConfirmModal({
+  open,
+  onClose,
+  onConfirm,
+  title = 'Confirm Action',
+  message = 'Are you sure?',
+  confirmLabel = 'Confirm',
+  loading = false,
+}) {
   return (
-    <Modal open={open} onClose={onClose} title={title} size="sm"
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={title}
+      size="sm"
+      loading={loading}
       footer={
-        <div className="flex justify-end gap-3">
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button variant="danger" onClick={onConfirm} loading={loading}>{confirmLabel}</Button>
+        <div className="flex justify-end gap-2.5">
+          <Button type="button" variant="secondary" onClick={onClose} disabled={loading}>
+            Cancel
+          </Button>
+          <Button type="button" variant="danger" onClick={onConfirm} loading={loading}>
+            {confirmLabel}
+          </Button>
         </div>
-      }>
-      <div className="flex gap-3">
-        <div className="flex-shrink-0 w-10 h-10 rounded-full bg-red-100 flex items-center justify-center">
-          <ExclamationTriangleIcon className="h-5 w-5 text-red-600" />
+      }
+    >
+      <div className="flex items-start gap-3.5">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-[#FEF2F2] ring-1 ring-[#FECACA]">
+          <AlertTriangle className="h-5 w-5 text-[#DC2626]" strokeWidth={1.75} />
         </div>
-        <p className="text-sm text-gray-600 pt-2">{message}</p>
+        <p className="pt-1 text-[13.5px] leading-relaxed text-[#475569]">{message}</p>
       </div>
     </Modal>
   )

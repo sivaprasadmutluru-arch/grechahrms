@@ -12,6 +12,7 @@ import Input from '../../components/common/Input'
 import Pagination from '../../components/common/Pagination'
 import ConfirmModal from '../../components/common/ConfirmModal'
 import useAuth from '../../hooks/useAuth'
+import { formatDate } from '../../utils/formatters'
 
 export default function DepartmentsPage() {
   const dispatch = useDispatch()
@@ -70,6 +71,7 @@ export default function DepartmentsPage() {
       const m = row.original.manager
       return m ? `${m.firstName || ''} ${m.lastName || ''}`.trim() || '—' : '—'
     }},
+    { accessorKey: 'createdAt', header: 'Created', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
     { id: 'status', header: 'Status', cell: ({ row }) => (
       <Badge label={row.original.isActive === false ? 'Inactive' : 'Active'} variant={row.original.isActive === false ? 'danger' : 'success'} />
     )},

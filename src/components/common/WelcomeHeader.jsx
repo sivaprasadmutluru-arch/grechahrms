@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { fetchMyWorkInfo, selectEssWorkInfo } from '../../features/ess/essSlice'
 import Avatar from './Avatar'
@@ -21,49 +21,44 @@ export default function WelcomeHeader() {
 
   useEffect(() => { setLogoLoadError(false) }, [companyLogoUrl])
 
-  // Compute profile photo URL from user.photoPath
-  const photoUrl = user?.photoPath
-    ? (user.photoPath.startsWith('http')
-        ? user.photoPath
-        : `${API_BASE_URL.replace('/api', '')}/media/${user.photoPath.replace(/^\//, '')}`)
-    : null
+  const photoUrl = useMemo(() => (
+    user?.photoPath
+      ? (user.photoPath.startsWith('http')
+          ? user.photoPath
+          : `${API_BASE_URL.replace('/api', '')}/media/${user.photoPath.replace(/^\//, '')}`)
+      : null
+  ), [user?.photoPath])
+
   const jobPosition = workInfo?.jobPositionName
-  const dateStr = new Intl.DateTimeFormat('en-US', {
-    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric',
-  }).format(new Date())
 
   return (
-    <div className="@container w-full min-w-0 rounded-2xl border border-gray-100 bg-white px-4 py-4 shadow-sm sm:px-6 sm:py-5">
-      <div className="grid items-center gap-3 @min-[28rem]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] @min-[28rem]:gap-4">
-        {/* Avatar + name */}
-        <div className="flex min-w-0 items-center gap-3">
-          <Avatar name={firstName} src={photoUrl} size="lg" className="shrink-0" />
-          <div className="min-w-0">
-            <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">Welcome back</p>
-            <h2 className="text-base font-bold text-gray-900 wrap-anywhere">{firstName}</h2>
+    <div className="flex w-full min-w-0 items-center rounded-xl border border-[#E2E8F0] bg-white px-5 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+      <div className="flex min-w-0 flex-1 items-center gap-3.5">
+        <Avatar name={firstName} src={photoUrl} size="lg" className="shrink-0 ring-2 ring-[#EFF6FF]" />
+        <div className="min-w-0 flex-1">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">Welcome back</p>
+          <h2 className="truncate text-[17px] font-semibold leading-snug tracking-tight text-[#0F172A]">{firstName}</h2>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
             {jobPosition && (
-              <p className="text-xs font-medium text-indigo-600 mt-0.5 wrap-anywhere">{jobPosition}</p>
+              <span className="truncate font-medium text-[#2563EB]">{jobPosition}</span>
+            )}
+            {jobPosition && companyName && (
+              <span className="text-[#CBD5E1]" aria-hidden="true">·</span>
+            )}
+            {companyName && (
+              <span className="inline-flex min-w-0 items-center gap-1.5 text-[#64748B]">
+                {companyLogoUrl && !logoLoadError && (
+                  <img
+                    src={companyLogoUrl}
+                    alt=""
+                    className="h-3.5 w-3.5 shrink-0 rounded object-contain"
+                    onError={() => setLogoLoadError(true)}
+                  />
+                )}
+                <span className="truncate">{companyName}</span>
+              </span>
             )}
           </div>
-        </div>
-
-        {/* Date + company */}
-        <div className="min-w-0 border-t border-gray-100 pt-3 @min-[28rem]:border-t-0 @min-[28rem]:border-l @min-[28rem]:pt-0 @min-[28rem]:pl-4 @min-[28rem]:text-right">
-          <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">Today</p>
-          <p className="text-sm font-semibold text-gray-800 mt-0.5 wrap-anywhere">{dateStr}</p>
-          {companyName && (
-            <div className="flex items-center gap-1.5 mt-1 @min-[28rem]:justify-end">
-              {companyLogoUrl && !logoLoadError && (
-                <img
-                  src={companyLogoUrl}
-                  alt=""
-                  className="h-3.5 w-3.5 shrink-0 rounded object-contain"
-                  onError={() => setLogoLoadError(true)}
-                />
-              )}
-              <p className="min-w-0 wrap-anywhere text-xs text-gray-400">{companyName}</p>
-            </div>
-          )}
         </div>
       </div>
     </div>

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CalendarDays } from 'lucide-react'
 import WeeklyShiftDialog from './WeeklyShiftDialog'
+import { shiftSummaryName } from '../../utils/shiftSummary'
 
 function timeLabel(value) {
   if (!value) return ''
@@ -12,6 +13,7 @@ function timeLabel(value) {
 export default function TodayShiftSummary({ status, fallbackName }) {
   const [now, setNow] = useState(Date.now)
   const [scheduleOpen, setScheduleOpen] = useState(false)
+  const displayName = shiftSummaryName(status, fallbackName)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30000)
     return () => clearInterval(timer)
@@ -21,21 +23,37 @@ export default function TodayShiftSummary({ status, fallbackName }) {
   const beforeStart = !status?.online && status?.shiftStartsAt && now < new Date(status.shiftStartsAt).getTime()
   return (
     <div className="min-w-0">
-      <p className="text-xs font-medium uppercase tracking-wide text-gray-400">Today’s shift</p>
-      {status?.shiftName || fallbackName ? <button type="button"
-        onClick={() => setScheduleOpen(true)} aria-haspopup="dialog" aria-expanded={scheduleOpen}
-        title="View weekly shift schedule"
-        className="mt-0.5 inline-flex max-w-full items-center gap-2 rounded text-left text-sm font-semibold text-indigo-700 underline decoration-indigo-200 underline-offset-4 hover:text-indigo-900 focus:outline-none focus:ring-2 focus:ring-indigo-500">
-        <span className="break-words">{status?.shiftName || fallbackName}</span>
-        <CalendarDays className="h-4 w-4 shrink-0" aria-hidden="true" />
-      </button> : <p className="mt-0.5 text-sm text-gray-500">Not assigned</p>}
-      {start && end && <p className="mt-1 text-sm font-medium text-gray-700">
-        {start} – {end}{status?.shiftEndsNextDay && <span className="ml-1 text-xs text-gray-500">(next day)</span>}
-      </p>}
-      {status?.shiftDayOff ? <p className="mt-1 text-xs text-gray-500">Scheduled day off</p>
-        : beforeStart && start && status?.attendanceRequired !== false && (
-          <p className="mt-1 text-xs font-medium text-indigo-700" role="status">Shift starts at {start}</p>
-        )}
+      <p className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">
+        Today’s Shift
+      </p>
+      {displayName ? (
+        <button
+          type="button"
+          onClick={() => setScheduleOpen(true)}
+          aria-haspopup="dialog"
+          aria-expanded={scheduleOpen}
+          title="View weekly shift schedule"
+          className="mt-1 inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded-lg bg-[#EFF6FF] px-2.5 py-1 text-[13px] font-semibold text-[#1D4ED8] transition-colors hover:bg-[#DBEAFE] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/30"
+        >
+          <CalendarDays className="h-3.5 w-3.5 shrink-0 text-[#2563EB]" aria-hidden="true" />
+          <span className="truncate">{displayName}</span>
+        </button>
+      ) : (
+        <p className="mt-1 whitespace-nowrap text-[13px] font-medium text-[#64748B]">Not assigned</p>
+      )}
+      {start && end && (
+        <p className="mt-1 whitespace-nowrap text-xs font-medium text-[#475569] tabular-nums">
+          {start} – {end}
+          {status?.shiftEndsNextDay && <span className="ml-1 text-[11px] text-[#64748B]">(next day)</span>}
+        </p>
+      )}
+      {status?.shiftDayOff ? (
+        <p className="mt-0.5 whitespace-nowrap text-xs text-[#64748B]">Scheduled day off</p>
+      ) : beforeStart && start && status?.attendanceRequired !== false && (
+        <p className="mt-0.5 whitespace-nowrap text-xs font-medium text-[#2563EB]" role="status">
+          Shift starts at {start}
+        </p>
+      )}
       <WeeklyShiftDialog open={scheduleOpen} onClose={() => setScheduleOpen(false)} />
     </div>
   )

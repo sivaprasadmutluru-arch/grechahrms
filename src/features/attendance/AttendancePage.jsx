@@ -5,7 +5,7 @@ import { useForm } from 'react-hook-form'
 import toast from 'react-hot-toast'
 import { MapPinIcon } from '@heroicons/react/24/outline'
 import {
-  fetchAll, fetchFullView, create,
+  fetchAll, fetchFullView,
   fetchLateComeEarlyOut, deleteLateComeEarlyOut,
   fetchOvertime, fetchAttendanceActivities,
   selectAll, selectLoading, selectPagination, selectLateComeEarlyOut, selectOvertimeRecords, selectActivities,
@@ -20,11 +20,14 @@ import DataTable from '../../components/common/DataTable'
 import Badge from '../../components/common/Badge'
 import Modal from '../../components/common/Modal'
 import Input from '../../components/common/Input'
+import DatePicker from '../../components/common/DatePicker'
+import TimePicker from '../../components/common/TimePicker'
 import Pagination from '../../components/common/Pagination'
 import SearchInput from '../../components/common/SearchInput'
 import { formatAttendanceTime, formatDate } from '../../utils/formatters'
 import ConfirmModal from '../../components/common/ConfirmModal'
 import api from '../../services/api'
+import { attendancePunchSource } from './attendancePunchSource'
 
 const TABS = ['Attendance', 'Punches', 'Sessions', 'Late / Early Out', 'Overtime']
 
@@ -115,7 +118,7 @@ export default function AttendancePage() {
   const [exporting, setExporting] = useState(false)
   const [regModal, setRegModal] = useState({ open: false, record: null })
   const { register, handleSubmit, reset, formState: { errors } } = useForm()
-  const { register: regRegister, handleSubmit: regHandleSubmit, watch: regWatch, reset: regReset, formState: { errors: regErrors } } = useForm()
+  const { register: regRegister, handleSubmit: regHandleSubmit, watch: regWatch, setValue: regSetValue, reset: regReset, formState: { errors: regErrors } } = useForm()
   const selectedRegType = regWatch('requestType')
 
   useEffect(() => {
@@ -300,6 +303,7 @@ export default function AttendancePage() {
   }
 
   const onSubmit = async (formData) => {
+    if (!editTarget?.id) return
     try {
       const payload = { ...formData, companyId: companyId || user?.companyId }
       if (!payload.checkIn) payload.checkIn = null
@@ -307,14 +311,9 @@ export default function AttendancePage() {
       if (!payload.checkOut) payload.checkOut = null
       else if (payload.checkOut.length === 5) payload.checkOut += ':00'
 
-      if (editTarget) {
-        await api.put(`/attendance/${editTarget.id}`, payload)
-        toast.success('Attendance updated')
-        setEditTarget(null)
-      } else {
-        await dispatch(create(payload)).unwrap()
-        toast.success('Attendance recorded')
-      }
+      await api.put(`/attendance/${editTarget.id}`, payload)
+      toast.success('Attendance updated')
+      setEditTarget(null)
       setModalOpen(false)
       dispatch(fetchAll({ page: 0, size: 20, sort: 'attendanceDate,desc' }))
     } catch (e) { toast.error(typeof e === 'string' ? e : e?.message || 'Error') }
@@ -328,11 +327,14 @@ export default function AttendancePage() {
     { accessorKey: 'companyName', header: 'Branch', cell: ({ getValue }) => getValue() || '—' },
     { accessorKey: 'attendanceDate', header: 'Date', cell: ({ getValue }) => formatDate(getValue()) },
     { id: 'checkIn', header: 'Check In', cell: ({ row }) => formatAttendanceTime(row.original.checkIn, row.original.checkInUtc) },
-    { id: 'checkOut', header: 'Check Out', cell: ({ row }) => formatAttendanceTime(row.original.checkOut, row.original.checkOutUtc) },
+    { id: 'checkOut', header: 'Check Out', cell: ({ row }) => <div className="space-y-1">
+      <span>{formatAttendanceTime(row.original.checkOut, row.original.checkOutUtc)}</span>
+      {row.original.clockOutSource === 'auto_checkout' && <div><Badge label="Auto checkout" variant="secondary" /></div>}
+      {row.original.clockOutSource === 'manual' && <div><Badge label="Manual entry" variant="secondary" /></div>}
+    </div> },
     { id: 'source', header: 'Source', cell: ({ row }) => {
-      const src = row.original.clockOutSource || row.original.clockInSource
-      const deviceName = row.original.clockOutDeviceName || row.original.clockInDeviceName
-      if (src === 'auto_checkout') return <Badge label="Auto checkout" variant="secondary" />
+      const src = attendancePunchSource(row.original)
+      const deviceName = row.original.clockInDeviceName || row.original.clockOutDeviceName
       if (src === 'device') return (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-50 text-emerald-700 rounded-full text-xs font-medium" title={deviceName || 'Biometric Device'}>
           <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full" />
@@ -351,7 +353,7 @@ export default function AttendancePage() {
       )
       if (src === 'manual') return (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-gray-50 text-gray-600 rounded-full text-xs font-medium">
-          <span className="w-1.5 h-1.5 bg-gray-400 rounded-full" />Manual
+          <span className="w-1.5 h-1.5 bg-gray-400 rounded-full" />Manual entry
         </span>
       )
       return <span className="text-gray-300 text-xs">—</span>
@@ -467,16 +469,6 @@ export default function AttendancePage() {
         if (row.original.id) {
           return <Button size="sm" variant="secondary" onClick={() => openEdit(row.original)}>Edit</Button>
         }
-        const ds = row.original.displayStatus
-        if (ds === 'ABSENT') {
-          return (
-            <Button size="sm" variant="secondary" onClick={() => {
-              setEditTarget(null)
-              reset({ employeeId: row.original.employeeId, attendanceDate: row.original.attendanceDate })
-              setModalOpen(true)
-            }}>+ Record</Button>
-          )
-        }
       }
       return null
     }},
@@ -497,6 +489,7 @@ export default function AttendancePage() {
       const v = getValue()
       return <Badge label={v === 'LATE_COME' ? 'Late Come' : 'Early Out'} variant={v === 'LATE_COME' ? 'warning' : 'accent'} />
     }},
+    { accessorKey: 'createdAt', header: 'Created', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
     { id: 'actions', header: '', cell: ({ row }) => !isEmp ? (
       <Button size="sm" variant="danger" onClick={() => handleDeleteLate(row.original.id)}>Delete</Button>
     ) : null },
@@ -510,6 +503,7 @@ export default function AttendancePage() {
     { accessorKey: 'month', header: 'Month' },
     { accessorKey: 'year', header: 'Year' },
     { accessorKey: 'overtimeHours', header: 'OT Hours', cell: ({ getValue }) => getValue() != null ? `${getValue()}h` : '—' },
+    { accessorKey: 'createdAt', header: 'Created', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
     { id: 'status', header: 'Status', cell: ({ row }) => <Badge label={row.original.status || 'Calculated'} variant="secondary" /> },
   ]
 
@@ -538,9 +532,6 @@ export default function AttendancePage() {
             {tab === 'Attendance' && (
               <>
                 <Button variant="secondary" onClick={() => setExportModal(true)}>Export Excel</Button>
-                {!isEmp && (
-                  <Button onClick={() => { setEditTarget(null); reset({}); setModalOpen(true) }}>+ Record</Button>
-                )}
               </>
             )}
           </>
@@ -572,13 +563,11 @@ export default function AttendancePage() {
           )}
           <div className="flex items-center gap-2">
             <label className="text-xs text-gray-500 font-medium">From:</label>
-            <input type="date" value={selectedDateFrom} onChange={e => setSelectedDateFrom(e.target.value)}
-              className="border border-gray-300 rounded px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-400" />
+            <DatePicker value={selectedDateFrom} onChange={setSelectedDateFrom} className="w-[158px]" placeholder="From date" />
           </div>
           <div className="flex items-center gap-2">
             <label className="text-xs text-gray-500 font-medium">To:</label>
-            <input type="date" value={selectedDateTo} max={today} onChange={e => setSelectedDateTo(e.target.value)}
-              className="border border-gray-300 rounded px-2 py-1 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-400" />
+            <DatePicker value={selectedDateTo} max={today} onChange={setSelectedDateTo} className="w-[158px]" placeholder="To date" />
           </div>
           {!isEmp && (
             <div className="flex items-center gap-2">
@@ -628,7 +617,7 @@ export default function AttendancePage() {
 
       {tab === 'Attendance' && (
         <>
-          <DataTable columns={attendanceColumns} data={filteredData} loading={loading} />
+          <DataTable stickyHeader columns={attendanceColumns} data={filteredData} loading={loading} />
           <Pagination page={pagination.page} totalPages={Math.ceil(pagination.total / pagination.size)} onPageChange={p => {
             const params = { page: p, size: 20, ...(isEmp ? { isEmp: true } : { companyId }) }
             if (filterStatus) params.status = filterStatus
@@ -643,7 +632,7 @@ export default function AttendancePage() {
       )}
 
       {tab === 'Late / Early Out' && (
-        <DataTable columns={lateColumns} data={lateComeEarlyOut} loading={loading} />
+        <DataTable stickyHeader columns={lateColumns} data={lateComeEarlyOut} loading={loading} />
       )}
 
       {tab === 'Punches' && (
@@ -654,7 +643,7 @@ export default function AttendancePage() {
               {[25, 50, 100].map(limit => <option key={limit} value={limit}>{limit} / page</option>)}
             </select>
           </div>
-          {punchError ? <p role="alert" className="text-red-600 p-3">{punchError}</p> : <DataTable columns={[
+          {punchError ? <p role="alert" className="text-red-600 p-3">{punchError}</p> : <DataTable stickyHeader columns={[
             { accessorKey: 'employeeName', header: 'Employee' },
             { accessorKey: 'deviceUserId', header: 'Device User ID' },
             { accessorKey: 'deviceTime', header: 'Device Time (UAE)', cell: ({ getValue }) => getValue()?.replace('T', ' ') },
@@ -666,11 +655,11 @@ export default function AttendancePage() {
         </div>
       )}
       {tab === 'Sessions' && (
-        <DataTable columns={activityColumns} data={activities} loading={loading} />
+        <DataTable stickyHeader columns={activityColumns} data={activities} loading={loading} />
       )}
 
       {tab === 'Overtime' && (
-        <DataTable columns={overtimeColumns} data={overtimeRecords} loading={loading} />
+        <DataTable stickyHeader columns={overtimeColumns} data={overtimeRecords} loading={loading} />
       )}
 
       <Modal open={!!punchDetail} onClose={() => setPunchDetail(null)} title={`Daily Punches — ${punchDetail?.employeeName || 'Employee'} — ${punchDetail?.attendanceDate || ''}`}>
@@ -697,8 +686,8 @@ export default function AttendancePage() {
         loading={loading}
       />
 
-      <Modal open={modalOpen} onClose={() => { setModalOpen(false); setEditTarget(null) }} title={editTarget ? 'Edit Attendance' : 'Record Attendance'}
-        footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => { setModalOpen(false); setEditTarget(null) }}>Cancel</Button><Button onClick={handleSubmit(onSubmit)}>{editTarget ? 'Update' : 'Save'}</Button></div>}>
+      <Modal open={modalOpen && Boolean(editTarget?.id)} onClose={() => { setModalOpen(false); setEditTarget(null) }} title="Edit Attendance"
+        footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => { setModalOpen(false); setEditTarget(null) }}>Cancel</Button><Button onClick={handleSubmit(onSubmit)}>Update</Button></div>}>
         <div className="space-y-4">
           <div>
             <label className="block text-sm font-medium text-gray-700 mb-1">Employee</label>
@@ -795,14 +784,22 @@ export default function AttendancePage() {
                 <label className="block text-sm font-medium text-gray-700 mb-1">
                   Requested Check In{regModal.noAttendance && <span className="text-red-500"> *</span>}
                 </label>
-                <input type="time" {...regRegister('requestedCheckIn', { required: regModal.noAttendance ? 'Check-in time is required' : false })}
-                  className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500" />
+                <input type="hidden" {...regRegister('requestedCheckIn', { required: regModal.noAttendance ? 'Check-in time is required' : false })} />
+                <TimePicker
+                  value={regWatch('requestedCheckIn') || ''}
+                  onChange={val => regSetValue('requestedCheckIn', val, { shouldValidate: true, shouldDirty: true })}
+                  placeholder="Select check-in time"
+                />
                 {regErrors.requestedCheckIn && <span className="text-red-500 text-xs mt-1 block">{regErrors.requestedCheckIn.message}</span>}
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Requested Check Out</label>
-                <input type="time" {...regRegister('requestedCheckOut')}
-                  className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500" />
+                <input type="hidden" {...regRegister('requestedCheckOut')} />
+                <TimePicker
+                  value={regWatch('requestedCheckOut') || ''}
+                  onChange={val => regSetValue('requestedCheckOut', val, { shouldValidate: true, shouldDirty: true })}
+                  placeholder="Select check-out time"
+                />
               </div>
             </div>
           )}

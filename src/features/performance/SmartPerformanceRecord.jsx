@@ -4,6 +4,7 @@ import { CheckCircleIcon, EnvelopeIcon } from '@heroicons/react/24/outline'
 import Button from '../../components/common/Button'
 import Modal from '../../components/common/Modal'
 import PageHeader from '../../components/common/PageHeader'
+import useAuth from '../../hooks/useAuth'
 import api from '../../services/api'
 import { JobDescriptionEditor, JDView } from './SmartPerformanceLibrary'
 import { performancePeople, performanceLink } from './performance-workspace'
@@ -11,6 +12,8 @@ import PerformanceKpis from './SmartPerformanceKpis'
 import { apiError, BackToPerformance, base, control, dayText, Download, Field, latest, LoadState, panel, PerformanceAvatar, Status, usePerformance } from './SmartPerformanceUi'
 
 export default function PerformanceRecord({ employeeId }) {
+  const { hasRole } = useAuth()
+  const isStaffManager = hasRole('PLATFORM_SUPER_ADMIN', 'SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'COMPANY_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER', 'DEPARTMENT_MANAGER', 'MANAGER')
   const [query, setQuery] = useSearchParams()
   const kpiOnly = query.get('section') === 'kpis'
   const tab = kpiOnly || query.get('tab') === 'kpis' ? 'kpis' : 'jd'
@@ -103,74 +106,104 @@ export default function PerformanceRecord({ employeeId }) {
   const displayData = readOnlyPreview ? { ...data, editor: false, managerEdit: false, own: false, canDecide: false, canRelease: false, hr: false } : data
   return (
     <>
-      {!data.own && (kpiOnly ? <Link to={`/performance/reviews${viewAs === 'HR' ? '' : `?viewAs=${viewAs}`}`} className="text-sm font-medium text-indigo-700 hover:underline">← Back to KPIs</Link> : <BackToPerformance />)}
-      {readOnlyPreview && <div role="status" className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Previewing the {viewAs} view in read-only mode. Your signed-in account and permissions have not changed.</div>}
-      <div className="kpi-record-heading mt-3">
-        <PageHeader title={kpiOnly ? data.own ? 'My KPIs' : 'Employee KPIs' : data.own ? 'My performance' : 'Employee performance'}
-          actions={!readOnlyPreview && !kpiOnly && <Download path={`/employees/${employeeId}/document?cycleId=${encodeURIComponent(data.settings.id)}`} filename={`performance-${employeeId}.html`}>Export JD & KPIs</Download>} />
-      </div>
-      <section aria-label="Employee details" className={`${panel} ${kpiOnly ? 'kpi-record-summary' : ''} mb-4 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-3 p-4 sm:grid-cols-[auto_minmax(0,1fr)_minmax(0,10rem)] sm:p-5 lg:grid-cols-[auto_minmax(0,1fr)_minmax(0,10rem)_auto]`}>
-        <PerformanceAvatar name={data.name} photoPath={data.photoPath} large />
+      <header className="mb-5 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <h2 className="text-lg font-semibold text-gray-900 wrap-anywhere">{data.name}</h2>
-          <p className="text-sm text-gray-600">{[data.designation, data.department].filter(Boolean).join(' · ') || data.company}</p>
-          {kpiOnly && <p className="mt-1 text-xs text-gray-500">{data.employeeCode ? `${data.employeeCode} · ` : ''}Reporting manager {data.manager || 'Unassigned'}</p>}
+          <div className="flex items-center gap-2">
+            {(!data.own || isStaffManager) ? (
+              <BackToPerformance
+                to={kpiOnly ? (query.get('review') === '1' ? '/performance/reviews' : '/performance/kpis') : '/performance'}
+                label={kpiOnly ? (query.get('review') === '1' ? 'Reviews' : 'KPIs') : 'Overview'}
+              />
+            ) : kpiOnly ? (
+              <BackToPerformance
+                to={`/performance/employees/${employeeId}`}
+                label="My Performance"
+              />
+            ) : null}
+            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#2563EB]">
+              Performance / {kpiOnly ? 'KPI Record' : 'Employee Record'}
+            </p>
+          </div>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-[26px]">
+            {kpiOnly ? (data.own ? 'My KPIs' : 'Employee KPIs') : (data.own ? 'My Performance' : 'Employee Performance')}
+          </h1>
         </div>
-        {!kpiOnly && <div className="col-span-full min-w-0 text-sm sm:col-span-1"><p className="text-xs font-medium text-gray-500">Reporting manager</p><p className="mt-1 font-medium text-gray-900 wrap-anywhere">{data.manager || 'Unassigned'}</p></div>}
-        <Field label="Cycle" className="col-span-full w-full lg:col-span-1 lg:w-auto">
-          <select className={control} value={data.settings.id} onChange={event => setParameter('cycle', event.target.value === data.cycles[0]?.id ? '' : event.target.value)}>
-            {(data.cycles || []).map(c => <option key={c.id} value={c.id}>{dayText(c.start)} – {dayText(c.end)}</option>)}
-          </select>
-        </Field>
+        <div className="flex flex-wrap items-center gap-2">
+          {!kpiOnly && (
+            <div aria-label="Employee record sections" className="inline-flex rounded-xl border border-[#E2E8F0] bg-white p-1 shadow-2xs">
+              {[['jd', 'Job Description'], ['kpis', 'KPIs & Performance']].map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed={tab === id}
+                  onClick={() => setParameter('tab', id === 'jd' ? '' : id)}
+                  className={`rounded-lg px-3.5 py-2 text-xs font-semibold transition-all ${
+                    tab === id
+                      ? 'bg-[#2563EB] text-white shadow-xs'
+                      : 'text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          {!readOnlyPreview && !kpiOnly && (
+            <Download path={`/employees/${employeeId}/document?cycleId=${encodeURIComponent(data.settings.id)}`} filename={`performance-${employeeId}.pdf`}>
+              Export PDF
+            </Download>
+          )}
+        </div>
+      </header>
+      {readOnlyPreview && <div role="status" className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">Previewing the {viewAs} view in read-only mode.</div>}
+      <section aria-label="Employee details" className={`${panel} mb-5 flex flex-wrap items-center justify-between gap-4 p-4 sm:px-5`}>
+        <div className="flex min-w-0 items-center gap-3.5">
+          <PerformanceAvatar name={data.name} photoPath={data.photoPath} large />
+          <div className="min-w-0">
+            <h2 className="text-lg font-bold text-[#0F172A]">{data.name}</h2>
+            <p className="text-xs text-[#64748B]">
+              {[data.designation, data.department].filter(Boolean).join(' · ') || data.company}
+              {data.employeeCode ? ` · ${data.employeeCode}` : ''}
+            </p>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2">
+            <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[#64748B]">Reporting Manager</p>
+            <p className="mt-0.5 text-xs font-bold text-[#0F172A]">{data.manager || 'Unassigned'}</p>
+          </div>
+          <div className="min-w-[200px]">
+            <Field label="Performance Cycle">
+              <select className={control} value={data.settings.id} onChange={event => setParameter('cycle', event.target.value === data.cycles[0]?.id ? '' : event.target.value)}>
+                {(data.cycles || []).map(c => <option key={c.id} value={c.id}>{dayText(c.start)} – {dayText(c.end)}</option>)}
+              </select>
+            </Field>
+          </div>
+        </div>
       </section>
-      <div aria-label="Employee record sections" className="mb-4 flex flex-wrap gap-1 border-b border-gray-200">
-        {(kpiOnly ? [['kpis', 'KPIs']] : [['jd', 'Job Description'], ['kpis', 'KPIs & Performance']]).map(([id, label]) => (
-          <button key={id} type="button" aria-pressed={tab === id} onClick={() => setParameter('tab', id === 'jd' ? '' : id)}
-            className={`border-b-2 px-3 py-2.5 text-sm font-semibold ${tab === id ? 'border-indigo-600 text-indigo-700' : 'border-transparent text-gray-600 hover:text-indigo-700'}`}>
-            {label}
-          </button>
-        ))}
-      </div>
       {error && <div className="mb-3"><LoadState error={error} retry={resource.retry} /></div>}
       {status && <p role="status" className="mb-3 flex items-center gap-1.5 text-sm text-emerald-700"><CheckCircleIcon className="size-4 shrink-0" />{status}</p>}
-      {tab === 'kpis' ? <PerformanceKpis key={data.settings.id} data={displayData} act={act} busy={busy} approvalRequested={query.get('focus') === 'approval'} initialMode={query.get('review') === '1' ? 'review' : 'progress'} initialEditing={!readOnlyPreview && query.get('addKpi') === '1'} /> : (
+      {tab === 'kpis' ? <PerformanceKpis key={data.settings.id} data={displayData} act={act} busy={busy} initialMode={query.get('review') === '1' ? 'review' : 'progress'} initialEditing={!readOnlyPreview && query.get('addKpi') === '1'} /> : (
         <section className={panel}>
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 p-4 sm:p-5">
             <div className="min-w-0">
-              <h3 className="font-semibold text-gray-900">{editingJd ? version ? 'Edit JD' : 'Create job description' : version ? 'Current JD' : 'Job description'}</h3>
+              <h3 className="font-semibold text-gray-900">{version ? 'Current JD' : 'Job description'}</h3>
               {version && <p className="mt-0.5 text-xs text-gray-500">Updated {dayText(version.at)}</p>}
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Status value={editingJd ? 'DRAFT' : version?.acknowledgement ? 'ACKNOWLEDGED' : version ? 'PUBLISHED' : data.jd.draft ? 'DRAFT' : 'NOT_ASSIGNED'} label={editingJd ? 'Editing' : version ? version.acknowledgement ? 'Employee confirmed' : 'Current' : data.jd.draft ? 'Draft' : 'Not created'} />
-              {displayData.editor && version && data.jd.draft && !editingJd && <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs text-gray-600">Draft — not applied</span>}
-              {displayData.editor && version && !editingJd && <Button type="button" variant="secondary" onClick={() => { setEmailVersion(String(version.version)); setEmailOpen(true) }}>
+              <Status value={version ? 'PUBLISHED' : data.jd.draft ? 'DRAFT' : 'NOT_ASSIGNED'} label={version ? 'Current' : data.jd.draft ? 'Draft' : 'Not created'} />
+              {displayData.editor && version && data.jd.draft && <span className="rounded-full bg-gray-100 px-2.5 py-1 text-xs text-gray-600">Draft — not applied</span>}
+              {displayData.editor && version && <Button type="button" variant="secondary" onClick={() => { setEmailVersion(String(version.version)); setEmailOpen(true) }}>
                 <EnvelopeIcon className="mr-1.5 size-4" aria-hidden="true" /> Email JD
               </Button>}
-              {displayData.editor && !editingJd && <Button type="button" variant="secondary" onClick={() => setEditingJd(true)}>
+              {displayData.editor && <Button type="button" variant={version ? 'secondary' : 'primary'} onClick={() => setEditingJd(true)}>
                 {data.jd.draft ? 'Edit draft' : version ? 'Edit JD' : 'Create JD'}
               </Button>}
               {displayData.editor && version && data.jd.draft && <Button type="button" variant="ghost" disabled={busy} onClick={() => setDiscardJdOpen(true)}>Discard changes</Button>}
-              {editingJd && <Button type="button" variant="secondary" disabled={busy} onClick={() => setEditingJd(false)}>{version ? 'Back to current JD' : 'Close editor'}</Button>}
-              {displayData.own && version && !version.acknowledgement && <Button type="button" disabled={busy}
-                onClick={() => act('jd-acknowledge', { version: version.version }, 'You have confirmed that you read this JD.')}>Confirm I have read this</Button>}
             </div>
           </div>
-          {editingJd && displayData.editor ? <div className="p-4 sm:p-6">
-            {version && <p className="mb-4 text-sm text-gray-600">Employees still see the current JD. Select Apply changes when you are ready to update it.</p>}
-            <JobDescriptionEditor key={data.revision} employeeId={employeeId}
-              publishLabel={version ? 'Apply changes' : 'Share with employee'}
-              draftLabel="Save draft"
-              fields={{ ...(data.jd.draft || version?.fields || {}), reportingTo: data.manager || '' }}
-              managerId={data.managerId} managerName={data.manager}
-              onManagerAssigned={manager => resource.setData({ ...data, ...manager })}
-              busy={busy} onSave={async (fields, publish) => {
-                if (publish && version) { setPublishJdFields(fields); return }
-                if (await act(publish ? 'jd-publish' : 'jd-save', fields, publish ? 'JD shared with employee.' : 'Draft saved. Not shared with the employee.')) setEditingJd(false)
-              }}>
-              <LibraryAssignment busy={busy} act={act} defaultRole={data.roleId} />
-            </JobDescriptionEditor>
-          </div> : <JDView version={version} title={data.designation || 'Job description'} company={data.company} employee={data.name} department={data.department} />}
-          {!editingJd && (data.jd.versions || []).length > 1 && (
+          <JDView version={version} title={data.designation || 'Job description'} company={data.company} employee={data.name} department={data.department} />
+          {(data.jd.versions || []).length > 1 && (
             <details className="border-t border-gray-100 p-4 text-sm sm:px-6">
               <summary className="cursor-pointer font-medium">Previous JDs</summary>
               {[...data.jd.versions].slice(0, -1).reverse().map(old => <details key={old.version} className="mt-2 rounded-xl border border-gray-200">
@@ -181,9 +214,39 @@ export default function PerformanceRecord({ employeeId }) {
           )}
         </section>
       )}
-      {!readOnlyPreview && <div className="mt-4"><Link to={performanceLink('/performance/archive', viewAs, {employee:employeeId})} className="text-sm text-indigo-700 hover:underline">Previous performance records</Link></div>}
+      <Modal
+        open={editingJd && displayData.editor && !readOnlyPreview}
+        onClose={() => { if (!busy) setEditingJd(false) }}
+        variant="drawer"
+        size="xl"
+        title={data.jd.draft ? 'Edit JD draft' : version ? 'Edit JD' : 'Create JD'}
+        subtitle={[data.name, data.designation, data.department].filter(Boolean).join(' · ')}
+      >
+        <div className="space-y-4">
+          {error && <LoadState error={error} />}
+          <JobDescriptionEditor
+            key={`${data.revision}-${editingJd ? 'open' : 'closed'}`}
+            employeeId={employeeId}
+            publishLabel={version ? 'Update JD' : 'Save & Assign JD'}
+            draftLabel="Save draft"
+            fields={{ ...(data.jd.draft || version?.fields || {}), reportingTo: data.manager || '' }}
+            managerId={data.managerId}
+            managerName={data.manager}
+            onManagerAssigned={manager => resource.setData({ ...data, ...manager })}
+            onCancel={() => setEditingJd(false)}
+            stickyActions
+            busy={busy}
+            onSave={async (fields, publish) => {
+              if (publish && version) { setPublishJdFields(fields); return }
+              if (await act(publish ? 'jd-publish' : 'jd-save', fields, publish ? 'JD assigned.' : 'Draft saved.')) setEditingJd(false)
+            }}
+          >
+            <LibraryAssignment busy={busy} act={act} defaultRole={data.roleId} />
+          </JobDescriptionEditor>
+        </div>
+      </Modal>
       <Modal open={discardJdOpen && !readOnlyPreview} onClose={() => {if (!busy) setDiscardJdOpen(false)}} title="Discard saved changes?" footer={<div className="flex justify-end gap-2"><Button variant="secondary" disabled={busy} onClick={() => setDiscardJdOpen(false)}>Keep changes</Button><Button disabled={busy} onClick={async () => {if (await act('jd-discard', {}, 'Saved changes discarded. The current JD is unchanged.')) {setDiscardJdOpen(false);setEditingJd(false)}}}>Discard changes</Button></div>}><p>Only the saved changes will be removed. The employee’s current JD and previous JDs will remain unchanged.</p></Modal>
-      <Modal open={Boolean(publishJdFields) && !readOnlyPreview} onClose={() => {if (!busy) setPublishJdFields(null)}} title="Apply changes to this employee’s JD?" footer={<div className="flex justify-end gap-2"><Button variant="secondary" disabled={busy} onClick={() => setPublishJdFields(null)}>Continue editing</Button><Button disabled={busy} onClick={async () => {if(await act('jd-publish', publishJdFields, 'JD updated. The employee will be asked to confirm they have read it.')) {setPublishJdFields(null);setEditingJd(false)}}}>Apply changes</Button></div>}><p>The employee will see the updated JD and be asked to confirm they have read it. The previous JD will remain in Previous JDs.</p></Modal>
+      <Modal open={Boolean(publishJdFields) && !readOnlyPreview} onClose={() => {if (!busy) setPublishJdFields(null)}} title="Apply changes to this employee’s JD?" footer={<div className="flex justify-end gap-2"><Button variant="secondary" disabled={busy} onClick={() => setPublishJdFields(null)}>Continue editing</Button><Button disabled={busy} onClick={async () => {if(await act('jd-publish', publishJdFields, 'JD updated and shared with the employee.')) {setPublishJdFields(null);setEditingJd(false)}}}>Apply changes</Button></div>}><p>The employee will see the updated JD immediately. The previous JD will remain in Previous JDs.</p></Modal>
       <Modal open={emailOpen && !readOnlyPreview} onClose={() => { if (!busy) setEmailOpen(false) }} title="Email job description"
         footer={<div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="secondary" disabled={busy} onClick={() => setEmailOpen(false)}>Cancel</Button>
           <Button type="submit" form="email-job-description" loading={busy}>Send JD</Button></div>}>

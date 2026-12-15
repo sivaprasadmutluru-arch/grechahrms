@@ -1,5 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit'
 import api from '../../services/api'
+import { API_BASE_URL } from '../../config/constants'
 
 export const changeUsername = createAsyncThunk('auth/changeUsername', async (data, { rejectWithValue }) => {
   try {
@@ -46,9 +47,11 @@ export const adminResetPassword = createAsyncThunk('auth/adminResetPassword', as
   }
 })
 
-export const fetchMe = createAsyncThunk('auth/fetchMe', async (_, { rejectWithValue }) => {
+export const fetchMe = createAsyncThunk('auth/fetchMe', async (options, { rejectWithValue }) => {
   try {
-    const res = await api.get('/auth/me')
+    const res = options?.companyId
+      ? await api.get('/auth/me', { headers: { 'X-Company-Id': String(options.companyId), 'X-Filter-Company-Id': String(options.companyId) } })
+      : await api.get('/auth/me')
     return res.data
   } catch (err) {
     return rejectWithValue(err.response?.data?.message || 'Failed to fetch user info')
@@ -76,9 +79,16 @@ const authSlice = createSlice({
     selectedCompanyId: localStorage.getItem('selectedCompanyId') || null,
     enterpriseBranchFilter: localStorage.getItem('enterpriseBranchFilter') || null,
     loading: false,
+    meLoaded: false,
     error: null,
   },
   reducers: {
+    setNotificationSoundEnabled: (state, action) => {
+      if (state.user) {
+        state.user = { ...state.user, notificationSoundEnabled: Boolean(action.payload) }
+        localStorage.setItem('user', JSON.stringify(state.user))
+      }
+    },
     setSelectedCompany: (state, action) => {
       state.selectedCompanyId = action.payload
       if (action.payload) {
@@ -109,29 +119,34 @@ const authSlice = createSlice({
       state.isAuthenticated = false
       state.selectedCompanyId = null
       state.enterpriseBranchFilter = null
+      state.meLoaded = false
       localStorage.removeItem('token')
       localStorage.removeItem('user')
       localStorage.removeItem('roles')
       localStorage.removeItem('selectedCompanyId')
       localStorage.removeItem('enterpriseBranchFilter')
+      if (typeof fetch === 'function') {
+        fetch(`${API_BASE_URL}/auth/logout`, { method: 'POST', credentials: 'include' }).catch(() => {})
+      }
     },
   },
   extraReducers: (builder) => {
     builder
       .addCase(login.pending, (state) => { state.loading = true; state.error = null })
       .addCase(login.fulfilled, (state, action) => {
+        const { refreshToken: _ignoredRefreshToken, ...safeUser } = action.payload || {}
         state.selectedCompanyId = null
         state.enterpriseBranchFilter = null
         localStorage.removeItem('selectedCompanyId')
         localStorage.removeItem('enterpriseBranchFilter')
         state.loading = false
-        state.user = action.payload
-        state.roles = action.payload.roles || []
-        state.token = action.payload.token
+        state.user = safeUser
+        state.roles = safeUser.roles || []
+        state.token = safeUser.token
         state.isAuthenticated = true
-        localStorage.setItem('token', action.payload.token)
-        localStorage.setItem('user', JSON.stringify(action.payload))
-        localStorage.setItem('roles', JSON.stringify(action.payload.roles || []))
+        localStorage.setItem('token', safeUser.token)
+        localStorage.setItem('user', JSON.stringify(safeUser))
+        localStorage.setItem('roles', JSON.stringify(safeUser.roles || []))
       })
       .addCase(login.rejected, (state, action) => { state.loading = false; state.error = action.payload })
 
@@ -143,13 +158,18 @@ const authSlice = createSlice({
       })
 
       .addCase(changePassword.fulfilled, (state) => {
-        if (state.user) {
-          state.user = { ...state.user, mustChangePassword: false }
-          localStorage.setItem('user', JSON.stringify(state.user))
-        }
+        state.user = null
+        state.roles = []
+        state.token = null
+        state.isAuthenticated = false
+        state.meLoaded = false
+        state.selectedCompanyId = null
+        state.enterpriseBranchFilter = null
+        for (const key of ['token', 'user', 'roles', 'selectedCompanyId', 'enterpriseBranchFilter']) localStorage.removeItem(key)
       })
 
       .addCase(fetchMe.fulfilled, (state, action) => {
+        state.meLoaded = true
         state.roles = action.payload.roles || []
         // Merge companyId, companyName, organizationId and employeeId into user object if backend returns them
         if (state.user) {
@@ -164,6 +184,18 @@ const authSlice = createSlice({
           if (action.payload.photoPath !== undefined) updates.photoPath = action.payload.photoPath
           if (action.payload.mustChangePassword !== undefined) updates.mustChangePassword = action.payload.mustChangePassword
           if (action.payload.quickStartTourCompleted !== undefined) updates.quickStartTourCompleted = action.payload.quickStartTourCompleted
+          if ('notificationSoundEnabled' in action.payload) {
+            updates.notificationSoundEnabled = action.payload.notificationSoundEnabled
+            const uid = action.payload.userId ?? state.user?.userId ?? state.user?.id
+            if (uid != null && typeof action.payload.notificationSoundEnabled === 'boolean') {
+              try {
+                localStorage.setItem(
+                  `grecha.notificationSound:${uid}`,
+                  action.payload.notificationSoundEnabled ? 'on' : 'off'
+                )
+              } catch { /* Storage is optional. */ }
+            }
+          }
           if (Object.keys(updates).length > 0) {
             state.user = { ...state.user, ...updates }
             localStorage.setItem('user', JSON.stringify(state.user))
@@ -171,10 +203,13 @@ const authSlice = createSlice({
         }
         localStorage.setItem('roles', JSON.stringify(action.payload.roles || []))
       })
+      .addCase(fetchMe.rejected, (state) => {
+        state.meLoaded = true
+      })
   },
 })
 
-export const { setCredentials, logout, setSelectedCompany, setEnterpriseBranchFilter } = authSlice.actions
+export const { setCredentials, logout, setSelectedCompany, setEnterpriseBranchFilter, setNotificationSoundEnabled } = authSlice.actions
 export const selectAuth = (state) => state.auth
 export const selectUser = (state) => state.auth.user
 export const selectRoles = (state) => state.auth.roles?.length ? state.auth.roles : (state.auth.user?.roles || [])

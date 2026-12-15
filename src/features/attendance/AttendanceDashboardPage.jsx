@@ -226,7 +226,7 @@ export default function AttendanceDashboardPage() {
           <div className="space-y-2 max-h-[220px] overflow-y-auto pr-1">
             {notIn.map((emp, i) => (
               <div key={emp.id || i} className="flex items-center gap-3 text-sm">
-                <Avatar name={emp.name || emp.firstName || 'E'} size="sm" />
+                <Avatar name={emp.name || emp.firstName || 'E'} src={emp.photoPath} size="sm" />
                 <div className="flex-1 min-w-0">
                   <p className="font-medium text-gray-800 truncate">{emp.name || `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || '—'}</p>
                   <p className="text-xs text-gray-400">{emp.department || emp.jobPosition || 'Employee'}</p>

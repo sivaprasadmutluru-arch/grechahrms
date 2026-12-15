@@ -51,6 +51,7 @@ export default function RecruitmentPostsPage() {
     { accessorKey: 'location', header: 'Location' },
     { accessorKey: 'type', header: 'Type' },
     { accessorKey: 'deadline', header: 'Deadline', cell: ({ getValue }) => formatDate(getValue()) },
+    { accessorKey: 'createdAt', header: 'Created', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
     { accessorKey: 'status', header: 'Status', cell: ({ getValue }) => <Badge label={getValue() || 'Open'} variant={getValue() === 'CLOSED' ? 'danger' : 'success'} /> },
     { accessorKey: 'applicantCount', header: 'Applicants' },
     { id: 'actions', header: '', cell: ({ row }) => (

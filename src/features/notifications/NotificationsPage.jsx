@@ -1,16 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
+import { Bell, Check, CheckCheck, Pencil, Trash2, X } from 'lucide-react'
 import { fetchAll, markRead, markAllRead, deleteNotification, deleteAllNotifications, selectAll, selectLoading } from './notificationsSlice'
 import api from '../../services/api'
 import PageHeader from '../../components/common/PageHeader'
 import Button from '../../components/common/Button'
-import Card from '../../components/common/Card'
+import Input from '../../components/common/Input'
 import Modal from '../../components/common/Modal'
 import Spinner from '../../components/common/Spinner'
 import EmptyState from '../../components/common/EmptyState'
 import { formatDateTime } from '../../utils/formatters'
-import { BellIcon, CheckIcon, TrashIcon, XMarkIcon, PencilIcon } from '@heroicons/react/24/outline'
 import toast from 'react-hot-toast'
 import ConfirmModal from '../../components/common/ConfirmModal'
 import { performanceNotificationTarget } from './performanceNotificationRoute'
@@ -47,7 +47,6 @@ const getRelatedId = (notification) => {
 
 const entityKey = (value) => String(value || '').replace(/[^a-z0-9]/gi, '').toUpperCase()
 
-// Maps notification payloads to the most specific route the current app supports.
 const RELATED_ENTITY_ROUTES = {
   SMARTPERFORMANCE: (id) => `/performance/employees/${id}`,
   CARRAPPROVAL: (id) => `/performance/archive?id=${id}`,
@@ -107,48 +106,78 @@ export default function NotificationsPage() {
   const openPerformanceNotification = usePerformanceNotification()
   const notifications = useSelector(selectAll)
   const loading = useSelector(selectLoading)
+  const [filter, setFilter] = useState('all')
   const [confirmModal, setConfirmModal] = useState({ open: false })
   const [editModal, setEditModal] = useState(false)
   const [editTarget, setEditTarget] = useState(null)
   const [editForm, setEditForm] = useState({ title: '', body: '' })
+  const [savingEdit, setSavingEdit] = useState(false)
   const [probationReview, setProbationReview] = useState(null)
   const [confirmingProbation, setConfirmingProbation] = useState(false)
 
-  useEffect(() => { dispatch(fetchAll({ page: 0, size: 50 })) }, [dispatch])
+  useEffect(() => {
+    dispatch(fetchAll({ page: 0, size: 50 }))
+  }, [dispatch])
 
-  const openEdit = (n) => {
+  const unreadCount = useMemo(
+    () => notifications.filter(n => !n.isRead).length,
+    [notifications]
+  )
+
+  const visibleNotifications = useMemo(
+    () => (filter === 'unread' ? notifications.filter(n => !n.isRead) : notifications),
+    [filter, notifications]
+  )
+
+  const openEdit = useCallback((n) => {
     setEditTarget(n)
     setEditForm({ title: n.title || n.message || '', body: n.body || '' })
     setEditModal(true)
-  }
+  }, [])
 
-  const handleEditSave = async () => {
+  const closeEdit = useCallback(() => {
+    if (!savingEdit) {
+      setEditModal(false)
+      setEditTarget(null)
+    }
+  }, [savingEdit])
+
+  const handleEditSave = useCallback(async () => {
+    if (!editTarget || savingEdit) return
+    setSavingEdit(true)
     try {
       await api.put(`/notifications/${editTarget.id}`, editForm)
       toast.success('Notification updated')
       setEditModal(false)
       setEditTarget(null)
       dispatch(fetchAll({ page: 0, size: 50 }))
-    } catch { toast.error('Failed to update notification') }
-  }
+    } catch {
+      toast.error('Failed to update notification')
+    } finally {
+      setSavingEdit(false)
+    }
+  }, [dispatch, editForm, editTarget, savingEdit])
 
-  const handleMarkRead = async (id) => {
+  const handleMarkRead = useCallback(async (id) => {
     try { await dispatch(markRead(id)).unwrap() } catch { toast.error('Failed') }
-  }
-  const handleMarkAll = async () => {
+  }, [dispatch])
+
+  const handleMarkAll = useCallback(async () => {
     try { await dispatch(markAllRead()).unwrap(); toast.success('All marked as read') } catch { toast.error('Failed') }
-  }
-  const handleDelete = async (id) => {
-    // Optimistic: slice already removes it
+  }, [dispatch])
+
+  const handleDelete = useCallback((id) => {
     dispatch(deleteNotification(id))
-  }
-  const handleDeleteAll = () => setConfirmModal({ open: true })
-  const onConfirmDeleteAll = async () => {
+  }, [dispatch])
+
+  const handleDeleteAll = useCallback(() => setConfirmModal({ open: true }), [])
+
+  const onConfirmDeleteAll = useCallback(async () => {
     try { await dispatch(deleteAllNotifications()).unwrap(); toast.success('All notifications cleared') } catch { toast.error('Failed') }
     finally { setConfirmModal({ open: false }) }
-  }
+  }, [dispatch])
 
-  const handleOpen = (n) => {
+  const handleOpen = useCallback((n) => {
     if (performanceNotificationTarget(n)) {
       openPerformanceNotification(n, async () => { if (!n.isRead) await handleMarkRead(n.id) })
       return
@@ -156,9 +185,9 @@ export default function NotificationsPage() {
     if (!n.isRead) handleMarkRead(n.id)
     const route = resolveNotificationRoute(n)
     if (route) navigate(route)
-  }
+  }, [handleMarkRead, navigate, openPerformanceNotification])
 
-  const confirmProbation = async () => {
+  const confirmProbation = useCallback(async () => {
     if (!probationReview || confirmingProbation) return
     const { companyId, employeeId } = probationReview
     setConfirmingProbation(true)
@@ -176,102 +205,177 @@ export default function NotificationsPage() {
     } finally {
       setConfirmingProbation(false)
     }
-  }
+  }, [confirmingProbation, dispatch, probationReview])
 
   if (loading) return <Spinner className="py-16" />
 
   return (
-    <div>
-      <PageHeader title="Notifications" subtitle="Your recent notifications"
+    <div className="mx-auto max-w-4xl">
+      <PageHeader
+        icon={Bell}
+        title="Notifications"
+        subtitle="Stay updated on approvals, reminders, and announcements"
         actions={
-          <div className="flex gap-2">
-            {notifications.some(n => !n.isRead) && (
-              <Button variant="secondary" onClick={handleMarkAll}><CheckIcon className="h-4 w-4 mr-1" />Mark All Read</Button>
+          <div className="flex items-center gap-2">
+            {unreadCount > 0 && (
+              <Button variant="secondary" size="sm" onClick={handleMarkAll}>
+                <CheckCheck className="h-4 w-4" strokeWidth={1.85} />
+                <span>Mark All Read</span>
+              </Button>
             )}
             {notifications.length > 0 && (
-              <Button variant="danger" onClick={handleDeleteAll}><TrashIcon className="h-4 w-4 mr-1" />Clear All</Button>
+              <Button variant="danger" size="sm" onClick={handleDeleteAll}>
+                <Trash2 className="h-4 w-4" strokeWidth={1.85} />
+                <span>Clear All</span>
+              </Button>
             )}
           </div>
-        } />
-      {notifications.length === 0 ? (
-        <EmptyState title="No notifications" description="You're all caught up!" />
+        }
+      />
+
+      {notifications.length > 0 && (
+        <div className="mb-4 flex items-center gap-1.5">
+          {[
+            { id: 'all', label: `All (${notifications.length})` },
+            { id: 'unread', label: `Unread (${unreadCount})` },
+          ].map(tab => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setFilter(tab.id)}
+              className={`rounded-lg px-3 py-1.5 text-xs font-medium transition-colors duration-150 ${
+                filter === tab.id
+                  ? 'bg-[#2563EB] text-white shadow-2xs'
+                  : 'border border-[#E2E8F0] bg-white text-[#475569] hover:border-[#CBD5E1] hover:text-[#0F172A]'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {visibleNotifications.length === 0 ? (
+        <div className="rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          <EmptyState
+            icon={Bell}
+            title={filter === 'unread' ? 'No unread notifications' : 'No notifications'}
+            description={filter === 'unread' ? "You've read everything." : "You're all caught up!"}
+          />
+        </div>
       ) : (
-        <div className="space-y-2">
-          {notifications.map(n => {
+        <div className="divide-y divide-[#F1F5F9] overflow-hidden rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+          {visibleNotifications.map(n => {
             const targetRoute = resolveNotificationRoute(n)
             const clickable = !!targetRoute
             const probationEmployeeId = n.relatedEntity === 'PROBATION_REVIEW' && getRelatedId(n)
+            const unread = !n.isRead
             return (
-              <Card
+              <div
                 key={n.id}
                 onClick={clickable ? () => handleOpen(n) : undefined}
-                className={`transition-colors ${!n.isRead ? 'border-l-4 border-l-indigo-500' : ''} ${clickable ? 'cursor-pointer hover:bg-gray-50' : ''}`}
+                className={`group flex items-start justify-between gap-4 px-5 py-4 transition-colors duration-150 ${
+                  unread ? 'bg-[#EFF6FF]/35' : 'bg-white'
+                } ${clickable ? 'cursor-pointer hover:bg-[#F8FAFC]' : ''}`}
               >
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex items-start gap-3">
-                    <div className={`mt-0.5 w-8 h-8 rounded-full flex items-center justify-center flex-shrink-0 ${!n.isRead ? 'bg-indigo-100' : 'bg-gray-100'}`}>
-                      <BellIcon className={`h-4 w-4 ${!n.isRead ? 'text-indigo-600' : 'text-gray-400'}`} />
+                <div className="flex min-w-0 items-start gap-3.5">
+                  <div
+                    className={`mt-0.5 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl ring-1 ${
+                      unread
+                        ? 'bg-[#EFF6FF] text-[#2563EB] ring-[#DBEAFE]'
+                        : 'bg-[#F8FAFC] text-[#94A3B8] ring-[#E2E8F0]'
+                    }`}
+                  >
+                    <Bell className="h-4 w-4" strokeWidth={1.8} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      {unread && (
+                        <span className="h-2 w-2 flex-shrink-0 rounded-full bg-[#2563EB]" aria-label="Unread" />
+                      )}
+                      <p className={`text-[13.5px] leading-snug ${unread ? 'font-semibold text-[#0F172A]' : 'font-medium text-[#334155]'}`}>
+                        {n.title}
+                      </p>
                     </div>
-                    <div>
-                      <p className={`text-sm ${!n.isRead ? 'font-semibold text-gray-900' : 'text-gray-700'}`}>{n.title}</p>
-                      {n.message && <p className="text-sm text-gray-500 mt-0.5">{n.message}</p>}
-                      <p className="text-xs text-gray-400 mt-1">{formatDateTime(n.createdAt)}</p>
+                    {n.message && (
+                      <p className="mt-1 text-[13px] leading-relaxed text-[#64748B]">{n.message}</p>
+                    )}
+                    <p className="mt-1.5 text-[11.5px] text-[#94A3B8]">{formatDateTime(n.createdAt)}</p>
                     {probationEmployeeId && n.companyId && (
-                      <div className="mt-3">
-                        <Button onClick={() => setProbationReview({ companyId: n.companyId, employeeId: probationEmployeeId, message: n.message })}>
+                      <div className="mt-3" onClick={e => e.stopPropagation()}>
+                        <Button
+                          size="sm"
+                          onClick={() => setProbationReview({ companyId: n.companyId, employeeId: probationEmployeeId, message: n.message })}
+                        >
                           Confirm employee
                         </Button>
                       </div>
                     )}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 flex-shrink-0" onClick={e => e.stopPropagation()}>
-                    {!n.isRead && (
-                      <button onClick={() => handleMarkRead(n.id)} className="text-xs text-indigo-600 hover:text-indigo-800 transition-colors font-medium">
-                        Mark read
-                      </button>
-                    )}
-                    <button onClick={() => openEdit(n)} className="p-1 rounded hover:bg-gray-100 text-gray-400 hover:text-indigo-500 transition-colors" title="Edit">
-                      <PencilIcon className="h-4 w-4" />
-                    </button>
-                    <button onClick={() => handleDelete(n.id)} className="p-1 rounded hover:bg-gray-100 text-gray-400 hover:text-red-500 transition-colors">
-                      <XMarkIcon className="h-4 w-4" />
-                    </button>
                   </div>
                 </div>
-              </Card>
+
+                <div className="flex flex-shrink-0 items-center gap-1" onClick={e => e.stopPropagation()}>
+                  {unread && (
+                    <button
+                      type="button"
+                      onClick={() => handleMarkRead(n.id)}
+                      title="Mark as read"
+                      className="inline-flex h-8 items-center gap-1 rounded-lg px-2.5 text-xs font-medium text-[#2563EB] transition-colors hover:bg-[#EFF6FF]"
+                    >
+                      <Check className="h-3.5 w-3.5" strokeWidth={2} />
+                      <span className="hidden sm:inline">Mark read</span>
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => openEdit(n)}
+                    className="grid size-8 place-items-center rounded-full text-[#64748B] transition-colors hover:bg-[#EFF6FF] hover:text-[#2563EB]"
+                    title="Edit notification"
+                    aria-label="Edit notification"
+                  >
+                    <Pencil className="h-3.5 w-3.5" strokeWidth={1.85} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDelete(n.id)}
+                    className="grid size-8 place-items-center rounded-full text-[#64748B] transition-colors hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+                    title="Delete notification"
+                    aria-label="Delete notification"
+                  >
+                    <X className="h-4 w-4" strokeWidth={1.85} />
+                  </button>
+                </div>
+              </div>
             )
           })}
         </div>
       )}
+
       <Modal
         open={editModal}
-        onClose={() => { setEditModal(false); setEditTarget(null) }}
+        onClose={closeEdit}
         title="Edit Notification"
+        loading={savingEdit}
         footer={
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => { setEditModal(false); setEditTarget(null) }}>Cancel</Button>
-            <Button onClick={handleEditSave}>Save</Button>
+          <div className="flex justify-end gap-2.5">
+            <Button type="button" variant="secondary" disabled={savingEdit} onClick={closeEdit}>Cancel</Button>
+            <Button type="button" loading={savingEdit} onClick={handleEditSave}>Save Changes</Button>
           </div>
         }
       >
         <div className="space-y-4">
+          <Input
+            label="Title"
+            value={editForm.title}
+            onChange={e => setEditForm(f => ({ ...f, title: e.target.value }))}
+          />
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Title</label>
-            <input
-              type="text"
-              value={editForm.title}
-              onChange={e => setEditForm(f => ({ ...f, title: e.target.value }))}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Body</label>
+            <label className="mb-1.5 block text-[12.5px] font-medium text-[#334155]">Body</label>
             <textarea
               rows={3}
               value={editForm.body}
               onChange={e => setEditForm(f => ({ ...f, body: e.target.value }))}
-              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-300"
+              className="block w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-[13.5px] text-[#0F172A] transition-all duration-150 hover:border-[#94A3B8] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
             />
           </div>
         </div>

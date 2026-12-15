@@ -16,6 +16,7 @@ import Button from '../../components/common/Button'
 import DataTable from '../../components/common/DataTable'
 import Badge from '../../components/common/Badge'
 import Modal from '../../components/common/Modal'
+import TimePicker from '../../components/common/TimePicker'
 import { formatAttendanceTime, formatDate } from '../../utils/formatters'
 import api from '../../services/api'
 import useTeamRegularisation from './useTeamRegularisation'
@@ -79,7 +80,7 @@ function RegularisationWorkspace() {
   const [reviewRemarks, setReviewRemarks] = useState('')
   const [reviewError, setReviewError] = useState('')
   const [reviewing, setReviewing] = useState(false)
-  const { register, handleSubmit, watch, reset, formState: { errors } } = useForm()
+  const { register, handleSubmit, watch, setValue, reset, formState: { errors } } = useForm()
   const selectedType = watch('requestType')
 
   // Only IRREGULAR records with no pending request can be submitted
@@ -210,7 +211,8 @@ function RegularisationWorkspace() {
 
   const baseColumns = [
     { id: 'employee', header: 'Employee', cell: ({ row }) => row.original.employeeName || '—' },
-    { id: 'date', header: 'Date', cell: ({ row }) => formatDate(row.original.attendanceDate) },
+    { id: 'date', header: 'Attendance Date', cell: ({ row }) => formatDate(row.original.attendanceDate) },
+    { accessorKey: 'createdAt', header: 'Requested Date', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
     { id: 'type', header: 'Request Type', cell: ({ row }) => {
       const t = REQUEST_TYPES.find(r => r.value === row.original.requestType)
       return t ? t.label : row.original.requestType || '—'
@@ -225,7 +227,8 @@ function RegularisationWorkspace() {
   ]
 
   const myColumns = [
-    { id: 'date', header: 'Date', cell: ({ row }) => formatDate(row.original.attendanceDate) },
+    { id: 'date', header: 'Attendance Date', cell: ({ row }) => formatDate(row.original.attendanceDate) },
+    { accessorKey: 'createdAt', header: 'Requested Date', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
     { id: 'type', header: 'Request Type', cell: ({ row }) => {
       const t = REQUEST_TYPES.find(r => r.value === row.original.requestType)
       return t ? t.label : row.original.requestType || '—'
@@ -377,18 +380,20 @@ function RegularisationWorkspace() {
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Requested Check In</label>
-                <input
-                  type="time"
-                  {...register('requestedCheckIn')}
-                  className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                <input type="hidden" {...register('requestedCheckIn')} />
+                <TimePicker
+                  value={watch('requestedCheckIn') || ''}
+                  onChange={val => setValue('requestedCheckIn', val, { shouldDirty: true })}
+                  placeholder="Select check-in time"
                 />
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Requested Check Out</label>
-                <input
-                  type="time"
-                  {...register('requestedCheckOut')}
-                  className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500"
+                <input type="hidden" {...register('requestedCheckOut')} />
+                <TimePicker
+                  value={watch('requestedCheckOut') || ''}
+                  onChange={val => setValue('requestedCheckOut', val, { shouldDirty: true })}
+                  placeholder="Select check-out time"
                 />
               </div>
             </div>

@@ -1,0 +1,25 @@
+import React from 'react'
+import {createRoot} from 'react-dom/client'
+import {Provider} from 'react-redux'
+import {configureStore} from '@reduxjs/toolkit'
+import {MemoryRouter,Routes,Route} from 'react-router-dom'
+import {toast,Toaster} from 'react-hot-toast'
+import auth from '../../src/features/auth/authSlice'
+import employees from '../../src/features/employees/employeesSlice'
+import companies from '../../src/features/companies/companiesSlice'
+import departments from '../../src/features/departments/departmentsSlice'
+import baseExtras from '../../src/features/base/baseExtrasSlice'
+import offboarding from '../../src/features/offboarding/offboardingSlice'
+import roles from '../../src/features/roles/rolesSlice'
+import platform from '../../src/features/platform/platformSlice'
+import views from '../../src/features/views/viewsSlice'
+import dynamicFields from '../../src/features/dynamicfields/dynamicFieldsSlice'
+import accessibility from '../../src/features/accessibility/accessibilitySlice'
+import EmployeesPage from '../../src/features/employees/EmployeesPage'
+import EmployeeDetailPage from '../../src/features/employees/EmployeeDetailPage'
+import '../../src/index.css'
+localStorage.setItem('selectedCompanyId','12');localStorage.setItem('roles','["SUPER_ADMIN"]')
+const store=configureStore({reducer:{auth,employees,companies,departments,baseExtras,offboarding,roles,platform,views,dynamicFields,accessibility},preloadedState:{auth:{user:{id:87,userId:87,companyId:12},roles:['SUPER_ADMIN'],selectedCompanyId:'12',isAuthenticated:true}}})
+window.qaBreakEmployeeToast=()=>{toast.success=()=>{throw new Error('Simulated notification failure')}}
+const detail=new URLSearchParams(location.search).get('screen')==='detail'
+createRoot(document.getElementById('root')).render(<Provider store={store}><MemoryRouter initialEntries={[detail?'/employees/8?companyId=12':'/employees']}><main className="p-4"><Routes><Route path="/employees" element={<EmployeesPage/>}/><Route path="/employees/:id" element={<EmployeeDetailPage/>}/></Routes></main><Toaster/></MemoryRouter></Provider>)

@@ -1,4 +1,5 @@
 import { formatDate, formatDateTime, formatStatus } from '../../../utils/formatters'
+import {positionNames} from '../PositionAssignments'
 
 const Section = ({ title, children }) => (
   <div className="mb-6">
@@ -39,8 +40,7 @@ export default function AboutTab({ profile }) {
 
       <Section title="Work Information">
         <Field label="Department"         value={profile.departmentName} />
-        <Field label="Job Position"       value={profile.jobPositionName} />
-        <Field label="Job Role"           value={profile.jobRoleName} />
+        <Field label="Positions"          value={positionNames(profile)} />
         <Field label="Work Type"          value={profile.workTypeName} />
         <Field label="Shift"              value={profile.shiftName} />
         <Field label="Reporting Manager"  value={profile.reportingManagerName} />

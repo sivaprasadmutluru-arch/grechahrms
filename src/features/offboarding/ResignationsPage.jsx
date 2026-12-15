@@ -13,6 +13,7 @@ import Badge from '../../components/common/Badge'
 import Modal from '../../components/common/Modal'
 import Input from '../../components/common/Input'
 import useAuth from '../../hooks/useAuth'
+import { formatDate } from '../../utils/formatters'
 
 const STATUS_VARIANT = { APPROVED: 'success', REJECTED: 'danger', REQUESTED: 'warning' }
 
@@ -56,7 +57,8 @@ export default function ResignationsPage() {
       return emp ? `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || emp.employeeCode || '—' : '—'
     }},
     { accessorKey: 'title', header: 'Title', cell: ({ getValue }) => getValue() || '—' },
-    { accessorKey: 'plannedToLeaveOn', header: 'Planned Leave Date', cell: ({ getValue }) => getValue() || '—' },
+    { accessorKey: 'plannedToLeaveOn', header: 'Planned Leave Date', cell: ({ getValue }) => formatDate(getValue()) },
+    { accessorKey: 'createdAt', header: 'Requested On', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
     { id: 'status', header: 'Status', cell: ({ row }) => (
       <Badge label={row.original.status || 'REQUESTED'} variant={STATUS_VARIANT[row.original.status] || 'default'} />
     )},

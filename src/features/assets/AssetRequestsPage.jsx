@@ -11,6 +11,7 @@ import Modal from '../../components/common/Modal'
 import Badge from '../../components/common/Badge'
 import ConfirmModal from '../../components/common/ConfirmModal'
 import useAuth from '../../hooks/useAuth'
+import { formatDate } from '../../utils/formatters'
 
 const STATUS_VARIANT = {
   REQUESTED: 'warning',
@@ -72,25 +73,32 @@ export default function AssetRequestsPage() {
   }
 
   const columns = [
-    { key: 'employee', header: 'Employee', render: r => r.employee?.firstName ? `${r.employee.firstName} ${r.employee.lastName || ''}`.trim() : r.employee?.name || '-' },
-    { key: 'asset', header: 'Asset', render: r => r.asset?.name || r.asset?.assetName || '-' },
-    { key: 'category', header: 'Category', render: r => r.category?.name || '-' },
-    { key: 'description', header: 'Description' },
-    { key: 'status', header: 'Status', render: r => <Badge variant={STATUS_VARIANT[r.status] || 'default'}>{r.status}</Badge> },
+    { id: 'employee', header: 'Employee', cell: ({ row }) => {
+      const r = row.original
+      return r.employee?.firstName ? `${r.employee.firstName} ${r.employee.lastName || ''}`.trim() : r.employee?.name || '—'
+    }},
+    { id: 'asset', header: 'Asset', cell: ({ row }) => row.original.asset?.name || row.original.asset?.assetName || '—' },
+    { id: 'category', header: 'Category', cell: ({ row }) => row.original.category?.name || '—' },
+    { accessorKey: 'description', header: 'Description', cell: ({ getValue }) => <span className="max-w-xs truncate block">{getValue() || '—'}</span> },
+    { accessorKey: 'createdAt', header: 'Requested On', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
+    { accessorKey: 'status', header: 'Status', cell: ({ getValue }) => <Badge label={getValue() || 'REQUESTED'} variant={STATUS_VARIANT[getValue()] || 'default'} /> },
     {
-      key: 'actions', header: 'Actions',
-      render: r => (
-        <div className="flex gap-2">
-          {r.status === 'REQUESTED' && (
-            <>
-              <Button size="sm" onClick={() => handleApprove(r.id)}>Approve</Button>
-              <Button size="sm" variant="danger" onClick={() => handleReject(r.id)}>Reject</Button>
-              <Button size="sm" variant="secondary" onClick={() => openEdit(r)}>Edit</Button>
-            </>
-          )}
-          <Button size="sm" variant="danger" onClick={() => handleDelete(r.id)}>Delete</Button>
-        </div>
-      )
+      id: 'actions', header: 'Actions',
+      cell: ({ row }) => {
+        const r = row.original
+        return (
+          <div className="flex gap-2">
+            {r.status === 'REQUESTED' && (
+              <>
+                <Button size="sm" onClick={() => handleApprove(r.id)}>Approve</Button>
+                <Button size="sm" variant="danger" onClick={() => handleReject(r.id)}>Reject</Button>
+                <Button size="sm" variant="secondary" onClick={() => openEdit(r)}>Edit</Button>
+              </>
+            )}
+            <Button size="sm" variant="danger" onClick={() => handleDelete(r.id)}>Delete</Button>
+          </div>
+        )
+      }
     }
   ]
 

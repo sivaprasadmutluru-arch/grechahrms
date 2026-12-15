@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { ArrowLeft, Headphones, Plus } from 'lucide-react'
 import api from '../../services/api'
 import useAuth from '../../hooks/useAuth'
 import Badge from '../../components/common/Badge'
@@ -12,7 +13,7 @@ import { formatDate } from '../../utils/formatters'
 
 const endpoint = '/helpdesk/platform-support'
 const statuses = { OPEN: ['Open', 'warning'], IN_PROGRESS: ['In progress', 'info'], RESOLVED: ['Resolved', 'success'] }
-const fieldClass = 'block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm'
+const fieldClass = 'block w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-[13.5px] text-[#0F172A] transition-all duration-150 hover:border-[#94A3B8] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15'
 const errorText = (error) => error.response?.data?.message || 'Could not complete this request. Please try again.'
 
 function SupportWorkspace() {
@@ -34,21 +35,25 @@ function SupportWorkspace() {
     return () => controller.abort()
   }, [page, revision])
 
-  function loadPage(next) {
+  const loadPage = useCallback((next) => {
     setLoading(true)
     setError('')
     setPage(next)
     setRevision(value => value + 1)
-  }
+  }, [])
 
-  function openForm(ticket) {
+  const openForm = useCallback((ticket) => {
     setFormError('')
     setForm(ticket ? { id: ticket.id, status: ticket.status, response: ticket.response || '' } : { subject: '', description: '' })
-  }
+  }, [])
 
-  async function save(event) {
+  const closeForm = useCallback(() => {
+    if (!saving) setForm(null)
+  }, [saving])
+
+  const save = useCallback(async (event) => {
     event.preventDefault()
-    if (saving) return
+    if (saving || !form) return
     setSaving(true)
     setFormError('')
     try {
@@ -64,73 +69,144 @@ function SupportWorkspace() {
     } finally {
       setSaving(false)
     }
-  }
+  }, [form, loadPage, page, saving])
 
   return (
     <div className="mx-auto max-w-4xl">
-      <Link className="mb-4 inline-block text-sm font-medium text-indigo-700 hover:underline" to="/help">Back to Help</Link>
-      <PageHeader title={inbox?.management ? 'Support Inbox' : 'Contact Support'}
+      <Link
+        className="mb-4 inline-flex items-center gap-1.5 text-[13px] font-medium text-[#2563EB] transition-colors hover:text-[#1D4ED8]"
+        to="/help"
+      >
+        <ArrowLeft className="h-3.5 w-3.5" strokeWidth={2} />
+        <span>Back to Help Center</span>
+      </Link>
+      <PageHeader
+        icon={Headphones}
+        title={inbox?.management ? 'Support Inbox' : 'Contact Grecha Support'}
         subtitle={inbox?.companyName ? `Requests for ${inbox.companyName}` : 'Support for organisation-level Grecha issues'}
-        actions={inbox && !inbox.management && <Button onClick={() => openForm()}>New request</Button>} />
-      {error ? <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700">
-        {error} <button className="ml-2 underline" onClick={() => loadPage(page)}>Retry</button>
-      </div> : loading ? <p role="status" className="text-sm text-gray-600">Loading support requests…</p>
-        : inbox?.requests.length === 0 ? <p className="rounded-lg border border-gray-200 bg-white p-5 text-sm text-gray-600">No support requests yet.</p>
-          : <div className="space-y-3">
-            {inbox?.requests.map(ticket => (
-              <article key={ticket.id} className="rounded-xl border border-gray-200 bg-white p-4">
-                <details>
-                  <summary className="cursor-pointer font-medium text-gray-900">
-                    #{ticket.id} {ticket.subject}{' '}
-                    <Badge label={statuses[ticket.status]?.[0]} variant={statuses[ticket.status]?.[1]} />
-                  </summary>
-                  <p className="mt-2 text-xs text-gray-500">{ticket.companyName} · {formatDate(ticket.createdAt)}</p>
-                  <p className="mt-3 whitespace-pre-wrap break-words text-sm text-gray-700">{ticket.description}</p>
-                  {ticket.response && <div className="mt-4 rounded-lg bg-gray-50 p-3 text-sm">
-                    <p className="font-semibold">Response from Support</p>
-                    <p className="mt-1 whitespace-pre-wrap break-words">{ticket.response}</p>
-                  </div>}
-                  {inbox.management && <Button className="mt-3" size="sm" onClick={() => openForm(ticket)}>Respond</Button>}
-                </details>
-              </article>
-            ))}
-          </div>}
+        actions={inbox && !inbox.management && (
+          <Button onClick={() => openForm()}>
+            <Plus className="h-4 w-4" strokeWidth={2} />
+            <span>New Request</span>
+          </Button>
+        )}
+      />
+
+      {error ? (
+        <div role="alert" className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] p-4 text-[13.5px] text-[#B91C1C]">
+          {error}{' '}
+          <button type="button" className="ml-2 font-semibold underline" onClick={() => loadPage(page)}>
+            Retry
+          </button>
+        </div>
+      ) : loading ? (
+        <p role="status" className="text-[13.5px] text-[#64748B]">Loading support requests...</p>
+      ) : inbox?.requests.length === 0 ? (
+        <p className="rounded-xl border border-[#E2E8F0] bg-white p-6 text-[13.5px] text-[#64748B]">
+          No support requests yet.
+        </p>
+      ) : (
+        <div className="space-y-3">
+          {inbox?.requests.map(ticket => (
+            <article key={ticket.id} className="rounded-xl border border-[#E2E8F0] bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] transition-colors hover:border-[#CBD5E1]">
+              <details>
+                <summary className="flex cursor-pointer items-center justify-between gap-2 font-medium text-[#0F172A]">
+                  <span>
+                    <span className="mr-2 font-mono text-xs text-[#2563EB]">#{ticket.id}</span>
+                    {ticket.subject}
+                  </span>
+                  <Badge label={statuses[ticket.status]?.[0]} variant={statuses[ticket.status]?.[1]} />
+                </summary>
+                <p className="mt-2 text-xs text-[#64748B]">{ticket.companyName} · {formatDate(ticket.createdAt)}</p>
+                <p className="mt-3 whitespace-pre-wrap break-words text-[13.5px] text-[#334155]">{ticket.description}</p>
+                {ticket.response && (
+                  <div className="mt-4 rounded-lg border border-[#DBEAFE] bg-[#EFF6FF]/60 p-3.5 text-[13.5px]">
+                    <p className="font-semibold text-[#1E3A8A]">Response from Support</p>
+                    <p className="mt-1 whitespace-pre-wrap break-words text-[#334155]">{ticket.response}</p>
+                  </div>
+                )}
+                {inbox.management && (
+                  <Button className="mt-3" size="sm" onClick={() => openForm(ticket)}>Respond</Button>
+                )}
+              </details>
+            </article>
+          ))}
+        </div>
+      )}
+
       {!loading && !error && (page > 0 || inbox?.hasMore) && (
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="secondary" disabled={page === 0} onClick={() => loadPage(page - 1)}>Previous</Button>
           <Button variant="secondary" disabled={!inbox?.hasMore} onClick={() => loadPage(page + 1)}>Next</Button>
         </div>
       )}
-      {form && <Modal open title={form.id ? `Respond to request #${form.id}` : 'New platform support request'}
-        onClose={() => { if (!saving) setForm(null) }}
-        pendingMessage={saving ? 'Saving support request…' : undefined}
-        footer={<div className="flex justify-end gap-2">
-          <Button variant="secondary" onClick={() => setForm(null)}>Cancel</Button>
-          <Button type="submit" form="platform-support-form">Submit</Button>
-        </div>}>
-        <form id="platform-support-form" onSubmit={save} className="space-y-4">
-          {form.id ? <>
-            <label className="block text-sm font-medium">Status
-              <select className={fieldClass} value={form.status} onChange={e => setForm({ ...form, status: e.target.value })}>
-                {Object.entries(statuses).map(([value, [label]]) => <option key={value} value={value}>{label}</option>)}
-              </select>
-            </label>
-            <label className="block text-sm font-medium">Response
-              <textarea className={fieldClass} required maxLength={4000} rows={4} value={form.response}
-                onChange={e => setForm({ ...form, response: e.target.value })} />
-            </label>
-          </> : <>
-            <p className="text-sm text-gray-600">Sending for {inbox.companyName}. Don’t include passwords or sensitive employee records.</p>
-            <Input id="platform-support-subject" label="Subject" required maxLength={160}
-              value={form.subject} onChange={e => setForm({ ...form, subject: e.target.value })} />
-            <label className="block text-sm font-medium">Describe the issue
-              <textarea className={fieldClass} required maxLength={4000} rows={4} value={form.description}
-                onChange={e => setForm({ ...form, description: e.target.value })} />
-            </label>
-          </>}
-          {formError && <p role="alert" className="text-sm text-red-700">{formError}</p>}
-        </form>
-      </Modal>}
+
+      {form && (
+        <Modal
+          open
+          title={form.id ? `Respond to request #${form.id}` : 'New platform support request'}
+          onClose={closeForm}
+          loading={saving}
+          footer={
+            <div className="flex justify-end gap-2.5">
+              <Button type="button" variant="secondary" onClick={closeForm} disabled={saving}>Cancel</Button>
+              <Button type="submit" form="platform-support-form" loading={saving}>Submit</Button>
+            </div>
+          }
+        >
+          <form id="platform-support-form" onSubmit={save} className="space-y-4">
+            {form.id ? (
+              <>
+                <div>
+                  <label className="mb-1.5 block text-[12.5px] font-medium text-[#334155]">Status</label>
+                  <select className={fieldClass} value={form.status} onChange={e => setForm({ ...form, status: e.target.value })}>
+                    {Object.entries(statuses).map(([value, [label]]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-[12.5px] font-medium text-[#334155]">Response</label>
+                  <textarea
+                    className={fieldClass}
+                    required
+                    maxLength={4000}
+                    rows={4}
+                    value={form.response}
+                    onChange={e => setForm({ ...form, response: e.target.value })}
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-[13px] text-[#64748B]">
+                  Sending for {inbox.companyName}. Don&apos;t include passwords or sensitive employee records.
+                </p>
+                <Input
+                  id="platform-support-subject"
+                  label="Subject"
+                  required
+                  maxLength={160}
+                  value={form.subject}
+                  onChange={e => setForm({ ...form, subject: e.target.value })}
+                />
+                <div>
+                  <label className="mb-1.5 block text-[12.5px] font-medium text-[#334155]">
+                    Describe the issue<span className="ml-0.5 text-[#DC2626]">*</span>
+                  </label>
+                  <textarea
+                    className={fieldClass}
+                    required
+                    maxLength={4000}
+                    rows={4}
+                    value={form.description}
+                    onChange={e => setForm({ ...form, description: e.target.value })}
+                  />
+                </div>
+              </>
+            )}
+            {formError && <p role="alert" className="text-[13px] text-[#DC2626]">{formError}</p>}
+          </form>
+        </Modal>
+      )}
     </div>
   )
 }
@@ -138,7 +214,14 @@ function SupportWorkspace() {
 export default function PlatformSupportPage() {
   const auth = useAuth()
   if (!auth.isPlatformAdmin() && !canContactPlatform(auth)) {
-    return <p className="text-sm text-gray-600">For help, please contact your <Link className="text-indigo-700 underline" to="/helpdesk">organisation’s Helpdesk</Link>.</p>
+    return (
+      <p className="text-[13.5px] text-[#475569]">
+        For help, please contact your{' '}
+        <Link className="font-medium text-[#2563EB] underline" to="/helpdesk">
+          organisation&apos;s Helpdesk
+        </Link>.
+      </p>
+    )
   }
   return <SupportWorkspace key={`${auth.user?.id ?? auth.user?.userId}:${auth.effectiveCompanyId}:${auth.isPlatformAdmin()}`} />
 }

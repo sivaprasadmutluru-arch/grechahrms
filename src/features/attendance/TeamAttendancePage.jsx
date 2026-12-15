@@ -4,11 +4,20 @@ import { Link, useSearchParams } from 'react-router-dom'
 import api from '../../services/api'
 import useAuth from '../../hooks/useAuth'
 import { formatAttendanceTime, formatDate } from '../../utils/formatters'
+import { CALENDAR_LEGEND_ITEMS, getCalendarSubLabel, isRegularisedPresent } from './calendarDayMeta'
 
 const week = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Dubai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
 const labels = { future: 'Upcoming', absent: 'No punches', weekly_off: 'Weekly off', holiday: 'Holiday', on_leave: 'On leave', present: 'Present', irregular: 'Irregular', exempt: 'Not required', on_time: 'Regular', regularised: 'Regularised', regularisation_pending: 'Correction pending' }
-const colors = { present: 'bg-emerald-100 text-emerald-800', irregular: 'bg-amber-100 text-amber-900', on_leave: 'bg-indigo-100 text-indigo-800', holiday: 'bg-sky-100 text-sky-800' }
+const colors = {
+  present: 'bg-[#10B981] text-white',
+  irregular: 'bg-[#F59E0B] text-white',
+  absent: 'bg-[#EF4444] text-white',
+  weekly_off: 'bg-[#E2E8F0] text-[#475569]',
+  on_leave: 'bg-[#E2E8F0] text-[#475569]',
+  holiday: 'bg-[#E2E8F0] text-[#475569]',
+  exempt: 'bg-[#E2E8F0] text-[#475569]',
+}
 const time = (local, utc) => local || utc ? formatAttendanceTime(local, utc) : '—'
 function hours(value) {
   if (value == null) return '—'
@@ -111,12 +120,32 @@ function Workspace({ companyId }) {
           <div className="grid grid-cols-7 gap-1 text-center text-xs">
             {week.map(day => <div key={day} className="pb-1 text-gray-500">{day}</div>)}
             {Array.from({ length: blanks }, (_, i) => <span key={`blank-${i}`} />)}
-            {days.map(day => <button type="button" key={day.date} aria-pressed={date === day.date}
-              aria-label={`${formatDate(day.date)}: ${labels[day.dayType] || day.dayType}`}
-              disabled={day.dayType === 'future'} onClick={() => setDate(day.date)}
-              className={`aspect-square rounded-lg font-medium disabled:opacity-40 ${date === day.date ? 'bg-indigo-700 text-white' : colors[day.dayType] || 'bg-gray-50 text-gray-700 hover:bg-gray-100'}`}>
-              {Number(day.date.slice(-2))}
-            </button>)}
+            {days.map(day => {
+              const subLabel = getCalendarSubLabel(day.dayType, day)
+              const isRegPresent = isRegularisedPresent(day.dayType, day)
+              return (
+                <button type="button" key={day.date} aria-pressed={date === day.date}
+                  aria-label={`${formatDate(day.date)}: ${labels[day.dayType] || day.dayType}`}
+                  disabled={day.dayType === 'future'} onClick={() => setDate(day.date)}
+                  className={`relative flex aspect-square flex-col items-center justify-center rounded-lg font-medium disabled:opacity-40 ${date === day.date ? 'ring-2 ring-indigo-700 ring-offset-1' : ''} ${colors[day.dayType] || 'bg-gray-50 text-gray-700 hover:bg-gray-100'}`}>
+                  <span>{Number(day.date.slice(-2))}</span>
+                  {subLabel && <span className="text-[9px] font-bold leading-none opacity-90">{subLabel}</span>}
+                  {isRegPresent && (
+                    <span aria-label="Regularised" className="absolute right-0.5 top-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-emerald-700 text-[8px] font-bold text-white ring-1 ring-white">✓</span>
+                  )}
+                </button>
+              )
+            })}
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-gray-100 pt-2.5 text-[11px] text-gray-600">
+            {CALENDAR_LEGEND_ITEMS.map((item, idx) => (
+              <span key={item.key} className="inline-flex items-center gap-1">
+                <span className={`h-2 w-2 rounded-full ${item.dot}`} />
+                <span>{item.label}</span>
+                {idx < CALENDAR_LEGEND_ITEMS.length - 1 && <span aria-hidden="true" className="text-gray-300">·</span>}
+              </span>
+            ))}
+            <span className="text-gray-500">(L = Leave, PH = Public holiday)</span>
           </div>
           {history.loading && <p role="status" className="mt-3 text-sm text-gray-500">Loading month…</p>}
           {history.error && <p role="alert" className="mt-3 text-sm text-red-700">{history.error} <button onClick={retry} className="underline">Retry</button></p>}

@@ -18,6 +18,7 @@ import Input from '../../components/common/Input'
 import Select from '../../components/common/Select'
 import ConfirmModal from '../../components/common/ConfirmModal'
 import useAuth from '../../hooks/useAuth'
+import { formatDate } from '../../utils/formatters'
 
 const FORMAT_OPTIONS = [
   { value: 'ANY', label: 'Any' },
@@ -110,6 +111,9 @@ export default function DocumentRequestsPage() {
     { accessorKey: 'description', header: 'Description', cell: ({ getValue }) => (
       <span className="max-w-xs truncate block">{getValue() || '—'}</span>
     )},
+    { accessorKey: 'createdAt', header: 'Created Date', cell: ({ getValue }) => (
+      <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span>
+    )},
     { id: 'actions', header: '', cell: ({ row }) => (
       <div className="flex gap-2">
         <Button size="sm" variant="secondary" onClick={() => handleViewSubmissions(row.original)}>Submissions</Button>
@@ -181,7 +185,7 @@ export default function DocumentRequestsPage() {
                     </span>
                     {item.submittedAt && (
                       <span className="text-xs text-gray-400">
-                        {new Date(item.submittedAt).toLocaleDateString()}
+                        Uploaded {formatDate(item.submittedAt)}
                       </span>
                     )}
                   </div>

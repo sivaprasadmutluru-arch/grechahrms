@@ -102,6 +102,7 @@ export default function DisciplinaryPage() {
     },
     { accessorKey: 'startDate', header: 'Start Date', cell: ({ getValue }) => formatDate(getValue()) },
     { accessorKey: 'days', header: 'Days' },
+    { accessorKey: 'createdAt', header: 'Created', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
     {
       id: 'actions',
       header: '',

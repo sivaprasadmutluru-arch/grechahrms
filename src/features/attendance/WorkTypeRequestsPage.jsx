@@ -15,6 +15,7 @@ import Modal from '../../components/common/Modal'
 import Input from '../../components/common/Input'
 import { STATUS_COLORS } from '../../config/constants'
 import useAuth from '../../hooks/useAuth'
+import { formatDate } from '../../utils/formatters'
 
 export default function WorkTypeRequestsPage() {
   const dispatch = useDispatch()
@@ -75,8 +76,9 @@ export default function WorkTypeRequestsPage() {
     }},
     { id: 'requestedWorkType', header: 'Requested Type', cell: ({ row }) => row.original.requestedWorkType?.workTypeName || '—' },
     { id: 'previousWorkType', header: 'Previous Type', cell: ({ row }) => row.original.previousWorkType?.workTypeName || '—' },
-    { accessorKey: 'requestedDate', header: 'From' },
-    { accessorKey: 'requestedTill', header: 'Till', cell: ({ getValue }) => getValue() || '—' },
+    { accessorKey: 'requestedDate', header: 'From', cell: ({ getValue }) => formatDate(getValue()) },
+    { accessorKey: 'requestedTill', header: 'Till', cell: ({ getValue }) => formatDate(getValue()) },
+    { accessorKey: 'createdAt', header: 'Requested On', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
     { accessorKey: 'isPermanent', header: 'Permanent', cell: ({ getValue }) => getValue() ? 'Yes' : 'No' },
     { accessorKey: 'status', header: 'Status', cell: ({ getValue }) => <Badge label={getValue()} variant={STATUS_COLORS[getValue()?.toLowerCase()] || 'default'} /> },
     { id: 'actions', header: '', cell: ({ row }) => row.original.status === 'REQUESTED' && !isEmp ? (

@@ -18,6 +18,7 @@ import Badge from '../../components/common/Badge'
 import Avatar from '../../components/common/Avatar'
 import Spinner from '../../components/common/Spinner'
 import useAuth from '../../hooks/useAuth'
+import LeaveDashboardRequests from './LeaveDashboardRequests'
 
 const PIE_COLORS = ['#6366F1', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#06B6D4']
 
@@ -304,42 +305,10 @@ export default function LeaveDashboardPage() {
         </Card>
       </div>
 
-      {/* Recent leave requests table */}
-      <Card>
-        <h3 className="text-sm font-semibold text-gray-700 mb-4">Recent Leave Requests</h3>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-xs text-gray-500 border-b">
-                <th className="pb-2 text-left font-medium">Employee</th>
-                <th className="pb-2 text-left font-medium">Leave Type</th>
-                <th className="pb-2 text-left font-medium">From</th>
-                <th className="pb-2 text-left font-medium">To</th>
-                <th className="pb-2 text-left font-medium">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-50">
-              {allLeave.slice(0, 10).map(l => (
-                <tr key={l.id} className="hover:bg-gray-50">
-                  <td className="py-2.5 font-medium text-gray-800">{l.employeeName || '—'}</td>
-                  <td className="py-2.5 text-gray-500">{l.leaveTypeName || '—'}</td>
-                  <td className="py-2.5 text-gray-500">{l.startDate || '—'}</td>
-                  <td className="py-2.5 text-gray-500">{l.endDate || '—'}</td>
-                  <td className="py-2.5">
-                    <Badge
-                      label={l.status}
-                      variant={l.status === 'APPROVED' ? 'success' : l.status === 'REJECTED' ? 'danger' : 'warning'}
-                    />
-                  </td>
-                </tr>
-              ))}
-              {allLeave.length === 0 && (
-                <tr><td colSpan="5" className="py-6 text-center text-gray-400">No leave requests</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </Card>
+      {companyId ? <LeaveDashboardRequests key={`${user?.id}:${companyId}`} companyId={companyId} onChanged={() => {
+        dispatch(fetchLeaveDashboard({companyId, month: selectedMonth}))
+        dispatch(fetchLeave({companyId, page: 0, size: 50}))
+      }} /> : <Card><p className="text-sm text-gray-500">Select a company to review leave requests.</p></Card>}
     </div>
   )
 }

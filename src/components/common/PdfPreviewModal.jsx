@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { Dialog, DialogPanel, DialogTitle, Transition, TransitionChild } from '@headlessui/react'
-import { Fragment } from 'react'
-import { XMarkIcon, ArrowDownTrayIcon, PrinterIcon } from '@heroicons/react/24/outline'
+import { X, Download, Printer, Loader2 } from 'lucide-react'
 import { API_BASE_URL } from '../../config/constants'
+import Button from './Button'
 
 export default function PdfPreviewModal({ open, onClose, payslipId, fileName, companyId }) {
   const [blobUrl, setBlobUrl] = useState(null)
@@ -14,7 +14,6 @@ export default function PdfPreviewModal({ open, onClose, payslipId, fileName, co
     if (!open || !payslipId) return
 
     let url = null
-    // eslint-disable-next-line react-hooks/set-state-in-effect
     setLoading(true)
     setError(null)
 
@@ -25,14 +24,10 @@ export default function PdfPreviewModal({ open, onClose, payslipId, fileName, co
       ? (() => { try { return JSON.parse(storedRoles).includes('PLATFORM_SUPER_ADMIN') } catch { return false } })()
       : false
     const fallbackCompanyId = (() => { try { return JSON.parse(localStorage.getItem('user') || '{}')?.companyId } catch { return null } })()
-    // Prefer whatever company context we can actually resolve (the payslip's own company, then
-    // the topbar-selected company) — only fall back to "no header" (public/unscoped) when a
-    // platform admin genuinely has nothing selected ("All Companies" mode). Platform admins still
-    // need the correct tenant schema resolved when a company IS known; unrestricted ACL access
-    // doesn't mean "skip schema resolution".
     const resolvedCompanyId = companyId || selectedCompanyId || (isPlatformAdmin ? null : fallbackCompanyId)
     const headers = { Authorization: `Bearer ${token}` }
     if (resolvedCompanyId) headers['X-Company-Id'] = resolvedCompanyId
+
     fetch(`${API_BASE_URL}/payroll/payslips/${payslipId}/pdf`, { headers })
       .then(res => {
         if (!res.ok) throw new Error(`Server returned ${res.status}`)
@@ -50,16 +45,16 @@ export default function PdfPreviewModal({ open, onClose, payslipId, fileName, co
     }
   }, [open, payslipId, companyId])
 
-  const handleClose = () => {
+  const handleClose = useCallback(() => {
     if (blobUrl) {
       URL.revokeObjectURL(blobUrl)
       setBlobUrl(null)
     }
     setError(null)
     onClose()
-  }
+  }, [blobUrl, onClose])
 
-  const handleDownload = () => {
+  const handleDownload = useCallback(() => {
     if (!blobUrl) return
     const a = document.createElement('a')
     a.href = blobUrl
@@ -67,14 +62,14 @@ export default function PdfPreviewModal({ open, onClose, payslipId, fileName, co
     document.body.appendChild(a)
     a.click()
     document.body.removeChild(a)
-  }
+  }, [blobUrl, fileName, payslipId])
 
-  const handlePrint = () => {
+  const handlePrint = useCallback(() => {
     if (iframeRef.current?.contentWindow) {
       iframeRef.current.contentWindow.focus()
       iframeRef.current.contentWindow.print()
     }
-  }
+  }, [])
 
   return (
     <Transition appear show={open} as={Fragment}>
@@ -84,69 +79,59 @@ export default function PdfPreviewModal({ open, onClose, payslipId, fileName, co
           enter="ease-out duration-200" enterFrom="opacity-0" enterTo="opacity-100"
           leave="ease-in duration-150" leaveFrom="opacity-100" leaveTo="opacity-0"
         >
-          <div className="fixed inset-0 bg-black/50" />
+          <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-[2px]" />
         </TransitionChild>
 
         <div className="fixed inset-0 overflow-y-auto">
           <div className="flex min-h-full items-center justify-center p-4">
             <TransitionChild
               as={Fragment}
-              enter="ease-out duration-200" enterFrom="opacity-0 scale-95" enterTo="opacity-100 scale-100"
-              leave="ease-in duration-150" leaveFrom="opacity-100 scale-100" leaveTo="opacity-0 scale-95"
+              enter="ease-[cubic-bezier(0.22,1,0.36,1)] duration-220" enterFrom="opacity-0 scale-[0.97]" enterTo="opacity-100 scale-100"
+              leave="ease-in duration-150" leaveFrom="opacity-100 scale-100" leaveTo="opacity-0 scale-[0.97]"
             >
-              <DialogPanel className="w-full max-w-4xl bg-white rounded-2xl shadow-xl overflow-hidden flex flex-col"
-                style={{ height: '90vh' }}>
-
-                {/* Header */}
-                <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 flex-shrink-0">
-                  <DialogTitle className="text-base font-semibold text-gray-900">
+              <DialogPanel
+                className="flex w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-2xl"
+                style={{ height: '90vh' }}
+              >
+                <div className="flex flex-shrink-0 items-center justify-between border-b border-[#E2E8F0] px-6 py-4">
+                  <DialogTitle className="text-[16px] font-semibold text-[#0F172A]">
                     Payslip Preview
                   </DialogTitle>
                   <div className="flex items-center gap-2">
+                    <Button type="button" size="sm" variant="secondary" onClick={handlePrint} disabled={!blobUrl}>
+                      <Printer className="h-4 w-4" strokeWidth={1.75} />
+                      <span>Print</span>
+                    </Button>
+                    <Button type="button" size="sm" onClick={handleDownload} disabled={!blobUrl}>
+                      <Download className="h-4 w-4" strokeWidth={1.75} />
+                      <span>Download</span>
+                    </Button>
                     <button
-                      onClick={handlePrint}
-                      disabled={!blobUrl}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition-colors"
-                    >
-                      <PrinterIcon className="h-4 w-4" />
-                      Print
-                    </button>
-                    <button
-                      onClick={handleDownload}
-                      disabled={!blobUrl}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 disabled:opacity-40 disabled:cursor-not-allowed rounded-lg transition-colors"
-                    >
-                      <ArrowDownTrayIcon className="h-4 w-4" />
-                      Download
-                    </button>
-                    <button
+                      type="button"
                       onClick={handleClose}
-                      className="ml-1 text-gray-400 hover:text-gray-600 transition-colors"
+                      aria-label="Close preview"
+                      className="ml-1 grid size-8 place-items-center rounded-lg text-[#64748B] transition-colors hover:bg-[#F1F5F9] hover:text-[#0F172A]"
                     >
-                      <XMarkIcon className="h-5 w-5" />
+                      <X className="h-4 w-4" strokeWidth={2} />
                     </button>
                   </div>
                 </div>
 
-                {/* Body */}
-                <div className="flex-1 bg-gray-100 relative overflow-hidden">
+                <div className="relative flex-1 overflow-hidden bg-[#F1F5F9]">
                   {loading && (
                     <div className="absolute inset-0 flex items-center justify-center">
-                      <div className="flex flex-col items-center gap-3 text-gray-500">
-                        <svg className="animate-spin h-8 w-8 text-indigo-500" fill="none" viewBox="0 0 24 24">
-                          <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                          <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                        </svg>
-                        <span className="text-sm">Loading PDF…</span>
+                      <div className="flex flex-col items-center gap-3 text-[#64748B]">
+                        <Loader2 className="h-7 w-7 animate-spin text-[#2563EB]" strokeWidth={2} />
+                        <span className="text-sm">Loading PDF...</span>
                       </div>
                     </div>
                   )}
 
                   {error && !loading && (
                     <div className="absolute inset-0 flex items-center justify-center">
-                      <div className="text-center text-red-500">
+                      <div className="text-center text-[#DC2626]">
                         <p className="text-sm font-medium">{error}</p>
-                        <p className="text-xs text-gray-400 mt-1">Please try again.</p>
+                        <p className="mt-1 text-xs text-[#64748B]">Please try again.</p>
                       </div>
                     </div>
                   )}
@@ -156,7 +141,7 @@ export default function PdfPreviewModal({ open, onClose, payslipId, fileName, co
                       ref={iframeRef}
                       src={blobUrl}
                       title="Payslip PDF"
-                      className="w-full h-full border-0"
+                      className="h-full w-full border-0"
                     />
                   )}
                 </div>

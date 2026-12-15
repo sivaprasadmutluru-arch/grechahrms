@@ -2,7 +2,33 @@ import { useEffect, useState, useMemo, useRef, useCallback, memo } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
-import toast from 'react-hot-toast'
+import { toast } from 'react-hot-toast'
+import {
+  Users,
+  UserCheck,
+  UserMinus,
+  Wifi,
+  Building2,
+  IdCard,
+  Layers,
+  Landmark,
+  CalendarDays,
+  Search,
+  LayoutGrid,
+  List,
+  Plus,
+  Download,
+  Upload,
+  Eye,
+  Pencil,
+  Archive,
+  RotateCcw,
+  Trash2,
+  AlertCircle,
+  UserX,
+  ArrowUpRight,
+} from 'lucide-react'
+import { saveEmployeeWithPassword, showEmployeeNotice } from './employeeSave'
 import { fetchAll, fetchAllGlobal, fetchAllAssigned, create, update, archiveEmployee, restoreEmployee, hardDelete, uploadPhoto, importEmployees, downloadImportTemplate, fetchOnlineStatus, selectAll, selectLoading, selectPagination, selectOnlineEmployeeIds } from './employeesSlice'
 import { fetchLeavers, selectLeavers, selectLeaversPagination } from '../offboarding/offboardingSlice'
 import BulkUpdateModal from './BulkUpdateModal'
@@ -16,14 +42,17 @@ import Button from '../../components/common/Button'
 import DataTable from '../../components/common/DataTable'
 import Badge from '../../components/common/Badge'
 import Modal from '../../components/common/Modal'
+import PageHeader from '../../components/common/PageHeader'
 import Pagination from '../../components/common/Pagination'
 import ConfirmModal from '../../components/common/ConfirmModal'
 import Avatar from '../../components/common/Avatar'
+import Spinner from '../../components/common/Spinner'
 import useAuth from '../../hooks/useAuth'
 import { API_BASE_URL } from '../../config/constants'
 import { useActiveView } from '../../hooks/useViewPreferences'
 import { formatDate } from '../../utils/formatters'
 import EmployeeFormFields from './EmployeeFormFields'
+import {PositionBadges} from './PositionAssignments'
 
 const ROLE_OPTIONS_BY_LEVEL = {
   platform: [
@@ -50,147 +79,160 @@ const ROLE_OPTIONS_BY_LEVEL = {
   ],
 }
 
-const StatCard = memo(function StatCard({ label, value, icon, color }) {
+const MetricCard = memo(function MetricCard({ label, value, icon: Icon, tone }) {
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm flex min-w-0 items-center gap-2 px-3 py-3 sm:gap-4 sm:px-5 sm:py-4">
-      <div className={`w-9 h-9 shrink-0 rounded-xl flex items-center justify-center text-lg sm:w-11 sm:h-11 sm:text-xl ${color}`}>
-        {icon}
+    <div className="flex min-w-0 items-center justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-white px-4 py-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-colors hover:border-[#CBD5E1]">
+      <div className="min-w-0">
+        <p className="truncate text-[12px] font-medium text-[#64748B]">{label}</p>
+        <p className="mt-1 text-[22px] font-semibold leading-tight tracking-tight text-[#0F172A] tabular-nums">
+          {value}
+        </p>
       </div>
-      <div className="min-w-0 wrap-anywhere">
-        <p className="text-2xl font-bold text-gray-900 leading-tight">{value}</p>
-        <p className="text-xs text-gray-500 font-medium">{label}</p>
+      <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ring-1 ${tone}`}>
+        <Icon className="h-5 w-5" strokeWidth={1.75} />
       </div>
     </div>
   )
 })
 
-const EmployeeCard = memo(function EmployeeCard({ employee, role, canManage, canHardDelete, archived, onView, onEdit, onDelete, onRestore, onHardDelete, isOnline }) {
+const EmployeeCard = memo(function EmployeeCard({
+  employee,
+  role,
+  canManage,
+  canHardDelete,
+  archived,
+  onView,
+  onEdit,
+  onDelete,
+  onRestore,
+  onHardDelete,
+  isOnline,
+}) {
+  const fullName = employee.fullName || `${employee.firstName || ''} ${employee.lastName || ''}`.trim() || '—'
+  const avatarSrc = employee.photoPath || undefined
+
   return (
     <div
-      className="bg-white rounded-2xl border border-gray-100 shadow-sm hover:shadow-md transition-shadow duration-200 group cursor-pointer"
+      className="group flex cursor-pointer flex-col rounded-xl border border-[#E2E8F0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04)] transition-all duration-200 hover:-translate-y-0.5 hover:border-[#93C5FD] hover:shadow-[0_6px_18px_rgba(37,99,235,0.08)]"
       onClick={() => onView(employee)}
     >
-      {/* Card top accent */}
-      <div className="h-1.5 bg-gradient-to-r from-indigo-500 to-violet-500 rounded-t-2xl" />
-      <div className="p-5">
+      <div className="flex flex-1 flex-col p-4 sm:p-5">
         {/* Header row */}
-        <div className="flex items-start justify-between gap-2 mb-4">
-          <div className="flex items-center gap-3 min-w-0 flex-1">
-            <div className="shrink-0 relative">
-              <Avatar name={employee.fullName || employee.firstName} src={employee.photoPath ? `${API_BASE_URL.replace('/api', '')}/media/${employee.photoPath}` : undefined} size="lg" />
-              <span className={`absolute bottom-0 right-0 w-3 h-3 rounded-full border-2 border-white ${isOnline ? 'bg-green-400' : 'bg-gray-300'}`} title={isOnline ? 'Online' : 'Offline'} />
+        <div className="mb-3.5 flex items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-3">
+            <div className="relative shrink-0">
+              <Avatar name={fullName} src={avatarSrc} size="lg" className="ring-2 ring-[#F1F5F9]" />
+              <span
+                className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white ${isOnline ? 'bg-[#10B981]' : 'bg-[#CBD5E1]'}`}
+                title={isOnline ? 'Online' : 'Offline'}
+              />
             </div>
             <div className="min-w-0">
-              <p className="font-semibold text-gray-900 text-sm leading-tight truncate">{employee.fullName || `${employee.firstName || ''} ${employee.lastName || ''}`.trim() || '—'}</p>
-              <p className="text-xs text-gray-400 mt-0.5 truncate">{employee.email || '—'}</p>
+              <p className="truncate text-[14px] font-semibold leading-tight text-[#0F172A] transition-colors group-hover:text-[#2563EB]">
+                {fullName}
+              </p>
+              <p className="mt-0.5 truncate text-xs text-[#64748B]">{employee.email || '—'}</p>
             </div>
           </div>
-          <span className={`shrink-0 inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium ${
-            employee.isActive
-              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-              : 'bg-red-50 text-red-600 border border-red-200'
-          }`}>
-            {employee.isActive ? 'Active' : 'Archived'}
-          </span>
+          <Badge label={employee.isActive ? 'Active' : 'Archived'} variant={employee.isActive ? 'success' : 'danger'} />
         </div>
 
         {/* Details grid */}
-        <div className="space-y-2 mb-4">
+        {employee.jobPositionName && <p className="mb-1 text-xs font-semibold text-slate-700">{employee.jobPositionName}</p>}
+        <PositionBadges employee={employee}/>
+        <div className="mb-3.5 space-y-1.5 text-xs text-[#475569]">
           {employee.badgeId && (
-            <div className="flex items-center gap-2 text-xs text-gray-500">
-              <svg className="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <rect x="3" y="4" width="18" height="16" rx="2" strokeWidth="2" />
-                <path d="M9 9h6M9 13h4" strokeWidth="2" strokeLinecap="round" />
-              </svg>
-              <span className="font-mono font-medium text-gray-700">{employee.badgeId}</span>
+            <div className="flex items-center gap-2">
+              <IdCard className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" strokeWidth={1.75} />
+              <span className="font-mono font-medium text-[#334155]">{employee.badgeId}</span>
             </div>
           )}
           {employee.departmentName && (
-            <div className="flex items-center gap-2 text-xs text-gray-500">
-              <svg className="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path d="M3 7h18M3 12h18M3 17h18" strokeWidth="2" strokeLinecap="round" />
-              </svg>
-              {employee.departmentName}
+            <div className="flex items-center gap-2">
+              <Layers className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" strokeWidth={1.75} />
+              <span className="truncate">{employee.departmentName}</span>
             </div>
           )}
           {employee.organizationName && (
-            <div className="flex items-center gap-2 text-xs text-gray-500">
-              <svg className="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                <circle cx="9" cy="7" r="4" strokeWidth="2" />
-                <path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-              {employee.organizationName}
+            <div className="flex items-center gap-2">
+              <Building2 className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" strokeWidth={1.75} />
+              <span className="truncate">{employee.organizationName}</span>
             </div>
           )}
           {employee.companyName && (
-            <div className="flex items-center gap-2 text-xs text-gray-500">
-              <svg className="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path d="M3 21V8l9-5 9 5v13" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-                <rect x="9" y="14" width="6" height="7" strokeWidth="2" />
-              </svg>
-              {employee.companyName}
+            <div className="flex items-center gap-2">
+              <Landmark className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" strokeWidth={1.75} />
+              <span className="truncate">{employee.companyName}</span>
             </div>
           )}
           {employee.dateJoining && (
-            <div className="flex items-center gap-2 text-xs text-gray-500">
-              <svg className="w-3.5 h-3.5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <rect x="3" y="4" width="18" height="18" rx="2" strokeWidth="2" />
-                <path d="M16 2v4M8 2v4M3 10h18" strokeWidth="2" strokeLinecap="round" />
-              </svg>
-              Joined {formatDate(employee.dateJoining)}
+            <div className="flex items-center gap-2">
+              <CalendarDays className="h-3.5 w-3.5 shrink-0 text-[#94A3B8]" strokeWidth={1.75} />
+              <span>Joined {formatDate(employee.dateJoining)}</span>
+            </div>
+          )}
+          {employee.createdAt && (
+            <div className="flex items-center gap-2 text-[11.5px] text-[#64748B]">
+              <CalendarDays className="h-3.5 w-3.5 shrink-0 text-[#CBD5E1]" strokeWidth={1.75} />
+              <span>Created {formatDate(employee.createdAt)}</span>
             </div>
           )}
         </div>
 
         {/* Tags row */}
-        <div className="flex flex-wrap gap-1.5 mb-4">
+        <div className="mb-4 mt-auto flex flex-wrap gap-1.5">
           {employee.employeeType && (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-100">
-              {employee.employeeType.replace(/_/g, ' ')}
-            </span>
+            <Badge label={employee.employeeType.replace(/_/g, ' ')} variant="primary" dot={false} />
           )}
           {role && (
-            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-violet-50 text-violet-700 border border-violet-100">
-              {role.replace(/_/g, ' ')}
-            </span>
+            <Badge label={role.replace(/_/g, ' ')} variant="default" dot={false} />
           )}
         </div>
 
         {/* Actions */}
         {canManage && (
-          <div className="flex gap-2 pt-3 border-t border-gray-100">
+          <div className="flex gap-2 border-t border-[#F1F5F9] pt-3">
             {archived ? (
               <button
+                type="button"
                 onClick={(e) => { e.stopPropagation(); onRestore(employee) }}
-                className="w-full py-1.5 text-xs font-medium text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors"
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#ECFDF5] py-1.5 text-xs font-medium text-[#047857] transition-colors hover:bg-[#D1FAE5]"
               >
-                Restore Employee
+                <RotateCcw className="h-3.5 w-3.5" strokeWidth={1.85} />
+                <span>Restore Employee</span>
               </button>
-            ) : <>
-              <button
-                onClick={(e) => { e.stopPropagation(); onEdit(employee) }}
-                className="flex-1 py-1.5 text-xs font-medium text-indigo-600 bg-indigo-50 hover:bg-indigo-100 rounded-lg transition-colors"
-              >
-                Edit
-              </button>
-              <button
-                onClick={(e) => { e.stopPropagation(); onDelete(employee) }}
-                className="flex-1 py-1.5 text-xs font-medium text-amber-700 bg-amber-50 hover:bg-amber-100 rounded-lg transition-colors"
-              >
-                Archive
-              </button>
-            </>}
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); onEdit(employee) }}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#EFF6FF] py-1.5 text-xs font-medium text-[#1D4ED8] transition-colors hover:bg-[#DBEAFE]"
+                >
+                  <Pencil className="h-3.5 w-3.5" strokeWidth={1.85} />
+                  <span>Edit</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={(e) => { e.stopPropagation(); onDelete(employee) }}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#FFFBEB] py-1.5 text-xs font-medium text-[#B45309] transition-colors hover:bg-[#FEF3C7]"
+                >
+                  <Archive className="h-3.5 w-3.5" strokeWidth={1.85} />
+                  <span>Archive</span>
+                </button>
+              </>
+            )}
           </div>
         )}
         {canHardDelete && (
           <div className="pt-2">
             <button
+              type="button"
               onClick={(e) => { e.stopPropagation(); onHardDelete(employee) }}
-              className="w-full py-1.5 text-xs font-medium text-red-700 bg-white border border-red-200 hover:bg-red-50 rounded-lg transition-colors"
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#FECACA] bg-white py-1.5 text-xs font-medium text-[#B91C1C] transition-colors hover:bg-[#FEF2F2]"
               title="Permanently delete — cannot be undone"
             >
-              Delete Permanently
+              <Trash2 className="h-3.5 w-3.5" strokeWidth={1.85} />
+              <span>Delete Permanently</span>
             </button>
           </div>
         )}
@@ -198,6 +240,8 @@ const EmployeeCard = memo(function EmployeeCard({ employee, role, canManage, can
     </div>
   )
 })
+
+const selectCls = 'h-[38px] rounded-lg border border-[#CBD5E1] bg-white px-3 text-[13px] text-[#334155] transition-colors hover:border-[#94A3B8] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15'
 
 export default function EmployeesPage() {
   const dispatch = useDispatch()
@@ -208,7 +252,7 @@ export default function EmployeesPage() {
   const pagination = useSelector(selectPagination)
   const leavers = useSelector(selectLeavers)
   const leaversPagination = useSelector(selectLeaversPagination)
-  const [activeTab, setActiveTab] = useState('employees') // 'employees' | 'archived' | 'leavers'
+  const [activeTab, setActiveTab] = useState('employees')
   const companies = useSelector(selectCompanies)
   const scopedCompanies = useSelector(selectPlatformCompanies)
   const allBranches = useSelector(selectBranches)
@@ -225,74 +269,79 @@ export default function EmployeesPage() {
     return map
   }, [userRoles])
 
-  // Initialise from the persisted header switcher selection so a page reload keeps the filter
   const authSelectedCompanyId = useSelector(s => s.auth.selectedCompanyId)
   const onlineEmployeeIds = useSelector(selectOnlineEmployeeIds)
 
   const [modalOpen, setModalOpen] = useState(false)
+  const [saveError, setSaveError] = useState('')
+  const employeeSaveLock = useRef(false)
   const [editing, setEditing] = useState(null)
   const [deleteTarget, setDeleteTarget] = useState(null)
   const [hardDeleteTarget, setHardDeleteTarget] = useState(null)
+  const [actionLoading, setActionLoading] = useState(false)
   const [photoFile, setPhotoFile] = useState(null)
   const [photoPreview, setPhotoPreview] = useState(null)
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState('all') // 'all' | 'online' | 'offline'
-  const [viewMode, setViewMode] = useActiveView('grid') // persisted grid | list preference
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [viewMode, setViewMode] = useActiveView('grid')
   const [selectedCompanyId, setSelectedCompanyId] = useState(
     authSelectedCompanyId ? Number(authSelectedCompanyId) : null
   )
   const [selectedRows, setSelectedRows] = useState([])
   const [showBulkUpdate, setShowBulkUpdate] = useState(false)
   const [pageSize, setPageSize] = useState(20)
-  const [importFailures, setImportFailures] = useState(null) // per-row reasons from the last import, or null when none/hidden
+  const [importFailures, setImportFailures] = useState(null)
   const importEmployeesRef = useRef()
 
-  // Keep the page form in sync with the top company selector. The selected
-  // company is explicit user intent, so it is safe to use as the create-form
-  // default and as the context for company-specific setup lists.
   useEffect(() => {
     setSelectedCompanyId(authSelectedCompanyId ? Number(authSelectedCompanyId) : null)
   }, [authSelectedCompanyId])
 
-  const { register, handleSubmit, reset, formState: { errors } } = useForm()
+  const { register, control, setValue, handleSubmit, reset, resetField, formState: { errors, isSubmitting: savingEmployee } } = useForm()
 
-  const canManage = isPlatformAdmin() || isEnterpriseAdmin() || isBranchAdmin()
-  const canImportOdoo = isPlatformAdmin() || isCompanyAdmin() || isBranchAdmin() || isHRManager()
+  const isPlatAdmin = isPlatformAdmin()
+  const isSupAdmin = isSuperAdmin()
+  const isAcctMgr = isAccountManager()
+  const isEntAdmin = isEnterpriseAdmin()
+  const isBrAdmin = isBranchAdmin()
+  const isCompAdmin = isCompanyAdmin()
+  const isHR = isHRManager()
 
-  const assignableRoles = isPlatformAdmin()
-    ? ROLE_OPTIONS_BY_LEVEL.platform
-    : isEnterpriseAdmin()
-      ? ROLE_OPTIONS_BY_LEVEL.enterprise
-      : ROLE_OPTIONS_BY_LEVEL.branch
+  const canManage = isPlatAdmin || isEntAdmin || isBrAdmin
+  const canImportOdoo = isPlatAdmin || isCompAdmin || isBrAdmin || isHR
 
-  const subtitle = isPlatformAdmin()
+  const assignableRoles = useMemo(() => (
+    isPlatAdmin
+      ? ROLE_OPTIONS_BY_LEVEL.platform
+      : isEntAdmin
+        ? ROLE_OPTIONS_BY_LEVEL.enterprise
+        : ROLE_OPTIONS_BY_LEVEL.branch
+  ), [isPlatAdmin, isEntAdmin])
+
+  const subtitle = isPlatAdmin
     ? 'All employees across all organizations'
-    : isEnterpriseAdmin()
+    : isEntAdmin
       ? 'All employees across your head office and branches'
       : 'Employees in your branch'
 
   useEffect(() => {
-    if (isPlatformAdmin()) {
+    if (isPlatAdmin) {
       dispatch(fetchAll_companies({ page: 0, size: 100 }))
-      // Use the persisted company filter (from the header switcher) if present
       const initCompanyId = authSelectedCompanyId ? Number(authSelectedCompanyId) : null
       if (initCompanyId) {
         dispatch(fetchAll({ page: 0, size: pageSize, sort: 'id,desc', companyIdOverride: initCompanyId }))
       } else {
         dispatch(fetchAllGlobal({ page: 0, size: pageSize, sort: 'id,desc' }))
       }
-    } else if (isSuperAdmin() && !authSelectedCompanyId) {
+    } else if (isSupAdmin && !authSelectedCompanyId) {
       dispatch(fetchAllAssigned({ page: 0, size: pageSize, sort: 'id,desc' }))
-    } else if (isSuperAdmin() && authSelectedCompanyId) {
+    } else if (isSupAdmin && authSelectedCompanyId) {
       dispatch(fetchAll({ page: 0, size: pageSize, sort: 'id,desc', companyIdOverride: Number(authSelectedCompanyId) }))
     } else {
       dispatch(fetchAll({ page: 0, size: pageSize, sort: 'id,desc' }))
     }
     dispatch(fetchUserRoles())
-    // This is the authoritative list for cross-company users. It contains
-    // every active company/branch they may work with, not merely the company
-    // where their user account was originally created.
-    if (isPlatformAdmin() || isSuperAdmin() || isAccountManager()) {
+    if (isPlatAdmin || isSupAdmin || isAcctMgr) {
       dispatch(fetchAllCompaniesForScope())
     }
     dispatch(fetchDepartments({ page: 0, size: 100 }))
@@ -301,54 +350,79 @@ export default function EmployeesPage() {
     dispatch(fetchWorkTypes())
     dispatch(fetchShiftSchedules())
     const activeCompanyId = authSelectedCompanyId ? Number(authSelectedCompanyId) : user?.companyId
-    if (isEnterpriseAdmin() && activeCompanyId) {
+    if (isEntAdmin && activeCompanyId) {
       dispatch(fetchMyCompany(activeCompanyId)).then(() => {
         dispatch(fetchBranches(activeCompanyId))
       })
     }
-    if (isPlatformAdmin()) {
-      // Super admin: pass selected company if any, else fetch globally (no companyId)
+    if (isPlatAdmin) {
       dispatch(fetchOnlineStatus(authSelectedCompanyId ? Number(authSelectedCompanyId) : null))
     } else if (user?.companyId) {
       dispatch(fetchOnlineStatus(user.companyId))
     }
-  }, [dispatch, authSelectedCompanyId])
+  }, [dispatch, authSelectedCompanyId]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const loadLeavers = (page = 0, size = pageSize) => {
+  const loadLeavers = useCallback((page = 0, size = pageSize) => {
     dispatch(fetchLeavers({ page, size, ...(selectedCompanyId ? { companyId: selectedCompanyId } : user?.companyId ? { companyId: user.companyId } : {}) }))
-  }
+  }, [dispatch, pageSize, selectedCompanyId, user?.companyId])
 
-  useEffect(() => {
-    if (activeTab === 'leavers') loadLeavers(0)
-    else load(0)
-  }, [activeTab, selectedCompanyId])
-
-  // Super Admin with no company filter → global; otherwise scoped
-  const load = (page, size = pageSize) => {
+  const load = useCallback((page, size = pageSize) => {
     const archived = activeTab === 'archived'
-    if (isPlatformAdmin() && !selectedCompanyId) {
+    if (isPlatAdmin && !selectedCompanyId) {
       dispatch(fetchAllGlobal({ page, size, sort: 'id,desc', archived }))
-    } else if (isPlatformAdmin() && selectedCompanyId) {
+    } else if (isPlatAdmin && selectedCompanyId) {
       dispatch(fetchAll({ page, size, sort: 'id,desc', archived, companyIdOverride: selectedCompanyId }))
-    } else if (isSuperAdmin() && !selectedCompanyId) {
+    } else if (isSupAdmin && !selectedCompanyId) {
       dispatch(fetchAllAssigned({ page, size, sort: 'id,desc', archived }))
-    } else if (isSuperAdmin() && selectedCompanyId) {
+    } else if (isSupAdmin && selectedCompanyId) {
       dispatch(fetchAll({ page, size, sort: 'id,desc', archived, companyIdOverride: selectedCompanyId }))
     } else {
       dispatch(fetchAll({ page, size, sort: 'id,desc', archived, ...(selectedCompanyId ? { filterByCompanyId: selectedCompanyId } : {}) }))
     }
-  }
+  }, [activeTab, dispatch, isPlatAdmin, isSupAdmin, pageSize, selectedCompanyId])
 
-  const openCreate = useCallback(() => { setEditing(null); setPhotoFile(null); setPhotoPreview(null); setModalOpen(true) }, [])
+  useEffect(() => {
+    if (activeTab === 'leavers') loadLeavers(0)
+    else load(0)
+  }, [activeTab, selectedCompanyId]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const openCreate = useCallback(() => {
+    setEditing(null)
+    setPhotoFile(null)
+    setPhotoPreview(null)
+    setSaveError('')
+    setModalOpen(true)
+  }, [])
+
   const openEdit = useCallback((row) => {
     setEditing(row)
     setPhotoFile(null)
     setPhotoPreview(row.photoPath ? `${API_BASE_URL.replace('/api', '')}/media/${row.photoPath}` : null)
+    setSaveError('')
     setModalOpen(true)
   }, [])
 
+  const closeModal = useCallback(() => {
+    if (!employeeSaveLock.current) {
+      setModalOpen(false)
+      setPhotoFile(null)
+      setPhotoPreview(null)
+      setSaveError('')
+    }
+  }, [])
+
+  const handlePhotoChange = useCallback((file) => {
+    setPhotoFile(file)
+    setPhotoPreview(file ? URL.createObjectURL(file) : null)
+  }, [])
+
+  const handleViewEmployee = useCallback((e) => {
+    navigate(`/employees/${e.id}${e.companyId ? `?companyId=${e.companyId}` : ''}`)
+  }, [navigate])
+
   useEffect(() => {
     if (!modalOpen) return
+    setSaveError('')
     if (editing) {
       reset({
         firstName: editing.firstName,
@@ -379,6 +453,7 @@ export default function EmployeesPage() {
         emergencyContact: editing.emergencyContact,
         emergencyContactRelation: editing.emergencyContactRelation,
         jobPositionId: editing.jobPositionId,
+        additionalPositionIds: editing.additionalPositionIds || [],
         jobRoleId: editing.jobRoleId,
         workTypeId: editing.workTypeId,
         shiftId: editing.shiftId,
@@ -388,22 +463,22 @@ export default function EmployeesPage() {
         isActive: String(editing.isActive ?? true),
       })
     } else {
-      // A topbar company selection is explicit user intent. Use it for the form
-      // so the visible company, job roles and submitted employee stay aligned.
-      // When no company is selected, keep the required field blank rather than
-      // silently falling back to the administrator's original employer.
-      const canPickCompany = isPlatformAdmin() || isEnterpriseAdmin()
+      const canPickCompany = isPlatAdmin || isEntAdmin
       reset({ companyId: canPickCompany ? (selectedCompanyId || '') : (user?.companyId || ''), isActive: 'true' })
     }
-  }, [modalOpen, editing, selectedCompanyId, user?.companyId])
+  }, [modalOpen, editing, selectedCompanyId, user?.companyId, isPlatAdmin, isEntAdmin, reset])
 
-  const onSubmit = async (data) => {
+  const onSubmit = useCallback(async (data) => {
+    if (employeeSaveLock.current) return
+    employeeSaveLock.current = true
+    setSaveError('')
     const { password, ...rest } = data
     const payload = {
       ...rest,
       companyId: data.companyId ? Number(data.companyId) : (user?.companyId ? Number(user.companyId) : undefined),
       departmentId: data.departmentId ? Number(data.departmentId) : undefined,
-      jobPositionId: data.jobPositionId ? Number(data.jobPositionId) : undefined,
+      jobPositionId: data.jobPositionId ? Number(data.jobPositionId) : 0,
+      additionalPositionIds: (data.additionalPositionIds || []).map(Number),
       jobRoleId: data.jobRoleId ? Number(data.jobRoleId) : undefined,
       workTypeId: data.workTypeId ? Number(data.workTypeId) : undefined,
       shiftId: data.shiftId ? Number(data.shiftId) : undefined,
@@ -428,87 +503,110 @@ export default function EmployeesPage() {
       contractEndDate: data.contractEndDate || undefined,
     }
     try {
-      let saved
-      if (editing) {
-        saved = await dispatch(update({ id: editing.id, data: payload })).unwrap()
-        toast.success('Employee updated')
-      } else {
-        saved = await dispatch(create(payload)).unwrap()
-        toast.success('Employee created')
-      }
+      const saved = await saveEmployeeWithPassword({
+        saveProfile: () => dispatch(editing ? update({ id: editing.id, data: payload }) : create(payload)).unwrap(),
+        resetPassword: (userId, newPassword) => dispatch(adminResetPassword({ userId, newPassword })).unwrap(),
+        password,
+        existingEmployee: editing,
+      })
       const savedId = saved?.id || editing?.id
-      if (password) {
-        const targetUserId = saved?.userId || editing?.userId
-        if (!targetUserId) throw new Error('Employee was saved, but no linked login account was found for the password reset.')
-        await dispatch(adminResetPassword({ userId: targetUserId, newPassword: password })).unwrap()
-        toast.success('Temporary password set. The employee must change it after signing in.')
-      }
+      resetField('password')
       if (photoFile && savedId) {
         try {
           await dispatch(uploadPhoto({ id: savedId, file: photoFile })).unwrap()
         } catch {
-          toast.error('Employee saved but photo upload failed')
+          showEmployeeNotice(toast.error, 'Employee saved but photo upload failed')
         }
       }
       setModalOpen(false)
       setPhotoFile(null)
       setPhotoPreview(null)
       load(0)
-    } catch (e) { toast.error(e || 'Error') }
-  }
+      showEmployeeNotice(
+        toast.success,
+        password
+          ? 'Employee saved and temporary password set. The employee must change it after signing in.'
+          : editing
+            ? 'Employee updated'
+            : 'Employee created'
+      )
+    } catch (e) {
+      setSaveError(typeof e === 'string' ? e : e?.message || 'Could not save employee. Please try again.')
+    } finally {
+      employeeSaveLock.current = false
+    }
+  }, [dispatch, editing, load, photoFile, resetField, user?.companyId])
 
-  const handleDelete = async () => {
+  const handleDelete = useCallback(async () => {
+    if (!deleteTarget || actionLoading) return
+    setActionLoading(true)
     try {
-      // companyId pins which org's schema to delete from — required when this row came
-      // from the cross-org "All Companies" grid, where ids repeat across orgs.
       await dispatch(archiveEmployee({ id: deleteTarget.id, companyId: deleteTarget.companyId })).unwrap()
       toast.success('Employee archived')
       setDeleteTarget(null)
       load(0)
-    } catch (e) { toast.error(e || 'Error') }
-  }
+    } catch (e) {
+      toast.error(e || 'Error')
+    } finally {
+      setActionLoading(false)
+    }
+  }, [actionLoading, deleteTarget, dispatch, load])
 
-  const handleRestore = async (employee) => {
+  const handleRestore = useCallback(async (employee) => {
     try {
       await dispatch(restoreEmployee({ id: employee.id, companyId: employee.companyId })).unwrap()
       toast.success('Employee restored')
       load(0)
-    } catch (e) { toast.error(e || 'Error') }
-  }
+    } catch (e) {
+      toast.error(e || 'Error')
+    }
+  }, [dispatch, load])
 
-  const handleHardDelete = async () => {
+  const handleHardDelete = useCallback(async () => {
+    if (!hardDeleteTarget || actionLoading) return
+    setActionLoading(true)
     try {
       await dispatch(hardDelete({ id: hardDeleteTarget.id, companyId: hardDeleteTarget.companyId })).unwrap()
       toast.success('Employee permanently deleted')
       setHardDeleteTarget(null)
       load(0)
-    } catch (e) { toast.error(e || 'Error') }
-  }
+    } catch (e) {
+      toast.error(e || 'Error')
+    } finally {
+      setActionLoading(false)
+    }
+  }, [actionLoading, dispatch, hardDeleteTarget, load])
 
-  const onlineSet = new Set(onlineEmployeeIds)
+  const onlineSet = useMemo(() => new Set(onlineEmployeeIds), [onlineEmployeeIds])
 
-  const filtered = employees.filter(e => {
-    const matchesSearch = !search ||
-      `${e.fullName} ${e.email} ${e.badgeId} ${e.companyName} ${e.departmentName} ${e.organizationName || ''}`
-        .toLowerCase().includes(search.toLowerCase())
-    const isOnline = onlineSet.has(e.id)
-    const matchesStatus = statusFilter === 'all' ||
-      (statusFilter === 'online' && isOnline) ||
-      (statusFilter === 'offline' && !isOnline)
-    return matchesSearch && matchesStatus
-  })
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return employees.filter(e => {
+      const matchesSearch = !q ||
+        `${e.fullName} ${e.email} ${e.badgeId} ${e.companyName} ${e.departmentName} ${e.organizationName || ''}`
+          .toLowerCase()
+          .includes(q)
+      const isOnline = onlineSet.has(e.id)
+      const matchesStatus = statusFilter === 'all' ||
+        (statusFilter === 'online' && isOnline) ||
+        (statusFilter === 'offline' && !isOnline)
+      return matchesSearch && matchesStatus
+    })
+  }, [employees, onlineSet, search, statusFilter])
 
-  const activeCount = employees.filter(e => e.isActive).length
-  const inactiveCount = employees.filter(e => !e.isActive).length
-  const onlineCount = employees.filter(e => onlineSet.has(e.id)).length
+  const { activeCount, inactiveCount, onlineCount } = useMemo(() => ({
+    activeCount: employees.filter(e => e.isActive).length,
+    inactiveCount: employees.filter(e => !e.isActive).length,
+    onlineCount: employees.filter(e => onlineSet.has(e.id)).length,
+  }), [employees, onlineSet])
 
-  const columns = [
+  const columns = useMemo(() => [
     {
       id: 'select',
       header: () => (
         <input
           type="checkbox"
-          className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+          className="rounded border-[#CBD5E1] text-[#2563EB] focus:ring-[#2563EB]"
           checked={filtered.length > 0 && filtered.every(e => selectedRows.includes(e.id))}
           onChange={e => setSelectedRows(e.target.checked ? filtered.map(emp => emp.id) : [])}
         />
@@ -516,7 +614,7 @@ export default function EmployeesPage() {
       cell: ({ row }) => (
         <input
           type="checkbox"
-          className="rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
+          className="rounded border-[#CBD5E1] text-[#2563EB] focus:ring-[#2563EB]"
           checked={selectedRows.includes(row.original.id)}
           onChange={e => {
             e.stopPropagation()
@@ -533,24 +631,41 @@ export default function EmployeesPage() {
       header: 'Employee',
       cell: ({ row }) => (
         <div className="flex items-center gap-3">
-          <Avatar name={row.original.fullName || row.original.firstName} src={row.original.photoPath ? `${API_BASE_URL.replace('/api', '')}/media/${row.original.photoPath}` : undefined} size="sm" />
+          <Avatar
+            name={row.original.fullName || row.original.firstName}
+            src={row.original.photoPath || undefined}
+            size="sm"
+          />
           <div>
-            <p className="font-medium text-gray-900 text-sm">{row.original.fullName || '—'}</p>
-            <p className="text-xs text-gray-500">{row.original.email || '—'}</p>
+            <p className="text-[13.5px] font-medium text-[#0F172A]">{row.original.fullName || '—'}</p>
+            <p className="text-xs text-[#64748B]">{row.original.email || '—'}</p>
           </div>
         </div>
       ),
     },
-    { accessorKey: 'badgeId', header: 'Employee ID', cell: ({ getValue }) => getValue() || '—' },
-    ...(isPlatformAdmin() ? [{ accessorKey: 'organizationName', header: 'Organization', cell: ({ getValue }) => getValue() || '—' }] : []),
+    {
+      accessorKey: 'badgeId',
+      header: 'Employee ID',
+      cell: ({ getValue }) => <span className="font-mono text-xs text-[#475569]">{getValue() || '—'}</span>,
+    },
+    ...(isPlatAdmin ? [{ accessorKey: 'organizationName', header: 'Organization', cell: ({ getValue }) => getValue() || '—' }] : []),
     { accessorKey: 'companyName', header: 'Branch / Company' },
     { accessorKey: 'departmentName', header: 'Department' },
-    { accessorKey: 'employeeType', header: 'Type', cell: ({ getValue }) => <Badge label={getValue()?.replace(/_/g, ' ') || '—'} variant="secondary" /> },
-    { id: 'role', header: 'Role', cell: ({ row }) => {
-      const role = roleByEmail[row.original.email]
-      return role ? <Badge label={role.replace(/_/g, ' ')} variant="accent" /> : <span className="text-gray-400 text-xs">—</span>
-    }},
+    {
+      accessorKey: 'employeeType',
+      header: 'Type',
+      cell: ({ getValue }) => <Badge label={getValue()?.replace(/_/g, ' ') || '—'} variant="secondary" dot={false} />,
+    },
+    {
+      id: 'role',
+      header: 'Role',
+      cell: ({ row }) => {
+        const role = roleByEmail[row.original.email]
+        return role ? <Badge label={role.replace(/_/g, ' ')} variant="primary" dot={false} /> : <span className="text-xs text-[#94A3B8]">—</span>
+      },
+    },
     { accessorKey: 'dateJoining', header: 'Joined', cell: ({ getValue }) => formatDate(getValue()) },
+    { accessorKey: 'createdAt', header: 'Created', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
     {
       id: 'status',
       header: 'Status',
@@ -559,154 +674,218 @@ export default function EmployeesPage() {
     {
       id: 'online',
       header: 'Online',
-      cell: ({ row }) => (
-        <span className="flex items-center gap-1.5 text-xs font-medium">
-          <span className={`w-2.5 h-2.5 rounded-full ${onlineSet.has(row.original.id) ? 'bg-green-400' : 'bg-gray-300'}`} />
-          {onlineSet.has(row.original.id) ? 'Online' : 'Offline'}
-        </span>
-      ),
+      cell: ({ row }) => {
+        const isOnline = onlineSet.has(row.original.id)
+        return (
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#475569]">
+            <span className={`h-2 w-2 rounded-full ${isOnline ? 'bg-[#10B981]' : 'bg-[#CBD5E1]'}`} />
+            {isOnline ? 'Online' : 'Offline'}
+          </span>
+        )
+      },
     },
     {
       id: 'actions',
-      header: '',
+      header: 'Actions',
       cell: ({ row }) => (
-        <div className="flex gap-2">
-          <Button size="sm" variant="secondary" onClick={() => navigate(`/employees/${row.original.id}${row.original.companyId ? `?companyId=${row.original.companyId}` : ''}`)}>View</Button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            title="View profile"
+            aria-label="View profile"
+            onClick={() => handleViewEmployee(row.original)}
+            className="grid size-8 place-items-center rounded-full text-[#475569] transition-colors hover:bg-[#EFF6FF] hover:text-[#2563EB]"
+          >
+            <Eye className="h-4 w-4" strokeWidth={1.75} />
+          </button>
           {canManage && (
-            activeTab === 'archived'
-              ? <Button size="sm" variant="secondary" onClick={() => handleRestore(row.original)}>Restore</Button>
-              : <>
-                  <Button size="sm" variant="secondary" onClick={() => openEdit(row.original)}>Edit</Button>
-                  <Button size="sm" variant="secondary" onClick={() => setDeleteTarget(row.original)}>Archive</Button>
-                </>
+            activeTab === 'archived' ? (
+              <button
+                type="button"
+                title="Restore employee"
+                aria-label="Restore employee"
+                onClick={() => handleRestore(row.original)}
+                className="grid size-8 place-items-center rounded-full text-[#047857] transition-colors hover:bg-[#ECFDF5]"
+              >
+                <RotateCcw className="h-4 w-4" strokeWidth={1.75} />
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  title="Edit employee"
+                  aria-label="Edit employee"
+                  onClick={() => openEdit(row.original)}
+                  className="grid size-8 place-items-center rounded-full text-[#475569] transition-colors hover:bg-[#EFF6FF] hover:text-[#2563EB]"
+                >
+                  <Pencil className="h-4 w-4" strokeWidth={1.75} />
+                </button>
+                <button
+                  type="button"
+                  title="Archive employee"
+                  aria-label="Archive employee"
+                  onClick={() => setDeleteTarget(row.original)}
+                  className="grid size-8 place-items-center rounded-full text-[#475569] transition-colors hover:bg-[#FFFBEB] hover:text-[#B45309]"
+                >
+                  <Archive className="h-4 w-4" strokeWidth={1.75} />
+                </button>
+              </>
+            )
           )}
-          {isPlatformAdmin() && (
-            <Button size="sm" variant="danger" onClick={() => setHardDeleteTarget(row.original)} title="Permanently delete — cannot be undone">
-              Delete Permanently
-            </Button>
+          {isPlatAdmin && (
+            <button
+              type="button"
+              title="Permanently delete — cannot be undone"
+              aria-label="Delete permanently"
+              onClick={() => setHardDeleteTarget(row.original)}
+              className="grid size-8 place-items-center rounded-full text-[#475569] transition-colors hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+            >
+              <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+            </button>
           )}
         </div>
       ),
     },
-  ]
+  ], [activeTab, canManage, filtered, handleRestore, handleViewEmployee, isPlatAdmin, onlineSet, openEdit, roleByEmail, selectedRows])
 
-  // The top-bar organization is the working context for setup lists and the
-  // employee form.  Do not keep using the company from the original login:
-  // a cross-company administrator can switch organization without reloading.
+  const leaverColumns = useMemo(() => [
+    { id: 'name', header: 'Employee', cell: ({ row }) => row.original.employee?.fullName || `${row.original.employee?.firstName || ''} ${row.original.employee?.lastName || ''}`.trim() || '—' },
+    { id: 'email', header: 'Email', cell: ({ row }) => row.original.employee?.email || '—' },
+    { accessorKey: 'exitDate', header: 'Last Working Date', cell: ({ getValue }) => formatDate(getValue()) },
+    { accessorKey: 'reasonOfLeaving', header: 'Reason', cell: ({ getValue }) => getValue() || '—' },
+    { accessorKey: 'retentionPeriodMonths', header: 'Retention', cell: ({ getValue }) => getValue() ? `${getValue()} month${getValue() > 1 ? 's' : ''}` : '—' },
+    { accessorKey: 'retentionExpiresAt', header: 'Retention Expires', cell: ({ getValue }) => getValue() ? formatDate(getValue()) : '—' },
+    { accessorKey: 'employeeDeactivatedAt', header: 'Deactivated On', cell: ({ getValue }) => getValue() ? new Date(getValue()).toLocaleString() : '—' },
+  ], [])
+
   const enterpriseRootCompanyId = selectedCompanyId || (authSelectedCompanyId ? Number(authSelectedCompanyId) : null) || user?.companyId
-  const branchesForEntAdmin = isEnterpriseAdmin() && enterpriseRootCompanyId
-    ? (allBranches[enterpriseRootCompanyId] || [])
-    : []
+  const branchesForEntAdmin = useMemo(() => (
+    isEntAdmin && enterpriseRootCompanyId ? (allBranches[enterpriseRootCompanyId] || []) : []
+  ), [allBranches, enterpriseRootCompanyId, isEntAdmin])
 
-  const assignableCompanies = (isPlatformAdmin() || isSuperAdmin() || isAccountManager()) && scopedCompanies.length
-    ? scopedCompanies
-    : companies
+  const assignableCompanies = useMemo(() => (
+    (isPlatAdmin || isSupAdmin || isAcctMgr) && scopedCompanies.length ? scopedCompanies : companies
+  ), [companies, isAcctMgr, isPlatAdmin, isSupAdmin, scopedCompanies])
 
-  const companyOptions = isEnterpriseAdmin()
-    ? [
-        ...assignableCompanies.map(c => ({ value: c.id, label: `${c.name} [${c.type === 'BRANCH' ? 'Branch' : 'Head Office'}]` })),
-        ...branchesForEntAdmin
-          .filter(branch => !assignableCompanies.some(company => Number(company.id) === Number(branch.id)))
-          .map(b => ({ value: b.id, label: `${b.name} [Branch]` })),
-      ]
-    : assignableCompanies.map(c => ({ value: c.id, label: `${c.name} [${c.companyType || c.type || 'Company'}]` }))
+  const companyOptions = useMemo(() => (
+    isEntAdmin
+      ? [
+          ...assignableCompanies.map(c => ({ value: c.id, label: `${c.name} [${c.type === 'BRANCH' ? 'Branch' : 'Head Office'}]` })),
+          ...branchesForEntAdmin
+            .filter(branch => !assignableCompanies.some(company => Number(company.id) === Number(branch.id)))
+            .map(b => ({ value: b.id, label: `${b.name} [Branch]` })),
+        ]
+      : assignableCompanies.map(c => ({ value: c.id, label: `${c.name} [${c.companyType || c.type || 'Company'}]` }))
+  ), [assignableCompanies, branchesForEntAdmin, isEntAdmin])
 
-  // The single org a bulk import/template download targets — never falls back silently;
-  // null here means "no organization is unambiguously selected", which disables both
-  // actions rather than guessing (a platform admin viewing "All Organizations" has no
-  // safe default to fall back to).
   const importTargetCompanyId = selectedCompanyId || user?.companyId || null
 
-  const departmentOptions = departments.map(d => ({ value: d.id, label: d.name }))
-  const jobPositionOptions = jobPositions.map(p => ({ value: p.id, label: p.name }))
-  const jobRoleOptions = jobRoles.map(r => ({ value: r.id, label: r.name }))
-  const workTypeOptions = workTypes.map(w => ({ value: w.id, label: w.name }))
-  const shiftOptions = shiftSchedules.map(s => ({ value: s.id, label: s.name }))
-  const reportingManagerOptions = employees.map(e => ({ value: e.id, label: e.fullName || e.firstName }))
+  const departmentOptions = useMemo(() => departments.map(d => ({ value: d.id, label: d.name })), [departments])
+  const jobPositionOptions = useMemo(() => jobPositions.map(p => ({ value: p.id, label: p.name })), [jobPositions])
+  const jobRoleOptions = useMemo(() => jobRoles.map(r => ({ value: r.id, label: r.name })), [jobRoles])
+  const workTypeOptions = useMemo(() => workTypes.map(w => ({ value: w.id, label: w.name })), [workTypes])
+  const shiftOptions = useMemo(() => shiftSchedules.map(s => ({ value: s.id, label: s.name })), [shiftSchedules])
+  const reportingManagerOptions = useMemo(
+    () => employees.filter(e => e.id !== editing?.id).map(e => ({ value: e.id, label: e.fullName || e.firstName })),
+    [employees, editing?.id]
+  )
 
   return (
-    <div className="space-y-6">
-      {/* Page Header */}
-      <div className="flex items-start justify-between">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Employees</h1>
-          <p className="text-sm text-gray-500 mt-1">{subtitle}</p>
-        </div>
-        {canManage && (
-          <div className="flex gap-2 flex-wrap">
-            {selectedRows.length > 0 && (
-              <Button variant="secondary" size="sm" onClick={() => setShowBulkUpdate(true)}>
-                Bulk Update ({selectedRows.length})
+    <div className="space-y-5">
+      <PageHeader
+        icon={Users}
+        title="Employees"
+        subtitle={subtitle}
+        actions={
+          <>
+            {canManage && (
+              <>
+                {selectedRows.length > 0 && (
+                  <Button variant="soft" size="sm" onClick={() => setShowBulkUpdate(true)}>
+                    Bulk Update ({selectedRows.length})
+                  </Button>
+                )}
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={!importTargetCompanyId}
+                  title={!importTargetCompanyId ? 'Select an organization above first' : undefined}
+                  onClick={() => dispatch(downloadImportTemplate(importTargetCompanyId))}
+                >
+                  <Download className="h-3.5 w-3.5" strokeWidth={1.85} />
+                  <span>Template</span>
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={!importTargetCompanyId}
+                  title={!importTargetCompanyId ? 'Select an organization above first' : undefined}
+                  onClick={() => importEmployeesRef.current?.click()}
+                >
+                  <Upload className="h-3.5 w-3.5" strokeWidth={1.85} />
+                  <span>Import</span>
+                </Button>
+                {canImportOdoo && (
+                  <Button variant="secondary" size="sm" onClick={() => navigate('/employees/odoo-migration')}>
+                    <span>Odoo Migration</span>
+                    <ArrowUpRight className="h-3.5 w-3.5" strokeWidth={1.85} />
+                  </Button>
+                )}
+                <input
+                  ref={importEmployeesRef}
+                  type="file"
+                  accept=".xlsx"
+                  className="hidden"
+                  onChange={async e => {
+                    const f = e.target.files[0]
+                    if (!f) return
+                    e.target.value = ''
+                    if (!importTargetCompanyId) {
+                      toast.error('Select an organization before importing employees')
+                      return
+                    }
+                    const res = await dispatch(importEmployees({ companyId: importTargetCompanyId, file: f }))
+                    if (res.error) {
+                      toast.error(res.payload)
+                    } else {
+                      const { successCount, failureCount, failures } = res.payload
+                      toast.success(`Imported ${successCount} employee(s)${failureCount > 0 ? `, ${failureCount} failed` : ''}`)
+                      if (failureCount > 0) setImportFailures(failures || [])
+                      dispatch(fetchAll({ page: 0, size: pageSize }))
+                    }
+                  }}
+                />
+                <Button onClick={openCreate}>
+                  <Plus className="h-4 w-4" strokeWidth={2.1} />
+                  <span>New Employee</span>
+                </Button>
+              </>
+            )}
+            {!canManage && canImportOdoo && (
+              <Button variant="secondary" size="sm" onClick={() => navigate('/employees/odoo-migration')}>
+                Odoo Migration
               </Button>
             )}
-            <Button
-              variant="secondary" size="sm"
-              disabled={!importTargetCompanyId}
-              title={!importTargetCompanyId ? 'Select an organization above first' : undefined}
-              onClick={() => dispatch(downloadImportTemplate(importTargetCompanyId))}
-            >Download Template</Button>
-            <Button
-              variant="secondary" size="sm"
-              disabled={!importTargetCompanyId}
-              title={!importTargetCompanyId ? 'Select an organization above first' : undefined}
-              onClick={() => importEmployeesRef.current?.click()}
-            >Import Employees</Button>
-            {canImportOdoo && <Button variant="secondary" size="sm"
-              onClick={() => navigate('/employees/odoo-migration')}>Odoo Migration</Button>}
-            <input
-              ref={importEmployeesRef}
-              type="file"
-              accept=".xlsx"
-              className="hidden"
-              onChange={async e => {
-                const f = e.target.files[0]
-                if (!f) return
-                e.target.value = ''
-                // Strict guard: an import must target one explicit organization — never fall
-                // back silently to the admin's own company. Must match the org currently
-                // selected in the company picker above (same value Download Template uses) —
-                // this previously always sent the logged-in admin's OWN companyId, so
-                // importing while viewing a different organization silently imported into
-                // the wrong org instead.
-                if (!importTargetCompanyId) {
-                  toast.error('Select an organization before importing employees')
-                  return
-                }
-                const res = await dispatch(importEmployees({ companyId: importTargetCompanyId, file: f }))
-                if (res.error) {
-                  toast.error(res.payload)
-                } else {
-                  const { successCount, failureCount, failures } = res.payload
-                  toast.success(`Imported ${successCount} employee(s)${failureCount > 0 ? `, ${failureCount} failed` : ''}`)
-                  if (failureCount > 0) setImportFailures(failures || [])
-                  dispatch(fetchAll({ page: 0, size: pageSize }))
-                }
-              }}
-            />
-            <button
-              onClick={openCreate}
-              className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-xl shadow-sm transition-colors"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 4v16m8-8H4" />
-              </svg>
-              New Employee
-            </button>
-          </div>
-        )}
-        {!canManage && canImportOdoo && (
-          <Button variant="secondary" size="sm"
-            onClick={() => navigate('/employees/odoo-migration')}>Odoo Migration</Button>
-        )}
-      </div>
+          </>
+        }
+      />
 
       {/* Tabs */}
-      <div className="flex flex-wrap gap-1 border-b border-gray-200">
-        {[{ id: 'employees', label: 'Employees' }, { id: 'archived', label: 'Archived Employees' }, { id: 'leavers', label: 'Leavers' }].map(t => (
+      <div className="flex flex-wrap gap-1 border-b border-[#E2E8F0]">
+        {[
+          { id: 'employees', label: 'Employees' },
+          { id: 'archived', label: 'Archived Employees' },
+          { id: 'leavers', label: 'Leavers' },
+        ].map(t => (
           <button
             key={t.id}
+            type="button"
             onClick={() => setActiveTab(t.id)}
-            className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px ${activeTab === t.id ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}
+            className={`-mb-px border-b-2 px-4 py-2.5 text-[13.5px] font-medium transition-colors duration-150 ${
+              activeTab === t.id
+                ? 'border-[#2563EB] text-[#2563EB]'
+                : 'border-transparent text-[#64748B] hover:text-[#0F172A]'
+            }`}
           >
             {t.label}
           </button>
@@ -714,220 +893,218 @@ export default function EmployeesPage() {
       </div>
 
       {activeTab === 'leavers' ? (
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-          <DataTable
-            columns={[
-              { id: 'name', header: 'Employee', cell: ({ row }) => row.original.employee?.fullName || `${row.original.employee?.firstName || ''} ${row.original.employee?.lastName || ''}`.trim() || '—' },
-              { id: 'email', header: 'Email', cell: ({ row }) => row.original.employee?.email || '—' },
-              { accessorKey: 'exitDate', header: 'Last Working Date', cell: ({ getValue }) => formatDate(getValue()) },
-              { accessorKey: 'reasonOfLeaving', header: 'Reason', cell: ({ getValue }) => getValue() || '—' },
-              { accessorKey: 'retentionPeriodMonths', header: 'Retention', cell: ({ getValue }) => getValue() ? `${getValue()} month${getValue() > 1 ? 's' : ''}` : '—' },
-              { accessorKey: 'retentionExpiresAt', header: 'Retention Expires', cell: ({ getValue }) => getValue() ? formatDate(getValue()) : '—' },
-              { accessorKey: 'employeeDeactivatedAt', header: 'Deactivated On', cell: ({ getValue }) => getValue() ? new Date(getValue()).toLocaleString() : '—' },
-            ]}
-            data={leavers}
-            loading={loading}
+        <div className="space-y-4">
+          <DataTable columns={leaverColumns} data={leavers} loading={loading} />
+          <Pagination
+            page={leaversPagination.page}
+            totalPages={Math.ceil(leaversPagination.total / pageSize)}
+            onPageChange={loadLeavers}
           />
-          <div className="p-4">
-            <Pagination
-              page={leaversPagination.page}
-              totalPages={Math.ceil(leaversPagination.total / pageSize)}
-              onPageChange={loadLeavers}
-            />
-          </div>
         </div>
       ) : (
-      <>
-      {/* Stats */}
-      <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3 sm:gap-4">
-        <StatCard label="Total Employees" value={pagination.total || employees.length} icon="👥" color="bg-indigo-50 text-indigo-600" />
-        <StatCard label="Active" value={activeCount} icon="✅" color="bg-emerald-50 text-emerald-600" />
-        <StatCard label="Inactive" value={inactiveCount} icon="⏸️" color="bg-red-50 text-red-500" />
-        <StatCard label="Online Now" value={onlineCount} icon="🟢" color="bg-green-50 text-green-600" />
-        <StatCard label="Departments" value={departments.length} icon="🏢" color="bg-violet-50 text-violet-600" />
-      </div>
-
-      {/* Toolbar */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4">
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Search */}
-          <div className="relative w-full min-w-0 sm:w-auto sm:flex-[1_1_14rem]">
-            <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" />
-            </svg>
-            <input
-              type="text"
-              placeholder="Search name, email, employee ID..."
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              className="w-full pl-9 pr-4 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent bg-gray-50"
-            />
+        <>
+          {/* Clean Lucide Metric Cards */}
+          <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 xl:grid-cols-5">
+            <MetricCard label="Total Employees" value={pagination.total || employees.length} icon={Users} tone="bg-[#EFF6FF] text-[#2563EB] ring-[#DBEAFE]" />
+            <MetricCard label="Active" value={activeCount} icon={UserCheck} tone="bg-[#ECFDF5] text-[#047857] ring-[#A7F3D0]" />
+            <MetricCard label="Inactive" value={inactiveCount} icon={UserMinus} tone="bg-[#FEF2F2] text-[#B91C1C] ring-[#FECACA]" />
+            <MetricCard label="Online Now" value={onlineCount} icon={Wifi} tone="bg-[#F0F9FF] text-[#0369A1] ring-[#BAE6FD]" />
+            <MetricCard label="Departments" value={departments.length} icon={Building2} tone="bg-[#F1F5F9] text-[#334155] ring-[#E2E8F0]" />
           </div>
 
-          {/* Online/Offline filter */}
-          <select
-            value={statusFilter}
-            onChange={e => setStatusFilter(e.target.value)}
-            className="px-3 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-50"
-          >
-            <option value="all">All Status</option>
-            <option value="online">Online</option>
-            <option value="offline">Offline</option>
-          </select>
+          {/* Toolbar */}
+          <div className="rounded-xl border border-[#E2E8F0] bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative w-full min-w-0 sm:w-auto sm:flex-[1_1_14rem]">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" strokeWidth={1.75} />
+                <input
+                  type="text"
+                  placeholder="Search name, email, employee ID..."
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  className="h-[38px] w-full rounded-lg border border-[#CBD5E1] bg-white pl-9 pr-4 text-[13.5px] text-[#0F172A] placeholder:text-[#94A3B8] transition-all duration-150 hover:border-[#94A3B8] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
+                />
+              </div>
 
-          {/* Platform admin: company picker — "All" uses global endpoint, specific company uses scoped */}
-          {isPlatformAdmin() && companies.length > 0 && (
-            <select
-              value={selectedCompanyId || ''}
-              onChange={e => {
-                const id = e.target.value ? Number(e.target.value) : null
-                setSelectedCompanyId(id)
-                dispatch(setSelectedCompany(id)) // keep in sync with header switcher
-                if (id) {
-                  dispatch(fetchAll({ page: 0, size: pageSize, companyIdOverride: id }))
-                  dispatch(fetchOnlineStatus(id))
-                } else {
-                  dispatch(fetchAllGlobal({ page: 0, size: pageSize }))
-                  dispatch(fetchOnlineStatus(null))
-                }
-              }}
-              className="px-3 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-50"
-            >
-              <option value="">All organizations</option>
-              {companies.map(c => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
-          )}
+              <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className={selectCls}>
+                <option value="all">All Status</option>
+                <option value="online">Online</option>
+                <option value="offline">Offline</option>
+              </select>
 
-          {/* Enterprise admin: branch picker */}
-          {isEnterpriseAdmin() && (companies.length > 0 || branchesForEntAdmin.length > 0) && (
-            <select
-              value={selectedCompanyId || ''}
-              onChange={e => {
-                const id = e.target.value ? Number(e.target.value) : null
-                setSelectedCompanyId(id)
-                if (isSuperAdmin()) {
-                  dispatch(id
-                    ? fetchAll({ page: 0, size: pageSize, companyIdOverride: id })
-                    : fetchAllAssigned({ page: 0, size: pageSize, sort: 'id,desc' }))
-                } else {
-                  dispatch(fetchAll({ page: 0, size: pageSize, ...(id ? { filterByCompanyId: id } : {}) }))
-                }
-              }}
-              className="px-3 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-50"
-            >
-              <option value="">All branches</option>
-              {companies.map(c => (
-                <option key={c.id} value={c.id}>{c.name} [Head Office]</option>
-              ))}
-              {branchesForEntAdmin.map(b => (
-                <option key={b.id} value={b.id}>{b.name} [Branch]</option>
-              ))}
-            </select>
-          )}
+              {isPlatAdmin && companies.length > 0 && (
+                <select
+                  value={selectedCompanyId || ''}
+                  onChange={e => {
+                    const id = e.target.value ? Number(e.target.value) : null
+                    setSelectedCompanyId(id)
+                    dispatch(setSelectedCompany(id))
+                    if (id) {
+                      dispatch(fetchAll({ page: 0, size: pageSize, companyIdOverride: id }))
+                      dispatch(fetchOnlineStatus(id))
+                    } else {
+                      dispatch(fetchAllGlobal({ page: 0, size: pageSize }))
+                      dispatch(fetchOnlineStatus(null))
+                    }
+                  }}
+                  className={selectCls}
+                >
+                  <option value="">All organizations</option>
+                  {companies.map(c => (
+                    <option key={c.id} value={c.id}>{c.name}</option>
+                  ))}
+                </select>
+              )}
 
-          {/* Page size selector */}
-          <select
-            value={pageSize}
-            onChange={e => {
-              const size = Number(e.target.value)
-              setPageSize(size)
-              load(0, size)
-            }}
-            className="px-3 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 bg-gray-50"
-          >
-            <option value={20}>20 / page</option>
-            <option value={50}>50 / page</option>
-            <option value={100}>100 / page</option>
-          </select>
+              {isEntAdmin && (companies.length > 0 || branchesForEntAdmin.length > 0) && (
+                <select
+                  value={selectedCompanyId || ''}
+                  onChange={e => {
+                    const id = e.target.value ? Number(e.target.value) : null
+                    setSelectedCompanyId(id)
+                    if (isSupAdmin) {
+                      dispatch(id
+                        ? fetchAll({ page: 0, size: pageSize, companyIdOverride: id })
+                        : fetchAllAssigned({ page: 0, size: pageSize, sort: 'id,desc' }))
+                    } else {
+                      dispatch(fetchAll({ page: 0, size: pageSize, ...(id ? { filterByCompanyId: id } : {}) }))
+                    }
+                  }}
+                  className={selectCls}
+                >
+                  <option value="">All branches</option>
+                  {companies.map(c => (
+                    <option key={c.id} value={c.id}>{c.name} [Head Office]</option>
+                  ))}
+                  {branchesForEntAdmin.map(b => (
+                    <option key={b.id} value={b.id}>{b.name} [Branch]</option>
+                  ))}
+                </select>
+              )}
 
-          {/* View toggle */}
-          <div className="flex items-center bg-gray-100 rounded-xl p-1 gap-0.5 ml-auto">
-            <button
-              onClick={() => setViewMode('grid')}
-              className={`p-2 rounded-lg transition-colors ${viewMode === 'grid' ? 'bg-white shadow-sm text-indigo-600' : 'text-gray-400 hover:text-gray-600'}`}
-              title="Card view"
-            >
-              <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
-                <path d="M3 3h7v7H3V3zm11 0h7v7h-7V3zM3 14h7v7H3v-7zm11 0h7v7h-7v-7z" />
-              </svg>
-            </button>
-            <button
-              onClick={() => setViewMode('list')}
-              className={`p-2 rounded-lg transition-colors ${viewMode === 'list' ? 'bg-white shadow-sm text-indigo-600' : 'text-gray-400 hover:text-gray-600'}`}
-              title="List view"
-            >
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-              </svg>
-            </button>
+              <select
+                value={pageSize}
+                onChange={e => {
+                  const size = Number(e.target.value)
+                  setPageSize(size)
+                  load(0, size)
+                }}
+                className={selectCls}
+              >
+                <option value={20}>20 / page</option>
+                <option value={50}>50 / page</option>
+                <option value={100}>100 / page</option>
+              </select>
+
+              <div className="ml-auto flex items-center gap-0.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => setViewMode('grid')}
+                  className={`grid size-8 place-items-center rounded-md transition-all duration-150 ${
+                    viewMode === 'grid' ? 'bg-white text-[#2563EB] shadow-2xs' : 'text-[#64748B] hover:text-[#0F172A]'
+                  }`}
+                  title="Card view"
+                  aria-label="Card view"
+                >
+                  <LayoutGrid className="h-4 w-4" strokeWidth={1.85} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('list')}
+                  className={`grid size-8 place-items-center rounded-md transition-all duration-150 ${
+                    viewMode === 'list' ? 'bg-white text-[#2563EB] shadow-2xs' : 'text-[#64748B] hover:text-[#0F172A]'
+                  }`}
+                  title="List view"
+                  aria-label="List view"
+                >
+                  <List className="h-4 w-4" strokeWidth={1.85} />
+                </button>
+              </div>
+            </div>
           </div>
-        </div>
-      </div>
 
-      {/* Content */}
-      {loading ? (
-        <div className="flex justify-center items-center py-24">
-          <div className="w-8 h-8 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin" />
-        </div>
-      ) : filtered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center py-24 text-center">
-          <div className="w-16 h-16 bg-gray-100 rounded-2xl flex items-center justify-center mb-4 text-2xl">👤</div>
-          <p className="text-gray-900 font-semibold text-base">No employees found</p>
-          <p className="text-gray-400 text-sm mt-1">Try adjusting your search or filters</p>
-        </div>
-      ) : viewMode === 'grid' ? (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {filtered.map((emp, idx) => (
-            <EmployeeCard
-              key={`${emp.companyId ?? 'x'}-${emp.id ?? idx}-${idx}`}
-              employee={emp}
-              role={roleByEmail[emp.email]}
-              canManage={canManage}
-              canHardDelete={isPlatformAdmin()}
-              archived={activeTab === 'archived'}
-              isOnline={onlineSet.has(emp.id)}
-              onView={(e) => navigate(`/employees/${e.id}${e.companyId ? `?companyId=${e.companyId}` : ''}`)}
-              onEdit={openEdit}
-              onDelete={setDeleteTarget}
-              onRestore={handleRestore}
-              onHardDelete={setHardDeleteTarget}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
-          <DataTable columns={columns} data={filtered} loading={false} />
-        </div>
+          {/* Content */}
+          {loading ? (
+            <div className="flex items-center justify-center py-24">
+              <Spinner />
+            </div>
+          ) : filtered.length === 0 ? (
+            <div className="flex flex-col items-center justify-center rounded-xl border border-[#E2E8F0] bg-white py-20 text-center">
+              <div className="mb-3.5 flex h-12 w-12 items-center justify-center rounded-2xl bg-[#EFF6FF] text-[#2563EB] ring-1 ring-[#DBEAFE]">
+                <UserX className="h-6 w-6" strokeWidth={1.75} />
+              </div>
+              <p className="text-[15px] font-semibold text-[#0F172A]">No employees found</p>
+              <p className="mt-1 text-[13px] text-[#64748B]">Try adjusting your search or status filters.</p>
+            </div>
+          ) : viewMode === 'grid' ? (
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              {filtered.map((emp, idx) => (
+                <EmployeeCard
+                  key={`${emp.companyId ?? 'x'}-${emp.id ?? idx}-${idx}`}
+                  employee={emp}
+                  role={roleByEmail[emp.email]}
+                  canManage={canManage}
+                  canHardDelete={isPlatAdmin}
+                  archived={activeTab === 'archived'}
+                  isOnline={onlineSet.has(emp.id)}
+                  onView={handleViewEmployee}
+                  onEdit={openEdit}
+                  onDelete={setDeleteTarget}
+                  onRestore={handleRestore}
+                  onHardDelete={setHardDeleteTarget}
+                />
+              ))}
+            </div>
+          ) : (
+            <DataTable columns={columns} data={filtered} loading={false} />
+          )}
+
+          <Pagination
+            page={pagination.page}
+            totalPages={Math.ceil(pagination.total / pageSize)}
+            onPageChange={load}
+          />
+        </>
       )}
 
-      <Pagination
-        page={pagination.page}
-        totalPages={Math.ceil(pagination.total / pageSize)}
-        onPageChange={load}
-      />
-      </>
-      )}
-
-      {/* Create / Edit Modal */}
+      {/* Create / Edit Employee Slide-Over Drawer (auto-closes on API success) */}
       <Modal
         open={modalOpen}
-        onClose={() => { setModalOpen(false); setPhotoFile(null); setPhotoPreview(null) }}
+        onClose={closeModal}
+        variant="drawer"
+        size="lg"
+        loading={savingEmployee}
         title={editing ? 'Edit Employee' : 'New Employee'}
+        subtitle={
+          editing
+            ? `Editing ${editing.fullName || editing.firstName || 'employee'}${editing.badgeId ? ` (${editing.badgeId})` : ''}`
+            : 'Fill in the employee profile, employment details, and access settings.'
+        }
         footer={
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setModalOpen(false)}>Cancel</Button>
-            <Button onClick={handleSubmit(onSubmit)}>{editing ? 'Update' : 'Create'}</Button>
+          <div className="flex justify-end gap-2.5">
+            <Button type="button" variant="secondary" disabled={savingEmployee} onClick={closeModal}>
+              Cancel
+            </Button>
+            <Button type="button" loading={savingEmployee} disabled={savingEmployee} onClick={handleSubmit(onSubmit)}>
+              {savingEmployee ? 'Saving...' : editing ? 'Save Changes' : 'Create Employee'}
+            </Button>
           </div>
         }
       >
+        {saveError && (
+          <div role="alert" className="mb-4 flex items-start gap-2 rounded-lg border border-[#FECACA] bg-[#FEF2F2] p-3 text-[13px] text-[#B91C1C]">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" strokeWidth={2} />
+            <span>{saveError}</span>
+          </div>
+        )}
         <EmployeeFormFields
           register={register}
+          control={control}
+          setValue={setValue}
           errors={errors}
           isEdit={!!editing}
           badgeId={editing?.badgeId}
-          canSelectCompany={isPlatformAdmin() || isEnterpriseAdmin()}
+          canSelectCompany={isPlatAdmin || isEntAdmin}
           assignableRoles={assignableRoles}
           companyOptions={companyOptions}
           departmentOptions={departmentOptions}
@@ -937,17 +1114,15 @@ export default function EmployeesPage() {
           shiftOptions={shiftOptions}
           reportingManagerOptions={reportingManagerOptions}
           photoPreview={photoPreview}
-          onPhotoChange={(file) => {
-            setPhotoFile(file)
-            setPhotoPreview(file ? URL.createObjectURL(file) : null)
-          }}
+          onPhotoChange={handlePhotoChange}
         />
       </Modal>
 
       <ConfirmModal
         open={!!deleteTarget}
-        onClose={() => setDeleteTarget(null)}
+        onClose={() => !actionLoading && setDeleteTarget(null)}
         onConfirm={handleDelete}
+        loading={actionLoading}
         title="Archive Employee"
         message={`Archive "${deleteTarget?.fullName}"? Their login will be disabled, but all HR records will be retained and the employee can be restored later.`}
         confirmLabel="Archive"
@@ -955,8 +1130,9 @@ export default function EmployeesPage() {
 
       <ConfirmModal
         open={!!hardDeleteTarget}
-        onClose={() => setHardDeleteTarget(null)}
+        onClose={() => !actionLoading && setHardDeleteTarget(null)}
         onConfirm={handleHardDelete}
+        loading={actionLoading}
         title="Delete Employee Permanently"
         message={`Permanently delete "${hardDeleteTarget?.fullName}"? This removes the employee and ALL related records (attendance, payroll, leave, documents, etc.) forever. This cannot be undone.`}
         confirmLabel="Delete Permanently"
@@ -973,15 +1149,16 @@ export default function EmployeesPage() {
       <Modal
         open={!!importFailures?.length}
         onClose={() => setImportFailures(null)}
-        title="Import failures"
-        footer={<Button variant="secondary" onClick={() => setImportFailures(null)}>Close</Button>}
+        title="Import Failures"
+        subtitle="Review the rows that could not be imported."
+        footer={<div className="flex justify-end"><Button variant="secondary" onClick={() => setImportFailures(null)}>Close</Button></div>}
       >
-        <div className="space-y-2 max-h-96 overflow-y-auto">
+        <div className="max-h-96 space-y-2 overflow-y-auto">
           {importFailures?.map((f, i) => (
-            <div key={i} className="text-sm border border-gray-100 rounded-lg p-2">
-              <span className="font-medium text-gray-700">Row {f.row}</span>
-              {f.email && <span className="text-gray-400"> ({f.email})</span>}
-              <p className="text-red-600 mt-0.5">{f.reason}</p>
+            <div key={i} className="rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] p-2.5 text-[13px]">
+              <span className="font-semibold text-[#0F172A]">Row {f.row}</span>
+              {f.email && <span className="text-[#64748B]"> ({f.email})</span>}
+              <p className="mt-0.5 text-[#DC2626]">{f.reason}</p>
             </div>
           ))}
         </div>

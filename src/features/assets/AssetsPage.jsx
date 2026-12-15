@@ -135,6 +135,7 @@ export default function AssetsPage() {
     { accessorKey: 'category.name', header: 'Category', cell: ({ row }) => row.original.category?.name || row.original.category || '—' },
     { accessorKey: 'assignedTo', header: 'Assigned To', cell: ({ getValue }) => getValue() ? `${getValue().firstName || ''} ${getValue().lastName || ''}`.trim() : <span className="text-gray-400">Unassigned</span> },
     { accessorKey: 'purchaseDate', header: 'Purchased', cell: ({ getValue }) => formatDate(getValue()) },
+    { accessorKey: 'createdAt', header: 'Created', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
     { accessorKey: 'status', header: 'Status', cell: ({ getValue }) => <Badge label={getValue() || 'AVAILABLE'} variant={getValue() === 'ASSIGNED' ? 'primary' : getValue() === 'MAINTENANCE' ? 'warning' : 'success'} /> },
     {
       id: 'actions', header: '', cell: ({ row }) => (

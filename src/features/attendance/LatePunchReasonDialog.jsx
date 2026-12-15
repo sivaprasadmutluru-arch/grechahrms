@@ -1,6 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
-import toast from 'react-hot-toast'
+import { toast } from 'react-hot-toast'
 import Button from '../../components/common/Button'
 import Modal from '../../components/common/Modal'
 import { clearPunchReasonPrompt } from '../ess/essSlice'
@@ -11,11 +11,13 @@ function ReasonForm({ punch }) {
   const [reason, setReason] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+  const submissionLock = useRef(false)
   const checkIn = punch.punchReasonType === 'LATE_CHECK_IN_REASON'
-  const close = () => dispatch(clearPunchReasonPrompt())
+  const close = () => dispatch(clearPunchReasonPrompt({ id: punch.id, punchReasonType: punch.punchReasonType }))
 
   const submit = async () => {
-    if (submitting || !reason.trim()) return
+    if (submissionLock.current || !reason.trim()) return
+    submissionLock.current = true
     setSubmitting(true)
     setError('')
     try {
@@ -24,20 +26,23 @@ function ReasonForm({ punch }) {
         requestType: punch.punchReasonType,
         reason: reason.trim(),
       })).unwrap()
-      toast.success('Regularisation request submitted')
-      close()
     } catch (err) {
       setError(typeof err === 'string' ? err : 'Could not submit the reason. Please try again.')
+      submissionLock.current = false
       setSubmitting(false)
+      return
     }
+    // Once the API succeeds, dismissal must not depend on notification rendering.
+    close()
+    try { toast.success('Regularisation request submitted') } catch { /* The saved request must not appear to have failed. */ }
   }
 
   return (
     <Modal open title={checkIn ? 'Late check-in' : 'Late checkout'}
-      onClose={() => { if (!submitting) close() }}
+      onClose={() => { if (!submissionLock.current) close() }}
       footer={<div className="flex justify-end gap-2">
         <Button variant="secondary" onClick={close} disabled={submitting}>Not now</Button>
-        <Button onClick={submit} loading={submitting} disabled={submitting || !reason.trim()}>Submit reason</Button>
+        <Button onClick={submit} loading={submitting} disabled={submitting || !reason.trim()}>{submitting ? 'Submitting…' : 'Submit reason'}</Button>
       </div>}>
       <p className="mb-4 text-sm text-gray-600">
         Your {checkIn ? 'check-in' : 'checkout'} has been saved. You can explain why it was late now, or add a reason later in Attendance under Regularisation.

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
-import { ChatBubbleLeftRightIcon, XMarkIcon, PaperAirplaneIcon } from '@heroicons/react/24/outline'
+import { MessageSquare, X, Send } from 'lucide-react'
 import { askQuestion, addUserMessage, addBotMessage, selectChatMessages, selectChatLoading } from '../../features/chatbot/chatbotSlice'
 
 const SUGGESTED_QUESTIONS = [
@@ -13,8 +13,6 @@ const SUGGESTED_QUESTIONS = [
   { intent: 'NEXT_HOLIDAY', label: "What's my next holiday?" },
 ]
 
-// The backend only answers this fixed set of intents (deterministic, no free-form NLP), so
-// free-typed questions are matched to one of them by keyword before hitting the API.
 const INTENT_KEYWORDS = [
   { intent: 'LEAVE_BALANCE', keywords: ['leave balance', 'leave days', 'leaves left', 'pto', 'vacation'] },
   { intent: 'LATEST_PAYSLIP', keywords: ['payslip', 'pay slip', 'salary', 'net pay'] },
@@ -43,12 +41,12 @@ export default function ChatbotWidget() {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' })
   }, [messages, loading])
 
-  const handleAsk = (q) => {
+  const handleAsk = useCallback((q) => {
     dispatch(addUserMessage(q.label))
     dispatch(askQuestion(q.intent))
-  }
+  }, [dispatch])
 
-  const handleSubmitDraft = (e) => {
+  const handleSubmitDraft = useCallback((e) => {
     e.preventDefault()
     const text = draft.trim()
     if (!text || loading) return
@@ -64,73 +62,83 @@ export default function ChatbotWidget() {
         'Try one of the buttons below.'
       ))
     }
-  }
+  }, [dispatch, draft, loading])
 
   return (
     <div className="fixed bottom-5 right-5 z-40 flex flex-col items-end">
       {open && (
-        <div className="mb-3 w-80 sm:w-96 h-[28rem] bg-white rounded-2xl shadow-2xl border border-gray-200 flex flex-col overflow-hidden">
-          {/* Header */}
-          <div className="flex items-center justify-between px-4 py-3 bg-indigo-600 text-white flex-shrink-0">
-            <span className="text-sm font-semibold">Assistant</span>
-            <button onClick={() => setOpen(false)} className="text-white/80 hover:text-white">
-              <XMarkIcon className="h-5 w-5" />
+        <div className="ui-modal-in mb-3 flex h-[28rem] w-80 flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-2xl shadow-slate-900/15 sm:w-96">
+          <div className="flex flex-shrink-0 items-center justify-between bg-[#2563EB] px-4 py-3 text-white">
+            <div className="flex items-center gap-2">
+              <MessageSquare className="h-4 w-4 text-white" strokeWidth={1.9} />
+              <span className="text-[13.5px] font-semibold">GrechaHR Assistant</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              aria-label="Close assistant"
+              className="rounded-md p-1 text-slate-300 transition-colors hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-4 w-4" strokeWidth={2} />
             </button>
           </div>
 
-          {/* Messages */}
-          <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-3 bg-gray-50">
+          <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto bg-[#F8FAFC] p-4">
             {messages.length === 0 && (
-              <div className="text-sm text-gray-500">
-                Hi! Ask me about your leave balance, latest payslip, today's attendance, or pending requests — pick a question below.
+              <div className="rounded-xl border border-[#E2E8F0] bg-white p-3 text-[13px] leading-relaxed text-[#475569]">
+                Hi! Ask me about your leave balance, latest payslip, today&apos;s attendance, or pending requests — pick a question below.
               </div>
             )}
             {messages.map((m, i) => (
               <div key={i} className={`flex ${m.from === 'user' ? 'justify-end' : 'justify-start'}`}>
-                <div className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm whitespace-pre-line ${
-                  m.from === 'user' ? 'bg-indigo-600 text-white rounded-br-sm' : 'bg-white border border-gray-200 text-gray-700 rounded-bl-sm'
-                }`}>
+                <div
+                  className={`max-w-[85%] whitespace-pre-line rounded-2xl px-3.5 py-2 text-[13.5px] ${
+                    m.from === 'user'
+                      ? 'rounded-br-sm bg-[#2563EB] text-white'
+                      : 'rounded-bl-sm border border-[#E2E8F0] bg-white text-[#334155]'
+                  }`}
+                >
                   {m.text}
                 </div>
               </div>
             ))}
             {loading && (
               <div className="flex justify-start">
-                <div className="bg-white border border-gray-200 rounded-2xl rounded-bl-sm px-3 py-2 text-sm text-gray-400">
-                  Thinking…
+                <div className="rounded-2xl rounded-bl-sm border border-[#E2E8F0] bg-white px-3.5 py-2 text-[13px] text-[#94A3B8]">
+                  Thinking...
                 </div>
               </div>
             )}
           </div>
 
-          {/* Free-text input */}
-          <form onSubmit={handleSubmitDraft} className="border-t border-gray-100 p-3 flex gap-2 bg-white flex-shrink-0">
+          <form onSubmit={handleSubmitDraft} className="flex flex-shrink-0 gap-2 border-t border-[#E2E8F0] bg-white p-3">
             <input
               type="text"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
               disabled={loading}
-              placeholder="Type your question…"
-              className="flex-1 text-sm rounded-full border border-gray-200 px-3 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:opacity-50"
+              placeholder="Type your question..."
+              className="flex-1 rounded-full border border-[#CBD5E1] px-3.5 py-1.5 text-[13.5px] text-[#0F172A] placeholder:text-[#94A3B8] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15 disabled:opacity-50"
             />
             <button
               type="submit"
               disabled={loading || !draft.trim()}
-              className="w-8 h-8 flex-shrink-0 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-center disabled:opacity-50 transition-colors"
+              className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-[#2563EB] text-white transition-colors hover:bg-[#1D4ED8] disabled:opacity-50"
               title="Send"
+              aria-label="Send"
             >
-              <PaperAirplaneIcon className="h-4 w-4" />
+              <Send className="h-3.5 w-3.5" strokeWidth={2} />
             </button>
           </form>
 
-          {/* Suggested questions */}
-          <div className="border-t border-gray-100 p-3 flex gap-2 overflow-x-auto bg-white flex-shrink-0">
+          <div className="flex flex-shrink-0 gap-1.5 overflow-x-auto border-t border-[#F1F5F9] bg-white p-2.5">
             {SUGGESTED_QUESTIONS.map(q => (
               <button
                 key={q.intent}
+                type="button"
                 onClick={() => handleAsk(q)}
                 disabled={loading}
-                className="text-xs px-3 py-1.5 rounded-full border border-indigo-200 text-indigo-700 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 transition-colors whitespace-nowrap flex-shrink-0"
+                className="flex-shrink-0 whitespace-nowrap rounded-full border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1 text-xs font-medium text-[#1D4ED8] transition-colors hover:bg-[#DBEAFE] disabled:opacity-50"
               >
                 {q.label}
               </button>
@@ -139,13 +147,14 @@ export default function ChatbotWidget() {
         </div>
       )}
 
-      {/* Toggle bubble */}
       <button
+        type="button"
         onClick={() => setOpen(o => !o)}
-        className="w-14 h-14 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white shadow-lg flex items-center justify-center transition-colors"
+        className="flex h-13 w-13 items-center justify-center rounded-full bg-[#2563EB] text-white shadow-lg shadow-[#2563EB]/30 transition-all duration-150 hover:scale-105 hover:bg-[#1D4ED8] active:scale-95"
         title="Ask the assistant"
+        aria-label="Ask the assistant"
       >
-        {open ? <XMarkIcon className="h-6 w-6" /> : <ChatBubbleLeftRightIcon className="h-6 w-6" />}
+        {open ? <X className="h-5 w-5" strokeWidth={2} /> : <MessageSquare className="h-5 w-5" strokeWidth={1.9} />}
       </button>
     </div>
   )

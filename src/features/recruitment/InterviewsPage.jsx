@@ -86,6 +86,7 @@ export default function InterviewsPage() {
     { accessorKey: 'interviewTime', header: 'Time', cell: ({ getValue }) => getValue() || '—' },
     { id: 'interviewers', header: 'Interviewers', cell: ({ row }) => row.original.interviewers?.length ?? 0 },
     { accessorKey: 'description', header: 'Notes', cell: ({ getValue }) => <span className="max-w-xs truncate block">{getValue() || '—'}</span> },
+    { accessorKey: 'createdAt', header: 'Created', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
     { accessorKey: 'completed', header: 'Status', cell: ({ getValue }) => (
       <Badge label={getValue() ? 'Completed' : 'Scheduled'} variant={getValue() ? 'success' : 'warning'} />
     )},

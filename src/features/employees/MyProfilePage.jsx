@@ -17,6 +17,7 @@ import ConfirmModal from '../../components/common/ConfirmModal'
 import Spinner from '../../components/common/Spinner'
 import { formatStatus } from '../../utils/formatters'
 import AboutTab from './profile-tabs/AboutTab'
+import {PositionBadges} from './PositionAssignments'
 import WorkInfoTab from './profile-tabs/WorkInfoTab'
 import PayrollTab from './profile-tabs/PayrollTab'
 import BankDetailsTab from './profile-tabs/BankDetailsTab'
@@ -193,6 +194,7 @@ export default function MyProfilePage() {
             <h2 className="text-base font-semibold text-gray-900 leading-tight">
               {profile.fullName || `${profile.firstName} ${profile.lastName || ''}`.trim()}
             </h2>
+            <PositionBadges employee={profile}/>
             {profile.jobPositionName && (
               <p className="text-xs text-gray-500 mt-0.5">{profile.jobPositionName}</p>
             )}

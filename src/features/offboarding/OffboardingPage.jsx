@@ -134,6 +134,7 @@ export default function OffboardingPage() {
     { id: 'lastName', header: 'Last Name', cell: ({ row }) => row.original.employee?.lastName || '—' },
     { accessorKey: 'exitDate', header: 'Exit Date', cell: ({ getValue }) => formatDate(getValue()) },
     { accessorKey: 'noticePeriodType', header: 'Notice Period' },
+    { accessorKey: 'createdAt', header: 'Created', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
     { accessorKey: 'status', header: 'Status', cell: ({ getValue }) => <Badge label={getValue() || 'PENDING'} variant={getValue() === 'COMPLETED' ? 'success' : getValue() === 'IN_PROGRESS' ? 'info' : 'warning'} /> },
     { id: 'actions', header: '', cell: ({ row }) => (
       <div className="flex gap-2">

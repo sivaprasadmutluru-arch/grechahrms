@@ -5,19 +5,10 @@ import { fetchCalendar, selectCalendarDays, selectCalendarLoading } from './atte
 import { fetchAll } from '../employees/employeesSlice'
 import PageHeader from '../../components/common/PageHeader'
 import Spinner from '../../components/common/Spinner'
+import Button from '../../components/common/Button'
 import useAuth from '../../hooks/useAuth'
-
-// ─── Day type config ──────────────────────────────────────────────────────────
-const DAY_TYPE = {
-  exempt:     { label: 'Attendance not required', circle: 'bg-slate-200 text-slate-700', dot: 'bg-slate-300' },
-  present:    { label: 'Present',        circle: 'bg-green-500 text-white',           dot: 'bg-green-500' },
-  irregular:  { label: 'Irregular',      circle: 'bg-yellow-400 text-white',          dot: 'bg-yellow-400' },
-  absent:     { label: 'Absent',         circle: 'bg-orange-500 text-white',          dot: 'bg-orange-500' },
-  weekly_off: { label: 'Weekly Off',     circle: 'bg-green-200 text-green-800',       dot: 'bg-green-200' },
-  on_leave:   { label: 'Leave',          circle: 'bg-purple-500 text-white',          dot: 'bg-purple-500' },
-  holiday:    { label: 'Public Holiday', circle: 'bg-cyan-400 text-white',            dot: 'bg-cyan-400' },
-  future:     { label: '',               circle: 'bg-transparent text-gray-400',      dot: '' },
-}
+import CalendarRegularisationModal from './CalendarRegularisationModal'
+import { CALENDAR_DAY_TYPE as DAY_TYPE, CALENDAR_LEGEND_ITEMS, getCalendarSubLabel, isRegularisedPresent } from './calendarDayMeta'
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
@@ -122,6 +113,7 @@ export default function AttendanceCalendarPage() {
   const [month, setMonth] = useState(now.getMonth() + 1)
   const [selectedDate, setSelectedDate] = useState(null)
   const [selectedEmployee, setSelectedEmployee] = useState(null)
+  const [regDay, setRegDay] = useState(null)
 
   // URL param takes priority (e.g. linked from employee detail page)
   const searchParams = new URLSearchParams(window.location.search)
@@ -133,6 +125,7 @@ export default function AttendanceCalendarPage() {
 
   const resolvedEmployeeId = urlEmployeeId
     || (selectedEmployee ? String(selectedEmployee.id) : undefined)
+  const isViewingOwnCalendar = !resolvedEmployeeId || (user?.employeeId && String(resolvedEmployeeId) === String(user.employeeId))
 
   // Fetch employees list so admin can pick
   useEffect(() => {
@@ -272,46 +265,62 @@ export default function AttendanceCalendarPage() {
                   const typeMeta = DAY_TYPE[dayType] || DAY_TYPE.future
                   const isSelected = selectedDate === dateStr
                   const isLate = !isFuture && data?.types?.includes('LATE_COME')
+                  const isRegPresent = !isFuture && isRegularisedPresent(dayType, data)
+                  const subLabel = getCalendarSubLabel(dayType, data)
 
                   return (
                     <div
                       key={dateStr}
-                      className="relative flex justify-center items-center py-1"
+                      className="relative flex flex-col items-center justify-start py-1"
                     >
                       <button
-                        onClick={() => !isFuture && setSelectedDate(isSelected ? null : dateStr)}
+                        onClick={() => {
+                          if (isFuture) return
+                          setSelectedDate(isSelected ? null : dateStr)
+                          if (dayType === 'irregular' && isViewingOwnCalendar) {
+                            setRegDay(data)
+                          }
+                        }}
                         disabled={isFuture}
                         className={`
-                          w-9 h-9 rounded-full text-sm font-semibold transition-all duration-150 relative
+                          w-9 h-9 rounded-full text-sm font-semibold transition-all duration-150 relative flex items-center justify-center
                           ${isFuture
                             ? 'text-gray-300 cursor-default'
                             : typeMeta.circle + ' hover:opacity-80 cursor-pointer'
                           }
                           ${isSelected ? 'ring-2 ring-offset-1 ring-indigo-500 scale-110' : ''}
-                          ${isToday && !isFuture ? 'ring-2 ring-offset-1 ring-white shadow-md' : ''}
+                          ${isToday && !isFuture ? 'ring-2 ring-offset-1 ring-[#2563EB] shadow-md' : ''}
                         `}
-                        title={data?.leaveTypeName || data?.holidayName || (isLate ? 'Late Come' : typeMeta.label)}
+                        title={dayType === 'irregular' && isViewingOwnCalendar
+                          ? (data?.status === 'regularisation_pending' ? 'Irregular · Regularisation pending' : 'Irregular · Click to request regularisation')
+                          : (data?.leaveTypeName || data?.holidayName || (isLate ? 'Late Come' : typeMeta.label))}
                       >
                         {day}
+                        {isRegPresent && (
+                          <span
+                            aria-label="Regularised"
+                            className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-700 text-[9px] font-bold text-white ring-1 ring-white"
+                          >
+                            ✓
+                          </span>
+                        )}
                       </button>
-                      {isLate && (
-                        <span className="absolute bottom-0 right-1/2 translate-x-4 translate-y-0.5 w-4 h-4 rounded-full bg-orange-500 text-white text-[9px] font-bold flex items-center justify-center ring-1 ring-white pointer-events-none">
-                          L
-                        </span>
-                      )}
+                      <span className="mt-0.5 h-3 text-[10px] font-bold leading-none text-slate-500">{subLabel}</span>
                     </div>
                   )
                 })}
               </div>
 
               {/* Legend */}
-              <div className="mt-6 pt-4 border-t border-gray-100 flex flex-wrap gap-x-4 gap-y-2">
-                {Object.entries(DAY_TYPE).filter(([k]) => k !== 'future').map(([key, meta]) => (
-                  <span key={key} className="flex items-center gap-1.5 text-xs text-gray-600">
-                    <span className={`w-3 h-3 rounded-full flex-shrink-0 ${meta.dot}`} />
-                    {meta.label}
+              <div className="mt-6 pt-4 border-t border-gray-100 flex flex-wrap items-center gap-x-2.5 gap-y-2 text-xs text-gray-600">
+                {CALENDAR_LEGEND_ITEMS.map((item, idx) => (
+                  <span key={item.key} className="inline-flex items-center gap-1.5">
+                    <span className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${item.dot}`} />
+                    <span>{item.label}</span>
+                    {idx < CALENDAR_LEGEND_ITEMS.length - 1 && <span aria-hidden="true" className="text-gray-300">·</span>}
                   </span>
                 ))}
+                <span className="text-gray-500">(L = Leave, PH = Public holiday)</span>
               </div>
             </>
           )}
@@ -414,6 +423,19 @@ export default function AttendanceCalendarPage() {
                   </div>
                 )}
               </div>
+              {selectedData.dayType === 'irregular' && isViewingOwnCalendar && (
+                <div className="mt-5 border-t border-gray-100 pt-4">
+                  {selectedData.status === 'regularisation_pending' ? (
+                    <Button type="button" variant="secondary" className="w-full" onClick={() => setRegDay(selectedData)}>
+                      Regularisation Pending — View Details
+                    </Button>
+                  ) : (
+                    <Button type="button" className="w-full" onClick={() => setRegDay(selectedData)}>
+                      Request Regularisation
+                    </Button>
+                  )}
+                </div>
+              )}
             </>
           ) : (
             <div className="flex flex-col items-center justify-center h-full py-12 text-center">
@@ -464,6 +486,12 @@ export default function AttendanceCalendarPage() {
           </div>
         )
       })()}
+      <CalendarRegularisationModal
+        day={regDay}
+        open={Boolean(regDay)}
+        onClose={() => setRegDay(null)}
+        onSubmitted={() => dispatch(fetchCalendar({ year, month, employeeId: resolvedEmployeeId }))}
+      />
     </div>
   )
 }

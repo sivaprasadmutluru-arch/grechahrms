@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { useForm } from 'react-hook-form'
-import toast from 'react-hot-toast'
+import { toast } from 'react-hot-toast'
+import { leaveSubmissionError } from './leaveSubmissionError'
 import {
   fetchAll, create, update, remove, bulkRemove, fetchLeaveTypes, fetchLeaveAllocations, approveLeave, rejectLeave,
   importHistoricalLeaves,
@@ -63,6 +64,9 @@ export default function LeavePage() {
 
   const [tab, setTab] = useState('Requests')
   const [modalOpen, setModalOpen] = useState(false)
+  const [submissionError, setSubmissionError] = useState('')
+  const submissionLock = useRef(false)
+  const submissionErrorRef = useRef(null)
   const [editTarget, setEditTarget] = useState(null)
   const [detailOpen, setDetailOpen] = useState(false)
   const [selectedRequest, setSelectedRequest] = useState(null)
@@ -94,6 +98,7 @@ export default function LeavePage() {
   const [balanceDeleting, setBalanceDeleting] = useState(false)
   const [balanceSearch, setBalanceSearch] = useState('')
   const [requestSearch, setRequestSearch] = useState('')
+  const [requestStatusFilter, setRequestStatusFilter] = useState('')
   const [allocationSearch, setAllocationSearch] = useState('')
   const [employeeSearch, setEmployeeSearch] = useState('')
   const allocationImportRef = useRef(null)
@@ -252,10 +257,12 @@ export default function LeavePage() {
     }
   }
 
-  const { register, handleSubmit, reset, watch, setValue, formState: { errors } } = useForm({
+  const { register, handleSubmit, reset, watch, setValue, formState: { errors, isSubmitting: submittingLeave } } = useForm({
     defaultValues: { applyFor: 'self' },
   })
   const applyFor = watch('applyFor')
+  useEffect(() => { if (modalOpen) setSubmissionError('') }, [modalOpen])
+  useEffect(() => { if (submissionError) submissionErrorRef.current?.focus() }, [submissionError])
   const selectedEmployeeId = watch('employeeId')
   const leaveDuration = watch('leaveDuration') || 'FULL_DAY'
   const leaveStartDate = watch('startDate')
@@ -357,12 +364,22 @@ export default function LeavePage() {
   })
 
   const requestQuery = requestSearch.trim().toLowerCase()
-  const visibleRequests = requestQuery ? data.filter(request =>
-    (request.employeeName || '').toLowerCase().includes(requestQuery) ||
-    (request.leaveTypeName || '').toLowerCase().includes(requestQuery) ||
-    (request.status || '').toLowerCase().includes(requestQuery) ||
-    (request.departmentName || '').toLowerCase().includes(requestQuery)
-  ) : data
+  const requestStats = {
+    total: data.length,
+    pending: data.filter(r => r.status === 'REQUESTED').length,
+    approved: data.filter(r => r.status === 'APPROVED').length,
+    rejected: data.filter(r => r.status === 'REJECTED').length,
+  }
+  const visibleRequests = data.filter(request => {
+    if (requestStatusFilter && request.status !== requestStatusFilter) return false
+    if (!requestQuery) return true
+    return (
+      (request.employeeName || '').toLowerCase().includes(requestQuery) ||
+      (request.leaveTypeName || '').toLowerCase().includes(requestQuery) ||
+      (request.status || '').toLowerCase().includes(requestQuery) ||
+      (request.departmentName || '').toLowerCase().includes(requestQuery)
+    )
+  })
   const cancellableRequests = visibleRequests.filter(request => request.status === 'CANCELLED')
 
   const toggleAllRequests = () => setSelectedRequestIds(current => {
@@ -460,10 +477,12 @@ export default function LeavePage() {
   }
 
   const onSubmit = async (formData) => {
+    if (submissionLock.current) return
+    submissionLock.current = true
+    setSubmissionError('')
     try {
       if (editTarget) {
         await dispatch(update({ id: editTarget.id, data: { ...formData } })).unwrap()
-        toast.success('Leave request updated')
         setEditTarget(null)
       } else {
         const payload = {
@@ -479,11 +498,13 @@ export default function LeavePage() {
         }
         if (showCertificateUpload) payload.certificate = formData.certificate?.[0]
         await dispatch(create(payload)).unwrap()
-        toast.success(formData.applyFor === 'employee' ? 'Leave applied for employee' : 'Leave applied')
       }
       setModalOpen(false)
       dispatch(fetchAll(leaveRequestParams()))
-    } catch (e) { toast.error(e || 'Error') }
+      // A completed request must not appear to fail because a notification fails.
+      try { toast.success(editTarget ? 'Leave request updated' : formData.applyFor === 'employee' ? 'Leave applied for employee' : 'Leave applied') } catch { /* Request already saved. */ }
+    } catch (e) { setSubmissionError(leaveSubmissionError(e)) }
+    finally { submissionLock.current = false }
   }
 
   const handleAddComment = async () => {
@@ -556,6 +577,7 @@ export default function LeavePage() {
     { accessorKey: 'requestedDays', header: 'Days', cell: ({ getValue }) => getValue() != null ? getValue() : '—' },
     { id: 'duration', header: 'Duration', cell: ({ row }) => row.original.leaveDuration === 'FIRST_HALF' ? 'First half' : row.original.leaveDuration === 'SECOND_HALF' ? 'Second half' : 'Full day' },
     { accessorKey: 'description', header: 'Reason', cell: ({ getValue }) => <span className="max-w-xs truncate block">{getValue() || '—'}</span> },
+    { accessorKey: 'createdAt', header: 'Requested On', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
     { id: 'approvedBy', header: 'Approved By', cell: ({ row }) => row.original.approvedByName || '—' },
     { accessorKey: 'status', header: 'Status', cell: ({ getValue }) => <Badge label={getValue()} variant={STATUS_COLORS[getValue()?.toLowerCase()] || 'default'} /> },
   ]
@@ -642,24 +664,69 @@ export default function LeavePage() {
           reset({ applyFor: 'self', employeeId: '', leaveTypeId: '', startDate: '', endDate: '', leaveDuration: 'FULL_DAY', description: '' })
           setModalOpen(true)
         }}>+ Apply Leave</Button>} />
-      <div className="flex flex-wrap gap-1 mb-4 border-b border-gray-200">
+      <div className="mb-5 inline-flex flex-wrap gap-1 rounded-xl border border-[#E2E8F0] bg-white p-1 shadow-2xs">
         {(isEmployee() ? EMPLOYEE_TABS : ALL_TABS).map(t => (
-          <button key={t} onClick={() => setTab(t)}
-            className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px ${tab === t ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
+          <button key={t} type="button" onClick={() => setTab(t)}
+            className={`rounded-lg px-4 py-2 text-xs font-semibold transition-all ${tab === t ? 'bg-[#2563EB] text-white shadow-xs' : 'text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0F172A]'}`}>
             {t}
           </button>
         ))}
       </div>
       {tab === 'Requests' && (() => {
         return <>
-          <div className="mb-4 flex flex-wrap items-center gap-3">
-            <input
-              type="text"
-              placeholder="Search by employee, type, department or status…"
-              value={requestSearch}
-              onChange={e => setRequestSearch(e.target.value)}
-              className="w-full max-w-full sm:max-w-96 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-            />
+          <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {[
+              ['', 'Total Requests', requestStats.total, 'Current view', 'bg-[#EFF6FF] text-[#2563EB]', 'border-[#60A5FA] bg-[#EFF6FF]/40 ring-2 ring-[#BFDBFE]'],
+              ['REQUESTED', 'Pending Approval', requestStats.pending, 'Awaiting decision', 'bg-amber-50 text-amber-600', 'border-amber-400 bg-amber-50/40 ring-2 ring-amber-200'],
+              ['APPROVED', 'Approved', requestStats.approved, 'Confirmed leave', 'bg-emerald-50 text-emerald-600', 'border-emerald-400 bg-emerald-50/40 ring-2 ring-emerald-200'],
+              ['REJECTED', 'Rejected', requestStats.rejected, 'Declined requests', 'bg-rose-50 text-rose-600', 'border-rose-400 bg-rose-50/40 ring-2 ring-rose-200'],
+            ].map(([code, label, count, hint, badgeTone, activeClass]) => {
+              const active = code && requestStatusFilter === code
+              return (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => setRequestStatusFilter(prev => (code ? (prev === code ? '' : code) : ''))}
+                  className={`flex flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white/95 p-4 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all hover:-translate-y-0.5 hover:border-[#93C5FD] hover:shadow-[0_6px_18px_rgba(37,99,235,0.08)] ${active ? activeClass : ''}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-bold ${badgeTone}`}>{label}</span>
+                    {active && <span className="text-[10px] font-bold uppercase text-[#1D4ED8]">Filtered</span>}
+                  </div>
+                  <p className="mt-2.5 text-2xl font-bold text-[#0F172A] tabular-nums">{count}</p>
+                  <p className="mt-0.5 text-[11.5px] text-[#64748B]">{hint}</p>
+                </button>
+              )
+            })}
+          </div>
+          <div className="mb-4 rounded-2xl border border-[#E2E8F0] bg-white/95 p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                placeholder="Search by employee, type, department or status…"
+                value={requestSearch}
+                onChange={e => setRequestSearch(e.target.value)}
+                className="w-full max-w-full rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none sm:w-72"
+              />
+              <div className="flex flex-wrap items-center gap-1.5">
+                {[
+                  ['', 'All'],
+                  ['REQUESTED', 'Pending'],
+                  ['APPROVED', 'Approved'],
+                  ['REJECTED', 'Rejected'],
+                ].map(([code, label]) => (
+                  <button
+                    key={code || 'all'}
+                    type="button"
+                    onClick={() => setRequestStatusFilter(code)}
+                    className={`rounded-full px-3 py-1 text-xs font-semibold transition-all ${requestStatusFilter === code ? 'bg-[#2563EB] text-white shadow-2xs' : 'bg-[#F1F5F9] text-[#475569] hover:bg-[#E2E8F0]'}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
             {canManage && (
               <div className="flex min-w-0 flex-wrap items-center gap-2">
                 <select aria-label="Filter leave requests by year" value={requestYear}
@@ -698,7 +765,10 @@ export default function LeavePage() {
               </div>
             )}
           </div>
-          <DataTable columns={requestColumns} data={visibleRequests} loading={loading} />
+          </div>
+          <div className="overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+            <DataTable columns={requestColumns} data={visibleRequests} loading={loading} />
+          </div>
           <Pagination page={pagination.page} totalPages={Math.ceil(pagination.total / pagination.size)} onPageChange={p => dispatch(fetchAll(leaveRequestParams(p, 20)))} />
         </>
       })()}
@@ -859,9 +929,10 @@ export default function LeavePage() {
       })()}
 
       {/* Apply / Edit Leave Modal */}
-      <Modal open={modalOpen} onClose={() => { setModalOpen(false); setEditTarget(null) }} title={editTarget ? 'Edit Leave Request' : 'Apply for Leave'}
-        footer={<div className="flex justify-end gap-2"><Button variant="secondary" onClick={() => { setModalOpen(false); setEditTarget(null) }}>Cancel</Button><Button disabled={leaveTypesLoading || !!leaveTypesError || !leaveTypes.length} onClick={handleSubmit(onSubmit)}>{editTarget ? 'Update' : 'Submit'}</Button></div>}>
+      <Modal open={modalOpen} onClose={() => { if (!submissionLock.current) { setModalOpen(false); setEditTarget(null) } }} title={editTarget ? 'Edit Leave Request' : 'Apply for Leave'}
+        footer={<div className="flex justify-end gap-2"><Button variant="secondary" disabled={submittingLeave} onClick={() => { setModalOpen(false); setEditTarget(null) }}>Cancel</Button><Button loading={submittingLeave} disabled={submittingLeave || leaveTypesLoading || !!leaveTypesError || !leaveTypes.length} onClick={handleSubmit(onSubmit, () => setSubmissionError('Please complete the required fields shown below.'))}>{submittingLeave ? 'Submitting…' : editTarget ? 'Update' : 'Submit'}</Button></div>}>
         <div className="space-y-4">
+          {submissionError && <div ref={submissionErrorRef} role="alert" tabIndex={-1} className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800 focus:outline-none focus:ring-2 focus:ring-red-400">{submissionError}</div>}
           {!editTarget && canManage && (
             <div className="space-y-3">
               <div>
@@ -1015,8 +1086,8 @@ export default function LeavePage() {
         </div>
       </Modal>
 
-      {/* Request Detail Modal — Comments + Condition Approvals */}
-      <Modal open={detailOpen} onClose={() => setDetailOpen(false)} title="Leave Request Details">
+      {/* Request Detail Drawer — Comments + Condition Approvals */}
+      <Modal open={detailOpen} onClose={() => setDetailOpen(false)} variant="drawer" size="lg" title="Leave Request Details" subtitle={selectedRequest ? `${selectedRequest.employeeName || 'Employee'} · ${selectedRequest.leaveTypeName || 'Leave'}` : ''}>
         {selectedRequest && (
           <div className="space-y-6">
             {/* Summary */}
@@ -1024,6 +1095,7 @@ export default function LeavePage() {
               <div><span className="font-medium text-gray-600">Employee:</span> {selectedRequest.employeeName || '—'}</div>
               <div><span className="font-medium text-gray-600">Type:</span> {selectedRequest.leaveTypeName || '—'}</div>
               <div><span className="font-medium text-gray-600">Period:</span> {formatDate(selectedRequest.startDate)} – {formatDate(selectedRequest.endDate)}</div>
+              <div><span className="font-medium text-gray-600">Requested On:</span> {formatDate(selectedRequest.createdAt)}</div>
               <div><span className="font-medium text-gray-600">Duration:</span> {selectedRequest.leaveDuration === 'FIRST_HALF' ? 'First half' : selectedRequest.leaveDuration === 'SECOND_HALF' ? 'Second half' : 'Full day'}</div>
               <div><span className="font-medium text-gray-600">Status:</span> <Badge label={selectedRequest.status} variant={STATUS_COLORS[selectedRequest.status?.toLowerCase()] || 'default'} /></div>
               {selectedRequest.description && <div><span className="font-medium text-gray-600">Reason:</span> {selectedRequest.description}</div>}

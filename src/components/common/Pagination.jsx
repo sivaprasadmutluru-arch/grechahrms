@@ -1,4 +1,5 @@
-import { ChevronLeftIcon, ChevronRightIcon } from '@heroicons/react/24/outline'
+import { useMemo } from 'react'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 
 function getPageNumbers(page, totalPages) {
   if (totalPages <= 7) {
@@ -20,39 +21,50 @@ function getPageNumbers(page, totalPages) {
 }
 
 export default function Pagination({ page, totalPages, onPageChange }) {
+  const items = useMemo(() => getPageNumbers(page, totalPages), [page, totalPages])
   if (totalPages <= 1) return null
-  const items = getPageNumbers(page, totalPages)
+
   return (
-    <div className="flex items-center justify-center gap-1 mt-4">
+    <nav aria-label="Pagination" className="mt-4 flex items-center justify-center gap-1">
       <button
+        type="button"
         onClick={() => onPageChange(page - 1)}
         disabled={page === 0}
-        className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed"
+        aria-label="Previous page"
+        className="grid size-8 place-items-center rounded-lg border border-[#E2E8F0] bg-white text-[#475569] transition-colors duration-150 hover:border-[#CBD5E1] hover:bg-[#F8FAFC] hover:text-[#0F172A] disabled:cursor-not-allowed disabled:opacity-40"
       >
-        <ChevronLeftIcon className="h-4 w-4" />
+        <ChevronLeft className="h-4 w-4" strokeWidth={1.75} />
       </button>
       {items.map((p, i) =>
         p === '...' ? (
-          <span key={`ellipsis-${i}`} className="w-8 h-8 flex items-center justify-center text-gray-400 text-sm">
+          <span key={`ellipsis-${i}`} className="flex h-8 w-8 items-center justify-center text-sm text-[#94A3B8]">
             …
           </span>
         ) : (
           <button
+            type="button"
             key={p}
             onClick={() => onPageChange(p)}
-            className={`w-8 h-8 rounded-lg text-sm font-medium ${p === page ? 'bg-indigo-600 text-white' : 'text-gray-600 hover:bg-gray-100'}`}
+            aria-current={p === page ? 'page' : undefined}
+            className={`h-8 min-w-8 rounded-lg px-2 text-[13px] font-medium tabular-nums transition-all duration-150 ${
+              p === page
+                ? 'bg-[#2563EB] text-white shadow-xs'
+                : 'border border-transparent text-[#475569] hover:border-[#E2E8F0] hover:bg-white hover:text-[#0F172A]'
+            }`}
           >
             {p + 1}
           </button>
         )
       )}
       <button
+        type="button"
         onClick={() => onPageChange(page + 1)}
         disabled={page >= totalPages - 1}
-        className="p-1.5 rounded-lg text-gray-500 hover:bg-gray-100 disabled:opacity-40 disabled:cursor-not-allowed"
+        aria-label="Next page"
+        className="grid size-8 place-items-center rounded-lg border border-[#E2E8F0] bg-white text-[#475569] transition-colors duration-150 hover:border-[#CBD5E1] hover:bg-[#F8FAFC] hover:text-[#0F172A] disabled:cursor-not-allowed disabled:opacity-40"
       >
-        <ChevronRightIcon className="h-4 w-4" />
+        <ChevronRight className="h-4 w-4" strokeWidth={1.75} />
       </button>
-    </div>
+    </nav>
   )
 }

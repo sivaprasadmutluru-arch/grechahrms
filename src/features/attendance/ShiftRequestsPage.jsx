@@ -17,6 +17,7 @@ import Modal from '../../components/common/Modal'
 import ConfirmModal from '../../components/common/ConfirmModal'
 import Spinner from '../../components/common/Spinner'
 import useAuth from '../../hooks/useAuth'
+import { formatDate } from '../../utils/formatters'
 
 const STATUS_TABS = ['All', 'REQUESTED', 'APPROVED', 'REJECTED', 'CANCELLED']
 
@@ -233,6 +234,7 @@ export default function ShiftRequestsPage() {
                   <th className="text-left py-3 px-4 font-medium text-gray-500">Requested Shift</th>
                   <th className="text-left py-3 px-4 font-medium text-gray-500">From</th>
                   <th className="text-left py-3 px-4 font-medium text-gray-500">Till</th>
+                  <th className="text-left py-3 px-4 font-medium text-gray-500">Requested On</th>
                   <th className="text-left py-3 px-4 font-medium text-gray-500">Permanent</th>
                   <th className="text-left py-3 px-4 font-medium text-gray-500">Applied</th>
                   <th className="text-left py-3 px-4 font-medium text-gray-500">Status</th>
@@ -242,7 +244,7 @@ export default function ShiftRequestsPage() {
               <tbody className="divide-y divide-gray-100">
                 {filtered.length === 0 && (
                   <tr>
-                    <td colSpan={!isEmp ? 10 : 9} className="text-center py-10 text-gray-400">
+                    <td colSpan={!isEmp ? 11 : 10} className="text-center py-10 text-gray-400">
                       No shift requests found
                     </td>
                   </tr>
@@ -272,6 +274,9 @@ export default function ShiftRequestsPage() {
                       <td className="py-3 px-4 text-gray-600">{req.requestedDate || '—'}</td>
                       <td className="py-3 px-4 text-gray-500">
                         {req.isPermanent ? <span className="text-indigo-500 text-xs font-medium">Permanent</span> : req.requestedTill || '—'}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-gray-500 tabular-nums">
+                        {formatDate(req.createdAt)}
                       </td>
                       <td className="py-3 px-4">
                         {req.isPermanent

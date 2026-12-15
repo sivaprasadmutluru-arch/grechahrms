@@ -6,6 +6,7 @@ import { formatDate } from '../../../utils/formatters'
 import useCurrency from '../../../hooks/useCurrency'
 import useAuth from '../../../hooks/useAuth'
 import AttendancePolicySettings from './AttendancePolicySettings'
+import {positionNames} from '../PositionAssignments'
 
 const Section = ({ title, children }) => (
   <div className="mb-6">
@@ -81,8 +82,7 @@ export default function WorkInfoTab({ employeeId, companyId, isSelf = false }) {
       )}
       <Section title="Assignment">
         <Field label="Department"        value={info.departmentName} />
-        <Field label="Job Position"      value={info.jobPositionName} />
-        <Field label="Job Role"          value={info.jobRoleName} />
+        <Field label="Positions"         value={positionNames(info)} />
         <Field label="Shift"             value={info.shiftName} />
         <Field label="Work Type"         value={info.workTypeName} />
         <Field label="Reporting Manager" value={info.reportingManagerName} />

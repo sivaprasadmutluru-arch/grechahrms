@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { MegaphoneIcon } from '@heroicons/react/24/outline'
+import { Megaphone } from 'lucide-react'
 import { useDispatch } from 'react-redux'
 import api from '../../services/api'
 import { fetchUnreadCount } from '../notifications/notificationsSlice'
+import Button from '../../components/common/Button'
 
 export default function AnnouncementAlert() {
   const dispatch = useDispatch()
@@ -35,8 +36,9 @@ export default function AnnouncementAlert() {
   }, [])
 
   const alert = alerts[0]
-  async function dismiss() {
-    if (busy) return
+
+  const dismiss = useCallback(async () => {
+    if (!alert || busy) return
     setBusy(true)
     setError('')
     try {
@@ -49,26 +51,36 @@ export default function AnnouncementAlert() {
     } finally {
       setBusy(false)
     }
-  }
+  }, [alert, busy, dispatch])
 
   if (!alert) return null
   return (
-    <section aria-label="New announcement" className="fixed right-3 top-16 z-40 w-[calc(100%-1.5rem)] max-w-sm rounded-xl border border-indigo-200 bg-white p-4 shadow-xl sm:right-5">
+    <section
+      aria-label="New announcement"
+      className="ui-modal-in fixed right-3 top-16 z-40 w-[calc(100%-1.5rem)] max-w-sm rounded-xl border border-[#BFDBFE] bg-white p-4 shadow-xl shadow-slate-900/10 sm:right-5"
+    >
       <div role="status" className="flex items-start gap-3">
-        <span className="rounded-lg bg-indigo-50 p-2 text-indigo-700"><MegaphoneIcon aria-hidden="true" className="size-5" /></span>
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#EFF6FF] text-[#2563EB] ring-1 ring-[#DBEAFE]">
+          <Megaphone aria-hidden="true" className="h-4 w-4" strokeWidth={1.85} />
+        </span>
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-semibold uppercase tracking-wide text-indigo-700">Company announcement</p>
-          <p className="mt-1 break-words text-sm font-semibold text-gray-900">{alert.title}</p>
-          {alert.message && <p className="mt-1 max-h-28 overflow-auto whitespace-pre-wrap break-words text-sm text-gray-600">{alert.message}</p>}
+          <p className="text-[11px] font-semibold uppercase tracking-[0.07em] text-[#2563EB]">Company announcement</p>
+          <p className="mt-1 break-words text-[13.5px] font-semibold text-[#0F172A]">{alert.title}</p>
+          {alert.message && (
+            <p className="mt-1 max-h-28 overflow-auto whitespace-pre-wrap break-words text-[13px] text-[#475569]">
+              {alert.message}
+            </p>
+          )}
         </div>
       </div>
-      {error && <p role="alert" className="mt-2 text-xs text-red-700">{error}</p>}
-      <div className="mt-3 flex items-center justify-end gap-3 text-sm">
-        <Link to="/notifications" className="font-medium text-indigo-700 hover:underline">View notifications</Link>
-        <button type="button" disabled={busy} onClick={dismiss}
-          className="rounded-lg bg-indigo-600 px-3 py-1.5 font-medium text-white hover:bg-indigo-700 disabled:opacity-50">
-          {busy ? 'Saving…' : 'Mark read'}
-        </button>
+      {error && <p role="alert" className="mt-2 text-xs text-[#DC2626]">{error}</p>}
+      <div className="mt-3.5 flex items-center justify-end gap-3 text-[13px]">
+        <Link to="/notifications" className="font-medium text-[#2563EB] hover:text-[#1D4ED8] hover:underline">
+          View notifications
+        </Link>
+        <Button type="button" size="sm" loading={busy} onClick={dismiss}>
+          {busy ? 'Saving...' : 'Mark read'}
+        </Button>
       </div>
     </section>
   )

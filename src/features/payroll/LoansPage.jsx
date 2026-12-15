@@ -186,6 +186,7 @@ export default function LoansPage() {
       return <span className="text-xs text-gray-500">{total} installments</span>
     }},
     { accessorKey: 'providedDate', header: 'Provided', cell: ({ getValue }) => formatDate(getValue()) },
+    { accessorKey: 'createdAt', header: 'Created', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
     { accessorKey: 'settled', header: 'Status', cell: ({ getValue }) => (
       <Badge label={getValue() ? 'Settled' : 'Active'} variant={getValue() ? 'success' : 'warning'} />
     )},

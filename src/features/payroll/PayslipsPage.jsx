@@ -12,6 +12,7 @@ import { useForm } from 'react-hook-form'
 import Input from '../../components/common/Input'
 import useAuth from '../../hooks/useAuth'
 import Button from '../../components/common/Button'
+import Avatar from '../../components/common/Avatar'
 import DataTable from '../../components/common/DataTable'
 import Badge from '../../components/common/Badge'
 import Modal from '../../components/common/Modal'
@@ -20,6 +21,7 @@ import PdfPreviewModal from '../../components/common/PdfPreviewModal'
 import useCurrency from '../../hooks/useCurrency'
 import usePayrollAccess from './usePayrollAccess'
 import { payslipView } from './payrollAccess'
+import { formatDate } from '../../utils/formatters'
 import {
   DocumentTextIcon,
   ArrowDownTrayIcon,
@@ -75,6 +77,7 @@ function CompanyPayslipsPage({ companyId }) {
   const [genModal, setGenModal] = useState(false)
   const [pdfPreview, setPdfPreview] = useState(null)
   const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
   const { register, handleSubmit, reset, formState: { errors } } = useForm()
 
   // Month-folder navigation (PAY-006 req #2-4) — admin/HR/accountant view only
@@ -228,14 +231,21 @@ function CompanyPayslipsPage({ companyId }) {
     }
   }), [monthGroups])
 
-  const filtered = search
-    ? monthList.filter(p => {
-        const emp = p.employee
-        const name = emp ? `${emp.firstName || ''} ${emp.lastName || ''}`.trim() : ''
-        return `${name} ${p.status || ''} ${p.startDate || ''}`.toLowerCase().includes(search.toLowerCase())
-      })
-    : monthList
+  const filtered = monthList.filter(p => {
+    if (statusFilter) {
+      if (statusFilter === 'PENDING_ALL') {
+        if (p.status !== 'DRAFT' && p.status !== 'REVIEW_ONGOING') return false
+      } else if (p.status !== statusFilter) {
+        return false
+      }
+    }
+    if (!search) return true
+    const emp = p.employee
+    const name = emp ? `${emp.firstName || ''} ${emp.lastName || ''}`.trim() : ''
+    return `${name} ${p.status || ''} ${p.startDate || ''}`.toLowerCase().includes(search.toLowerCase())
+  })
 
+  const totalNetPay = payslips.reduce((sum, p) => sum + (Number(p.netPay) || 0), 0)
   const paidCount = payslips.filter(p => p.status === 'PAID').length
   const pendingCount = payslips.filter(p => p.status === 'DRAFT' || p.status === 'REVIEW_ONGOING').length
   const confirmedCount = payslips.filter(p => p.status === 'CONFIRMED').length
@@ -322,6 +332,11 @@ function CompanyPayslipsPage({ companyId }) {
       accessorKey: 'netPay',
       header: 'Net Pay',
       cell: ({ getValue }) => <span className="text-sm font-semibold text-emerald-700 tabular-nums">{formatCurrency(getValue())}</span>,
+    },
+    {
+      accessorKey: 'createdAt',
+      header: 'Created',
+      cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span>,
     },
     {
       accessorKey: 'status',
@@ -450,45 +465,37 @@ function CompanyPayslipsPage({ companyId }) {
         )}
       </div>
 
-      {/* Stats */}
+      {/* Executive Clickable KPI Strip */}
       {!isEmp && (
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm px-5 py-4 flex items-center gap-4">
-            <div className="w-11 h-11 rounded-xl flex items-center justify-center bg-indigo-50 text-indigo-600">
-              <DocumentTextIcon className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-gray-900 leading-tight">{payslips.length}</p>
-              <p className="text-xs text-gray-500 font-medium">Total</p>
-            </div>
-          </div>
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm px-5 py-4 flex items-center gap-4">
-            <div className="w-11 h-11 rounded-xl flex items-center justify-center bg-emerald-50 text-emerald-600">
-              <CheckCircleIcon className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-gray-900 leading-tight">{paidCount}</p>
-              <p className="text-xs text-gray-500 font-medium">Paid</p>
-            </div>
-          </div>
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm px-5 py-4 flex items-center gap-4">
-            <div className="w-11 h-11 rounded-xl flex items-center justify-center bg-violet-50 text-violet-600">
-              <CurrencyDollarIcon className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-gray-900 leading-tight">{confirmedCount}</p>
-              <p className="text-xs text-gray-500 font-medium">Confirmed</p>
-            </div>
-          </div>
-          <div className="bg-white rounded-2xl border border-gray-100 shadow-sm px-5 py-4 flex items-center gap-4">
-            <div className="w-11 h-11 rounded-xl flex items-center justify-center bg-amber-50 text-amber-600">
-              <DocumentTextIcon className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="text-2xl font-bold text-gray-900 leading-tight">{pendingCount}</p>
-              <p className="text-xs text-gray-500 font-medium">Pending</p>
-            </div>
-          </div>
+        <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4">
+          {[
+            ['', 'Total Payslips', payslips.length, `Net ${formatCurrency(totalNetPay)}`, DocumentTextIcon, 'bg-[#EFF6FF] text-[#2563EB]', 'border-[#60A5FA] bg-[#EFF6FF]/40 ring-2 ring-[#BFDBFE]'],
+            ['PAID', 'Paid', paidCount, `${payslips.length ? Math.round((paidCount / payslips.length) * 100) : 0}% disbursed`, CheckCircleIcon, 'bg-emerald-50 text-emerald-600', 'border-emerald-400 bg-emerald-50/40 ring-2 ring-emerald-200'],
+            ['CONFIRMED', 'Approved', confirmedCount, 'Ready for payout', CurrencyDollarIcon, 'bg-indigo-50 text-indigo-600', 'border-indigo-400 bg-indigo-50/40 ring-2 ring-indigo-200'],
+            ['PENDING_ALL', 'Pending / Draft', pendingCount, 'Needs review or submit', DocumentTextIcon, 'bg-amber-50 text-amber-600', 'border-amber-400 bg-amber-50/40 ring-2 ring-amber-200'],
+          ].map(([code, label, count, hint, Icon, tone, activeClass]) => {
+            const active = code && statusFilter === code
+            return (
+              <button
+                key={label}
+                type="button"
+                onClick={() => setStatusFilter(prev => (code ? (prev === code ? '' : code) : ''))}
+                className={`flex flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white/95 p-4 text-left shadow-[0_1px_3px_rgba(15,23,42,0.04)] transition-all hover:-translate-y-0.5 hover:border-[#93C5FD] hover:shadow-[0_6px_18px_rgba(37,99,235,0.08)] ${active ? activeClass : ''}`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className={`flex h-9 w-9 items-center justify-center rounded-xl ${tone}`}>
+                    <Icon className="h-5 w-5" />
+                  </span>
+                  {active && <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold uppercase text-[#1D4ED8] ring-1 ring-[#BFDBFE]">Filtered</span>}
+                </div>
+                <div className="mt-3">
+                  <p className="text-xs font-medium text-[#64748B]">{label}</p>
+                  <p className="mt-0.5 text-2xl font-bold text-[#0F172A] tabular-nums">{count}</p>
+                  <p className="mt-1 truncate text-[11.5px] font-medium text-[#64748B] tabular-nums">{hint}</p>
+                </div>
+              </button>
+            )
+          })}
         </div>
       )}
 
@@ -522,17 +529,37 @@ function CompanyPayslipsPage({ companyId }) {
             </div>
 
             {selectedMonth && (
-              <div className="relative max-w-sm w-full sm:w-80">
-                <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" />
-                </svg>
-                <input
-                  type="text"
-                  placeholder="Search employee, status..."
-                  value={search}
-                  onChange={e => setSearch(e.target.value)}
-                  className="w-full pl-9 pr-4 py-2 text-sm border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent bg-gray-50"
-                />
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    ['', 'All'],
+                    ['PAID', 'Paid'],
+                    ['CONFIRMED', 'Approved'],
+                    ['REVIEW_ONGOING', 'Pending'],
+                    ['DRAFT', 'Draft'],
+                  ].map(([code, label]) => (
+                    <button
+                      key={code || 'all'}
+                      type="button"
+                      onClick={() => setStatusFilter(code)}
+                      className={`rounded-full px-3 py-1 text-xs font-semibold transition-all ${statusFilter === code ? 'bg-[#2563EB] text-white shadow-2xs' : 'bg-[#F1F5F9] text-[#475569] hover:bg-[#E2E8F0]'}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div className="relative w-full sm:w-64">
+                  <svg className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M21 21l-4.35-4.35M17 11A6 6 0 1 1 5 11a6 6 0 0 1 12 0z" />
+                  </svg>
+                  <input
+                    type="text"
+                    placeholder="Search employee…"
+                    value={search}
+                    onChange={e => setSearch(e.target.value)}
+                    className="w-full rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] py-1.5 pl-9 pr-4 text-sm focus:border-[#2563EB] focus:bg-white focus:outline-none"
+                  />
+                </div>
               </div>
             )}
           </div>
@@ -577,7 +604,21 @@ function CompanyPayslipsPage({ companyId }) {
                 </div>
                 <span className="text-sm font-semibold text-emerald-700 tabular-nums">{formatCurrency(card.netPay)}</span>
               </div>
-              <div className="mt-4 grid grid-cols-3 gap-2 text-center">
+              <div className="mt-3.5">
+                <div className="flex items-center justify-between text-[11px] font-medium text-[#64748B]">
+                  <span>Payout progress</span>
+                  <span className="font-semibold text-[#0F172A] tabular-nums">
+                    {card.rows.length ? `${Math.round((card.paid / card.rows.length) * 100)}%` : '0%'}
+                  </span>
+                </div>
+                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-slate-100">
+                  <div
+                    className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                    style={{ width: `${card.rows.length ? Math.round((card.paid / card.rows.length) * 100) : 0}%` }}
+                  />
+                </div>
+              </div>
+              <div className="mt-3.5 grid grid-cols-3 gap-2 text-center">
                 <div className="rounded-lg bg-amber-50 px-2 py-2">
                   <p className="text-sm font-semibold text-amber-700">{card.pending}</p>
                   <p className="text-[11px] text-amber-700/80">Pending</p>
@@ -646,8 +687,8 @@ function CompanyPayslipsPage({ companyId }) {
         </div>
       )}
 
-      {/* Detail Modal */}
-      <Modal open={!!detail} onClose={() => setDetail(null)} title="Payslip Detail" size="md">
+      {/* Detail Slide-Over Drawer */}
+      <Modal open={!!detail} onClose={() => setDetail(null)} variant="drawer" size="lg" title="Payslip Breakdown" subtitle={detail?.startDate && detail?.endDate ? `${detail.startDate} – ${detail.endDate}` : ''}>
         {detail && (() => {
           let payHead = null
           try { payHead = detail.payHeadData ? JSON.parse(detail.payHeadData) : null } catch { /* ignore */ }
@@ -705,10 +746,8 @@ function CompanyPayslipsPage({ companyId }) {
           return (
             <div className="space-y-1">
               {/* Employee header */}
-              <div className="flex items-center gap-3 mb-4 pb-4 border-b border-gray-100">
-                <div className="w-10 h-10 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-semibold text-sm flex-shrink-0">
-                  {name.charAt(0).toUpperCase()}
-                </div>
+              <div className="mb-4 flex items-center gap-3 rounded-2xl border border-[#DBEAFE] bg-[#F5F9FF] p-4">
+                <Avatar name={name} src={detail.employee?.photoPath} size="lg" className="flex-shrink-0" />
                 <div>
                   <p className="font-semibold text-gray-900">{name}</p>
                   <p className="text-xs text-gray-400">

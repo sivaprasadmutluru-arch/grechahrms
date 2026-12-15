@@ -2,9 +2,12 @@ import { createSlice, createAsyncThunk } from '@reduxjs/toolkit'
 import api from '../../services/api'
 import { updateCurrency } from '../companies/companiesSlice'
 
-export const fetchPlatformStats = createAsyncThunk('platform/fetchStats', async (_, { rejectWithValue }) => {
+export const fetchPlatformStats = createAsyncThunk('platform/fetchStats', async (companyId, { rejectWithValue, signal }) => {
   try {
-    const res = await api.get('/platform/stats')
+    const res = await api.get('/platform/stats', {
+      params: companyId ? {companyId} : {}, signal,
+      headers: companyId ? {'X-Company-Id': String(companyId), 'X-Filter-Company-Id': String(companyId)} : undefined,
+    })
     return res.data
   } catch (err) {
     return rejectWithValue(err.response?.data?.message || 'Failed to fetch platform stats')
@@ -35,6 +38,9 @@ const platformSlice = createSlice({
     companies: [],
     stats: null,
     statsLoading: false,
+    statsError: null,
+    statsRequestId: null,
+    statsScope: null,
     loading: false,
     scopeValidating: false,
     error: null,
@@ -42,9 +48,19 @@ const platformSlice = createSlice({
   reducers: {},
   extraReducers: (builder) => {
     builder
-      .addCase(fetchPlatformStats.pending, (state) => { state.statsLoading = true })
-      .addCase(fetchPlatformStats.fulfilled, (state, action) => { state.statsLoading = false; state.stats = action.payload })
-      .addCase(fetchPlatformStats.rejected, (state) => { state.statsLoading = false })
+      .addCase(fetchPlatformStats.pending, (state, action) => {
+        const scope = String(action.meta.arg || '')
+        if (scope !== state.statsScope) state.stats = null
+        state.statsScope = scope; state.statsLoading = true; state.statsError = null; state.statsRequestId = action.meta.requestId
+      })
+      .addCase(fetchPlatformStats.fulfilled, (state, action) => {
+        if (state.statsRequestId !== action.meta.requestId) return
+        state.statsLoading = false; state.stats = action.payload
+      })
+      .addCase(fetchPlatformStats.rejected, (state, action) => {
+        if (state.statsRequestId !== action.meta.requestId) return
+        state.statsLoading = false; state.statsError = action.meta.aborted ? null : action.payload || 'Could not load monitor data'
+      })
       .addCase(fetchAllCompaniesForScope.pending, (state) => { state.loading = true; state.error = null })
       .addCase(fetchAllCompaniesForScope.fulfilled, (state, action) => {
         state.loading = false

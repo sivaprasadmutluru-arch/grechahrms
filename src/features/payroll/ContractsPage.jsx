@@ -208,6 +208,7 @@ export default function ContractsPage() {
     { accessorKey: 'wage', header: 'Wage', cell: ({ getValue }) => formatCurrency(getValue()) },
     { accessorKey: 'startDate', header: 'Start', cell: ({ getValue }) => formatDate(getValue()) },
     { accessorKey: 'endDate', header: 'End', cell: ({ getValue }) => formatDate(getValue()) },
+    { accessorKey: 'createdAt', header: 'Created', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
     { accessorKey: 'contractStatus', header: 'Status', cell: ({ getValue }) => <Badge label={getValue() || 'Draft'} variant={getStatusVariant(getValue())} /> },
     { id: 'actions', header: '', cell: ({ row }) => <Button size="sm" variant="secondary" onClick={() => openEdit(row.original)}>Edit</Button> },
   ]

@@ -2,9 +2,45 @@ import axios from 'axios'
 import { API_BASE_URL } from '../config/constants'
 import { trackMutation } from './mutationLoading'
 
-const api = axios.create({ baseURL: API_BASE_URL })
+const api = axios.create({ baseURL: API_BASE_URL, withCredentials: true })
 const defaultAdapter = api.defaults.adapter
 api.defaults.adapter = config => trackMutation(config, request => axios.getAdapter(defaultAdapter, request)(request))
+
+let refreshPromise = null
+const AUTH_PUBLIC_PATHS = ['/auth/login', '/auth/refresh', '/auth/logout', '/auth/forgot-password', '/auth/reset-password']
+
+const isPublicAuthRequest = (url = '') => AUTH_PUBLIC_PATHS.some(path => String(url).includes(path))
+
+const refreshAccessToken = () => {
+  if (!refreshPromise) {
+    refreshPromise = axios
+      .post(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true })
+      .then((res) => {
+        const nextToken = res.data?.token
+        if (!nextToken) throw new Error('Missing refreshed access token')
+        localStorage.setItem('token', nextToken)
+        if (res.data?.roles) {
+          localStorage.setItem('roles', JSON.stringify(res.data.roles))
+        }
+        return nextToken
+      })
+      .finally(() => {
+        refreshPromise = null
+      })
+  }
+  return refreshPromise
+}
+
+const clearLocalAuthAndRedirect = () => {
+  localStorage.removeItem('token')
+  localStorage.removeItem('user')
+  localStorage.removeItem('roles')
+  localStorage.removeItem('selectedCompanyId')
+  localStorage.removeItem('enterpriseBranchFilter')
+  if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+    window.location.href = '/login?reason=session'
+  }
+}
 
 // The company picker is the active tenant context for platform and
 // multi-company users.  Individual screens historically included the profile
@@ -49,7 +85,7 @@ api.interceptors.request.use((config) => {
   const token = localStorage.getItem('token')
   if (token) config.headers.Authorization = `Bearer ${token}`
   const enterpriseBranchFilter = localStorage.getItem('enterpriseBranchFilter')
-  if (enterpriseBranchFilter) {
+  if (enterpriseBranchFilter && !config.headers['X-Filter-Company-Id']) {
     config.headers['X-Filter-Company-Id'] = enterpriseBranchFilter
   }
 
@@ -105,7 +141,7 @@ api.interceptors.response.use(
     }
     return response
   },
-  (error) => {
+  async (error) => {
     if (error.response?.status === 403 && error.response?.data?.message === 'ORGANIZATION_SUSPENDED') {
       localStorage.removeItem('token')
       localStorage.removeItem('user')
@@ -114,10 +150,21 @@ api.interceptors.response.use(
       window.location.href = '/suspended'
       return Promise.reject(error)
     }
-    if (error.response?.status === 401) {
-      localStorage.removeItem('token')
-      localStorage.removeItem('user')
-      window.location.href = '/login'
+    const originalRequest = error.config
+    if (error.response?.status === 401 && originalRequest && !isPublicAuthRequest(originalRequest.url)) {
+      if (!originalRequest._retry) {
+        originalRequest._retry = true
+        try {
+          const nextToken = await refreshAccessToken()
+          originalRequest.headers = originalRequest.headers || {}
+          originalRequest.headers.Authorization = `Bearer ${nextToken}`
+          return api(originalRequest)
+        } catch {
+          clearLocalAuthAndRedirect()
+          return Promise.reject(error)
+        }
+      }
+      clearLocalAuthAndRedirect()
     }
     return Promise.reject(error)
   }

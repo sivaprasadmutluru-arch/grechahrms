@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { useForm } from 'react-hook-form'
 import toast from 'react-hot-toast'
+import { BookOpen, Pencil, Plus, Trash2, Search } from 'lucide-react'
 import {
   fetchFAQCategories, createFAQCategory, fetchFAQs, createFAQ, deleteFAQ,
   selectFAQCategories, selectFAQs, selectLoading
@@ -13,6 +14,7 @@ import DataTable from '../../components/common/DataTable'
 import Modal from '../../components/common/Modal'
 import Input from '../../components/common/Input'
 import Select from '../../components/common/Select'
+import Badge from '../../components/common/Badge'
 import ConfirmModal from '../../components/common/ConfirmModal'
 import useAuth from '../../hooks/useAuth'
 
@@ -48,7 +50,7 @@ export default function FAQPage() {
     return () => controller.abort()
   }, [dispatch, effectiveCompanyId, user?.userId, user?.id])
 
-  const openEditFaq = (faq) => {
+  const openEditFaq = useCallback((faq) => {
     setEditFaqTarget(faq)
     faqForm.reset({
       question: faq.question,
@@ -56,9 +58,20 @@ export default function FAQPage() {
       categoryId: faq.category?.id,
     })
     setFaqModalOpen(true)
-  }
+  }, [faqForm])
 
-  const onSubmitFaq = async (data) => {
+  const closeFaqModal = useCallback(() => {
+    if (!saving) {
+      setFaqModalOpen(false)
+      setEditFaqTarget(null)
+    }
+  }, [saving])
+
+  const closeCatModal = useCallback(() => {
+    if (!saving) setCatModalOpen(false)
+  }, [saving])
+
+  const onSubmitFaq = useCallback(async (data) => {
     if (!canManage || saving) return
     const payload = {
       question: data.question,
@@ -78,11 +91,14 @@ export default function FAQPage() {
       }
       setFaqModalOpen(false)
       faqForm.reset()
-    } catch (e) { toast.error(typeof e === 'string' ? e : e.response?.data?.message || 'Could not save FAQ') }
-    finally { setSaving(false) }
-  }
+    } catch (e) {
+      toast.error(typeof e === 'string' ? e : e.response?.data?.message || 'Could not save FAQ')
+    } finally {
+      setSaving(false)
+    }
+  }, [canManage, dispatch, editFaqTarget, faqForm, saving])
 
-  const onSubmitCat = async (data) => {
+  const onSubmitCat = useCallback(async (data) => {
     if (!canManage || saving) return
     setSaving(true)
     try {
@@ -90,69 +106,160 @@ export default function FAQPage() {
       toast.success('Category created')
       setCatModalOpen(false)
       catForm.reset()
-    } catch (e) { toast.error(typeof e === 'string' ? e : 'Could not save category') }
-    finally { setSaving(false) }
-  }
+    } catch (e) {
+      toast.error(typeof e === 'string' ? e : 'Could not save category')
+    } finally {
+      setSaving(false)
+    }
+  }, [canManage, catForm, dispatch, saving])
 
-  const handleDeleteFaq = (id) => setConfirmModal({ open: true, id })
-  const onConfirmDelete = async () => {
+  const handleDeleteFaq = useCallback((id) => setConfirmModal({ open: true, id }), [])
+
+  const onConfirmDelete = useCallback(async () => {
     if (!canManage || saving) return
     setSaving(true)
-    try { await dispatch(deleteFAQ(confirmModal.id)).unwrap(); toast.success('Deleted') }
-    catch (e) { toast.error(e || 'Failed') }
-    finally { setConfirmModal({ open: false, id: null }); setSaving(false) }
-  }
+    try {
+      await dispatch(deleteFAQ(confirmModal.id)).unwrap()
+      toast.success('FAQ deleted')
+    } catch (e) {
+      toast.error(e || 'Failed to delete FAQ')
+    } finally {
+      setConfirmModal({ open: false, id: null })
+      setSaving(false)
+    }
+  }, [canManage, confirmModal.id, dispatch, saving])
 
-  const faqColumns = [
-    { accessorKey: 'question', header: 'Question' },
-    { accessorKey: 'answer', header: 'Answer', cell: ({ getValue }) => <span className="block max-w-2xl whitespace-pre-wrap break-words">{getValue() || '—'}</span> },
-    { id: 'category', header: 'Category', cell: ({ row }) => row.original.category?.title || '—' },
-    ...(canManage ? [{ id: 'actions', header: '', cell: ({ row }) => (
-      <div className="flex gap-2">
-        <Button size="sm" variant="secondary" onClick={() => openEditFaq(row.original)}>Edit</Button>
-        <Button size="sm" variant="danger" onClick={() => handleDeleteFaq(row.original.id)}>Delete</Button>
-      </div>
-    )}] : []),
-  ]
+  const categoryOptions = useMemo(
+    () => faqCategories.map(c => ({ value: c.id, label: c.title })),
+    [faqCategories]
+  )
 
-  const catColumns = [
-    { accessorKey: 'title', header: 'Title' },
+  const filteredFaqs = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    return faqs.filter(faq =>
+      (!categoryFilter || String(faq.category?.id) === categoryFilter)
+      && (!q || `${faq.question} ${faq.answer}`.toLowerCase().includes(q))
+    )
+  }, [faqs, categoryFilter, search])
+
+  const faqColumns = useMemo(() => [
+    {
+      accessorKey: 'question',
+      header: 'Question',
+      cell: ({ getValue }) => <span className="font-medium text-[#0F172A]">{getValue()}</span>,
+    },
+    {
+      accessorKey: 'answer',
+      header: 'Answer',
+      cell: ({ getValue }) => (
+        <span className="block max-w-2xl whitespace-pre-wrap break-words text-[#475569]">{getValue() || '—'}</span>
+      ),
+    },
+    {
+      id: 'category',
+      header: 'Category',
+      cell: ({ row }) =>
+        row.original.category?.title
+          ? <Badge label={row.original.category.title} variant="primary" dot={false} />
+          : <span className="text-[#94A3B8]">—</span>,
+    },
+    ...(canManage ? [{
+      id: 'actions',
+      header: '',
+      cell: ({ row }) => (
+        <div className="flex items-center justify-end gap-1">
+          <button
+            type="button"
+            onClick={() => openEditFaq(row.original)}
+            title="Edit FAQ"
+            className="grid size-8 place-items-center rounded-full text-[#475569] transition-colors hover:bg-[#EFF6FF] hover:text-[#2563EB]"
+          >
+            <Pencil className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleDeleteFaq(row.original.id)}
+            title="Delete FAQ"
+            className="grid size-8 place-items-center rounded-full text-[#475569] transition-colors hover:bg-[#FEF2F2] hover:text-[#DC2626]"
+          >
+            <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+          </button>
+        </div>
+      ),
+    }] : []),
+  ], [canManage, handleDeleteFaq, openEditFaq])
+
+  const catColumns = useMemo(() => [
+    { accessorKey: 'title', header: 'Title', cell: ({ getValue }) => <span className="font-medium text-[#0F172A]">{getValue()}</span> },
     { accessorKey: 'description', header: 'Description', cell: ({ getValue }) => getValue() || '—' },
-  ]
+  ], [])
 
   return (
     <div>
-      <PageHeader title="FAQs & guidance" subtitle="Answers to common questions about using Grecha. Your organisation’s policies still apply."
-        actions={canManage &&
+      <PageHeader
+        icon={BookOpen}
+        title="FAQs & Knowledge Base"
+        subtitle="Answers to common questions about using Grecha. Your organisation's policies still apply."
+        actions={canManage && (
           <div className="flex gap-2">
-            <Button variant="secondary" onClick={() => { catForm.reset(); setCatModalOpen(true) }}>+ Category</Button>
-            <Button onClick={() => { setEditFaqTarget(null); faqForm.reset(); setFaqModalOpen(true) }}>+ FAQ</Button>
+            <Button variant="secondary" onClick={() => { catForm.reset(); setCatModalOpen(true) }}>
+              <Plus className="h-4 w-4" strokeWidth={2} />
+              <span>Category</span>
+            </Button>
+            <Button onClick={() => { setEditFaqTarget(null); faqForm.reset(); setFaqModalOpen(true) }}>
+              <Plus className="h-4 w-4" strokeWidth={2} />
+              <span>New FAQ</span>
+            </Button>
           </div>
-        } />
-      <div className="flex gap-1 mb-4 border-b border-gray-200">
+        )}
+      />
+
+      <div className="mb-4 flex gap-1 border-b border-[#E2E8F0]">
         {['FAQs', 'Categories'].map(t => (
-          <button key={t} onClick={() => setTab(t)}
-            className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px ${tab === t ? 'border-indigo-600 text-indigo-600' : 'border-transparent text-gray-500 hover:text-gray-700'}`}>
+          <button
+            key={t}
+            type="button"
+            onClick={() => setTab(t)}
+            className={`-mb-px border-b-2 px-4 py-2.5 text-[13.5px] font-medium transition-colors duration-150 ${
+              tab === t
+                ? 'border-[#2563EB] text-[#2563EB]'
+                : 'border-transparent text-[#64748B] hover:text-[#0F172A]'
+            }`}
+          >
             {t}
           </button>
         ))}
       </div>
-      {tab === 'FAQs' && <>
-        <div className="mb-4 flex flex-wrap gap-3">
-          <Input id="faq-search" aria-label="Search questions and answers" placeholder="Search questions and answers…"
-            value={search} onChange={event => setSearch(event.target.value)} />
-          <select aria-label="Filter FAQ category" className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
-            value={categoryFilter} onChange={event => setCategoryFilter(event.target.value)}>
-            <option value="">All categories</option>
-            {faqCategories.map(category => <option key={category.id} value={String(category.id)}>{category.title}</option>)}
-          </select>
-        </div>
-        <DataTable columns={faqColumns} data={faqs.filter(faq =>
-          (!categoryFilter || String(faq.category?.id) === categoryFilter)
-          && (!search.trim() || `${faq.question} ${faq.answer}`.toLowerCase().includes(search.trim().toLowerCase()))
-        )} loading={loading} />
-      </>}
+
+      {tab === 'FAQs' && (
+        <>
+          <div className="mb-4 flex flex-col gap-3 sm:flex-row">
+            <div className="flex-1">
+              <Input
+                id="faq-search"
+                icon={Search}
+                aria-label="Search questions and answers"
+                placeholder="Search questions and answers..."
+                value={search}
+                onChange={event => setSearch(event.target.value)}
+              />
+            </div>
+            <div className="w-full sm:w-56">
+              <Select
+                aria-label="Filter FAQ category"
+                placeholder="All categories"
+                options={categoryOptions}
+                value={categoryFilter}
+                onChange={event => setCategoryFilter(event.target.value)}
+              />
+            </div>
+          </div>
+          <DataTable columns={faqColumns} data={filteredFaqs} loading={loading} />
+        </>
+      )}
+
       {tab === 'Categories' && <DataTable columns={catColumns} data={faqCategories} loading={loading} />}
+
       <ConfirmModal
         open={canManage && confirmModal.open}
         onClose={() => setConfirmModal({ open: false, id: null })}
@@ -162,43 +269,79 @@ export default function FAQPage() {
         confirmLabel="Delete"
         loading={saving}
       />
-      <Modal open={canManage && faqModalOpen} onClose={() => { if (!saving) { setFaqModalOpen(false); setEditFaqTarget(null) } }} title={editFaqTarget ? 'Edit FAQ' : 'Add FAQ'}
-        pendingMessage={saving ? 'Saving FAQ…' : undefined}
+
+      <Modal
+        open={canManage && faqModalOpen}
+        onClose={closeFaqModal}
+        title={editFaqTarget ? 'Edit FAQ' : 'Add FAQ'}
+        subtitle="Published FAQs are searchable in the Help Center."
+        loading={saving}
         footer={
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => { setFaqModalOpen(false); setEditFaqTarget(null) }}>Cancel</Button>
-            <Button onClick={faqForm.handleSubmit(onSubmitFaq)}>{editFaqTarget ? 'Update' : 'Create'}</Button>
+          <div className="flex justify-end gap-2.5">
+            <Button type="button" variant="secondary" onClick={closeFaqModal} disabled={saving}>Cancel</Button>
+            <Button type="button" onClick={faqForm.handleSubmit(onSubmitFaq)} loading={saving}>
+              {editFaqTarget ? 'Update FAQ' : 'Create FAQ'}
+            </Button>
           </div>
-        }>
+        }
+      >
         <div className="space-y-4">
-          <Input label="Question" maxLength={255} error={faqForm.formState.errors.question?.message}
-            {...faqForm.register('question', { required: 'Required' })} />
-          <Select label="Category" placeholder="Select a category" options={faqCategories.map(c => ({ value: c.id, label: c.title }))}
-            {...faqForm.register('categoryId')} />
+          <Input
+            label="Question"
+            required
+            maxLength={255}
+            error={faqForm.formState.errors.question?.message}
+            {...faqForm.register('question', { required: 'Question is required' })}
+          />
+          <Select
+            label="Category"
+            placeholder="Select a category"
+            options={categoryOptions}
+            {...faqForm.register('categoryId')}
+          />
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Answer</label>
-            <textarea className="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              rows={4} maxLength={10000} {...faqForm.register('answer', { required: 'Answer is required' })} />
-            {faqForm.formState.errors.answer && <p className="mt-1 text-xs text-red-600">{faqForm.formState.errors.answer.message}</p>}
+            <label className="mb-1.5 block text-[12.5px] font-medium text-[#334155]">
+              Answer<span className="ml-0.5 text-[#DC2626]">*</span>
+            </label>
+            <textarea
+              className="block w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-[13.5px] text-[#0F172A] transition-all duration-150 hover:border-[#94A3B8] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
+              rows={4}
+              maxLength={10000}
+              {...faqForm.register('answer', { required: 'Answer is required' })}
+            />
+            {faqForm.formState.errors.answer && (
+              <p className="mt-1 text-xs text-[#DC2626]">{faqForm.formState.errors.answer.message}</p>
+            )}
           </div>
         </div>
       </Modal>
 
-      <Modal open={canManage && catModalOpen} onClose={() => { if (!saving) setCatModalOpen(false) }} title="Add FAQ Category"
-        pendingMessage={saving ? 'Saving category…' : undefined}
+      <Modal
+        open={canManage && catModalOpen}
+        onClose={closeCatModal}
+        title="Add FAQ Category"
+        loading={saving}
         footer={
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setCatModalOpen(false)}>Cancel</Button>
-            <Button onClick={catForm.handleSubmit(onSubmitCat)}>Create</Button>
+          <div className="flex justify-end gap-2.5">
+            <Button type="button" variant="secondary" onClick={closeCatModal} disabled={saving}>Cancel</Button>
+            <Button type="button" onClick={catForm.handleSubmit(onSubmitCat)} loading={saving}>Create</Button>
           </div>
-        }>
+        }
+      >
         <div className="space-y-4">
-          <Input label="Title" error={catForm.formState.errors.title?.message}
-            {...catForm.register('title', { required: 'Required' })} />
+          <Input
+            label="Title"
+            required
+            error={catForm.formState.errors.title?.message}
+            {...catForm.register('title', { required: 'Title is required' })}
+          />
           <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1">Description</label>
-            <textarea className="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-              rows={2} {...catForm.register('description')} />
+            <label className="mb-1.5 block text-[12.5px] font-medium text-[#334155]">Description</label>
+            <textarea
+              className="block w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-[13.5px] text-[#0F172A] transition-all duration-150 hover:border-[#94A3B8] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
+              rows={2}
+              {...catForm.register('description')}
+            />
           </div>
         </div>
       </Modal>

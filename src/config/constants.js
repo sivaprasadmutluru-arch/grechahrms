@@ -1,6 +1,6 @@
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api'
 
-export const APP_NAME = 'GRECHA.AI'
+export const APP_NAME = 'GrechaHR'
 
 export const ROLES = {
   SUPER_ADMIN: 'SUPER_ADMIN',
@@ -9,7 +9,7 @@ export const ROLES = {
   CEO: 'CEO',                              // Company-wide executive role
   COMPANY_MANAGER: 'COMPANY_MANAGER',
   ACCOUNTS_MANAGER: 'ACCOUNTS_MANAGER',
-  PLATFORM_SUPER_ADMIN: 'PLATFORM_SUPER_ADMIN',  // Prabha Tech internal
+  PLATFORM_SUPER_ADMIN: 'PLATFORM_SUPER_ADMIN',  // Platform internal
   ENTERPRISE_ADMIN: 'ENTERPRISE_ADMIN',            // Head Office / Company Admin
   BRANCH_ADMIN: 'BRANCH_ADMIN',                   // Branch-level admin
   HR_MANAGER: 'HR_MANAGER',                        // HR at head office or branch

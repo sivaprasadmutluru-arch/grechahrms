@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { useForm } from 'react-hook-form'
-import toast from 'react-hot-toast'
+import { toast } from 'react-hot-toast'
 import { changeUsername, changePassword } from './authSlice'
 import { fetch2FAStatus, setup2FA, verify2FA, disable2FA, resetSetup, selectTwoFactor } from './twoFactorSlice'
 import useAuth from '../../hooks/useAuth'
@@ -47,7 +47,7 @@ export function ChangePasswordForm() {
   const onSubmit = async (data) => {
     const res = await dispatch(changePassword({ currentPassword: data.currentPassword, newPassword: data.newPassword }))
     if (res.error) { toast.error(res.payload); return }
-    toast.success('Password updated')
+    toast.success('Password updated. Please sign in again on all devices.')
     reset()
   }
 

@@ -1,9 +1,7 @@
-import { MapPinIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline'
+import { MapPin, AlertTriangle } from 'lucide-react'
 import Modal from './Modal'
+import Button from './Button'
 
-// The OS-level "location services" fix lives in a different place on every platform, so the
-// blocked-screen instructions need to match the device the employee is actually punching in
-// from — a Mac System Settings path is useless noise on an Android phone.
 function detectPlatform() {
   const ua = navigator.userAgent || ''
   if (/Android/i.test(ua)) return 'android'
@@ -21,13 +19,6 @@ const LOCATION_SERVICES_HELP = {
   other: "Check your device's location settings and make sure this browser is allowed to use them.",
 }
 
-// Mirrors the permission flow mobile apps use: a rationale screen before the native prompt, and
-// a "here's how to fix it" screen for any failure after that — blocked site permission, OS
-// location services off, or no signal. Browsers won't let a page distinguish these precisely or
-// deep-link into OS/browser settings, so the fix screen just lists every place location can be
-// blocked and lets the specific error message (top) narrow it down. The per-site case still
-// auto-advances via the caller's Permissions-API `onchange` listener; the others need the
-// manual retry since there's no browser event for an OS Location Services change.
 export default function LocationPermissionModal({ phase, busy, reason, onAllow, onRetry, onCancel }) {
   const open = phase === 'prompt' || phase === 'blocked'
   const isBlocked = phase === 'blocked'
@@ -35,62 +26,65 @@ export default function LocationPermissionModal({ phase, busy, reason, onAllow, 
   const isTouch = platform === 'android' || platform === 'ios'
 
   return (
-    <Modal open={open} onClose={onCancel} title="Location Access Required" size="sm">
+    <Modal
+      open={open}
+      onClose={onCancel}
+      title="Location Access Required"
+      size="sm"
+      loading={busy}
+      footer={
+        <div className="flex justify-end gap-2.5">
+          <Button type="button" variant="secondary" onClick={onCancel} disabled={busy}>
+            Cancel
+          </Button>
+          {isBlocked ? (
+            <Button type="button" onClick={onRetry} loading={busy}>
+              {busy ? 'Checking...' : 'Try Again'}
+            </Button>
+          ) : (
+            <Button type="button" onClick={onAllow} loading={busy}>
+              {busy ? 'Requesting...' : 'Allow Location'}
+            </Button>
+          )}
+        </div>
+      }
+    >
       <div className="space-y-4">
         <div className="flex items-start gap-3">
-          <div className={`flex-shrink-0 h-10 w-10 rounded-full flex items-center justify-center ${isBlocked ? 'bg-red-50' : 'bg-indigo-50'}`}>
+          <div className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full ring-1 ${isBlocked ? 'bg-[#FEF2F2] text-[#DC2626] ring-[#FECACA]' : 'bg-[#EFF6FF] text-[#2563EB] ring-[#DBEAFE]'}`}>
             {isBlocked
-              ? <ExclamationTriangleIcon className="h-5 w-5 text-red-500" />
-              : <MapPinIcon className="h-5 w-5 text-indigo-600" />}
+              ? <AlertTriangle className="h-5 w-5" strokeWidth={1.75} />
+              : <MapPin className="h-5 w-5" strokeWidth={1.75} />}
           </div>
-          <p className="text-sm text-gray-600">
+          <p className="text-[13.5px] leading-relaxed text-[#475569]">
             {isBlocked
               ? (reason || "We couldn't get your location, so we can't record where you clock in and out.")
-              : 'HRMS Pro needs your location to record where you clock in and out. Your browser will ask you to confirm.'}
+              : 'GrechaHR needs your location to record where you clock in and out. Your browser will ask you to confirm.'}
           </p>
         </div>
 
         {isBlocked && (
-          <div className="bg-gray-50 rounded-xl p-4 text-sm text-gray-600 space-y-3">
+          <div className="space-y-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 text-[13px] text-[#475569]">
             <div>
-              <p className="font-medium text-gray-800">1. Site permission</p>
-              <p>
-                {isTouch ? 'Tap' : 'Click'} the lock or info icon next to the address bar and set "Location" to Allow.
+              <p className="font-semibold text-[#0F172A]">1. Site permission</p>
+              <p className="mt-0.5">
+                {isTouch ? 'Tap' : 'Click'} the lock or info icon next to the address bar and set &quot;Location&quot; to Allow.
               </p>
             </div>
             <div>
-              <p className="font-medium text-gray-800">2. Your device's location settings</p>
-              <p>{LOCATION_SERVICES_HELP[platform]}</p>
+              <p className="font-semibold text-[#0F172A]">2. Your device&apos;s location settings</p>
+              <p className="mt-0.5">{LOCATION_SERVICES_HELP[platform]}</p>
             </div>
             <div>
-              <p className="font-medium text-gray-800">3. Connection</p>
-              <p>{platform === 'android' || platform === 'ios' ? 'Make sure Wi-Fi or mobile data is on for a faster, more accurate fix.' : 'Make sure Wi-Fi is on — desktop browsers use it to estimate your position.'}</p>
+              <p className="font-semibold text-[#0F172A]">3. Connection</p>
+              <p className="mt-0.5">
+                {platform === 'android' || platform === 'ios'
+                  ? 'Make sure Wi-Fi or mobile data is on for a faster, more accurate fix.'
+                  : 'Make sure Wi-Fi is on — desktop browsers use it to estimate your position.'}
+              </p>
             </div>
           </div>
         )}
-
-        <div className="flex justify-end gap-2 pt-2">
-          <button onClick={onCancel} className="px-4 py-2 text-sm font-medium text-gray-600 hover:text-gray-800">
-            Cancel
-          </button>
-          {isBlocked ? (
-            <button
-              onClick={onRetry}
-              disabled={busy}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition-colors disabled:opacity-50"
-            >
-              {busy ? 'Checking…' : 'Try again'}
-            </button>
-          ) : (
-            <button
-              onClick={onAllow}
-              disabled={busy}
-              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition-colors disabled:opacity-50"
-            >
-              {busy ? 'Requesting…' : 'Allow Location'}
-            </button>
-          )}
-        </div>
       </div>
     </Modal>
   )

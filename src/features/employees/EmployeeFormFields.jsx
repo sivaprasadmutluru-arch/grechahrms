@@ -1,6 +1,8 @@
-import { useRef } from 'react'
+import { memo, useCallback, useMemo, useRef } from 'react'
+import { Camera, KeyRound, User, Briefcase, MapPin, PhoneCall, CreditCard } from 'lucide-react'
 import Input from '../../components/common/Input'
 import Select from '../../components/common/Select'
+import PositionAssignments from './PositionAssignments'
 
 const EMPLOYEE_TYPES = [
   { value: 'FULL_TIME', label: 'Full Time' },
@@ -35,22 +37,29 @@ const ACCESS_SCOPE_OPTIONS = [
   { value: 'ENTERPRISE',  label: 'Enterprise (all)' },
 ]
 
-/**
- * Shared form fields for creating and editing an employee.
- *
- * Props:
- *   register, errors  — from react-hook-form
- *   isEdit            — true when editing an existing employee
- *   canSelectCompany  — show company dropdown (platform/enterprise admin)
- *   assignableRoles   — role options for create form
- *   companyOptions, departmentOptions, jobPositionOptions,
- *   jobRoleOptions, workTypeOptions, shiftOptions,
- *   reportingManagerOptions — dropdown option arrays
- */
+const WAGE_TYPE_OPTIONS = [
+  { value: 'MONTHLY', label: 'Monthly' },
+  { value: 'HOURLY',  label: 'Hourly' },
+  { value: 'DAILY',   label: 'Daily' },
+]
+
 export { EMPLOYEE_TYPES, GENDERS, MARITAL_STATUSES, STATUS_OPTIONS, ACCESS_SCOPE_OPTIONS }
 
-export default function EmployeeFormFields({
+function SectionHeader({ icon: Icon, title }) {
+  return (
+    <div className="flex items-center gap-2 border-b border-[#E2E8F0] pb-2 pt-2">
+      <div className="flex h-6 w-6 items-center justify-center rounded-md bg-[#EFF6FF] text-[#2563EB]">
+        <Icon className="h-3.5 w-3.5" strokeWidth={1.9} />
+      </div>
+      <h3 className="text-[12px] font-semibold uppercase tracking-[0.07em] text-[#475569]">{title}</h3>
+    </div>
+  )
+}
+
+function EmployeeFormFields({
   register,
+  control,
+  setValue,
   errors,
   isEdit,
   canSelectCompany,
@@ -67,213 +76,225 @@ export default function EmployeeFormFields({
 }) {
   const photoInputRef = useRef()
 
-  return (
-    <div className="space-y-4">
+  const triggerPhotoPicker = useCallback(() => {
+    photoInputRef.current?.click()
+  }, [])
 
+  const handleFileChange = useCallback((e) => {
+    onPhotoChange?.(e.target.files?.[0] || null)
+  }, [onPhotoChange])
+
+  const genderSelectOptions = useMemo(() => [{ value: '', label: 'Select...' }, ...GENDERS], [])
+  const maritalSelectOptions = useMemo(() => [{ value: '', label: 'None' }, ...MARITAL_STATUSES], [])
+  const empTypeSelectOptions = useMemo(() => [{ value: '', label: 'Select...' }, ...EMPLOYEE_TYPES], [])
+  const roleSelectOptions = useMemo(() => [{ value: '', label: 'None' }, ...assignableRoles], [assignableRoles])
+  const accessScopeSelectOptions = useMemo(() => [{ value: '', label: 'None' }, ...ACCESS_SCOPE_OPTIONS], [])
+  const deptSelectOptions = useMemo(() => [{ value: '', label: 'None' }, ...departmentOptions], [departmentOptions])
+  const posSelectOptions = useMemo(() => [{ value: '', label: 'None' }, ...jobPositionOptions], [jobPositionOptions])
+  const jobRoleSelectOptions = useMemo(() => [{ value: '', label: 'None' }, ...jobRoleOptions], [jobRoleOptions])
+  const workTypeSelectOptions = useMemo(() => [{ value: '', label: 'None' }, ...workTypeOptions], [workTypeOptions])
+  const shiftSelectOptions = useMemo(() => [{ value: '', label: 'None' }, ...shiftOptions], [shiftOptions])
+  const managerSelectOptions = useMemo(() => [{ value: '', label: 'None' }, ...reportingManagerOptions], [reportingManagerOptions])
+
+  return (
+    <div className="space-y-5">
       {/* Photo picker */}
-      <div className="flex items-center gap-4">
-        <div
-          className="w-16 h-16 rounded-full bg-gray-100 border-2 border-dashed border-gray-300 flex items-center justify-center overflow-hidden flex-shrink-0 cursor-pointer hover:border-indigo-400 transition-colors"
-          onClick={() => photoInputRef.current?.click()}
+      <div className="flex items-center gap-4 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
+        <button
+          type="button"
+          className="group relative flex h-16 w-16 flex-shrink-0 cursor-pointer items-center justify-center overflow-hidden rounded-full border-2 border-dashed border-[#CBD5E1] bg-white transition-colors hover:border-[#2563EB]"
+          onClick={triggerPhotoPicker}
+          aria-label="Upload employee photo"
         >
           {photoPreview ? (
-            <img src={photoPreview} alt="Preview" className="w-full h-full object-cover" />
+            <img src={photoPreview} alt="Preview" className="h-full w-full object-cover" />
           ) : (
-            <svg className="w-6 h-6 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
-            </svg>
+            <User className="h-6 w-6 text-[#94A3B8] transition-colors group-hover:text-[#2563EB]" strokeWidth={1.75} />
           )}
-        </div>
+          <span className="absolute inset-0 flex items-center justify-center bg-slate-900/40 text-white opacity-0 transition-opacity group-hover:opacity-100">
+            <Camera className="h-4 w-4" strokeWidth={2} />
+          </span>
+        </button>
         <div>
           <button
             type="button"
-            onClick={() => photoInputRef.current?.click()}
-            className="text-sm font-medium text-indigo-600 hover:text-indigo-700"
+            onClick={triggerPhotoPicker}
+            className="text-[13.5px] font-semibold text-[#2563EB] transition-colors hover:text-[#1D4ED8]"
           >
-            {photoPreview ? 'Change photo' : 'Upload photo'}
+            {photoPreview ? 'Change profile photo' : 'Upload profile photo'}
           </button>
-          <p className="text-xs text-gray-400 mt-0.5">JPG, PNG up to 5MB</p>
+          <p className="mt-0.5 text-xs text-[#64748B]">JPG or PNG, up to 5MB</p>
         </div>
         <input
           ref={photoInputRef}
           type="file"
           accept="image/*"
           className="hidden"
-          onChange={e => onPhotoChange?.(e.target.files[0] || null)}
+          onChange={handleFileChange}
         />
       </div>
 
-      {/* Employee ID */}
-      <div className="grid grid-cols-2 gap-3">
-        <Input
-          label="Employee ID"
-          placeholder="Auto-generated if left blank"
-          {...register('badgeId')}
-        />
-        <Select
-          label="Status"
-          options={STATUS_OPTIONS}
-          {...register('isActive')}
-        />
-      </div>
+      {/* Identity & Personal */}
+      <div className="space-y-3.5">
+        <SectionHeader icon={User} title="Identity & Personal Details" />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Input
+            label="Employee ID"
+            placeholder="Auto-generated if left blank"
+            {...register('badgeId')}
+          />
+          <Select label="Status" options={STATUS_OPTIONS} {...register('isActive')} />
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Input
+            label="First Name"
+            required
+            error={errors.firstName?.message}
+            {...register('firstName', { required: 'First name is required' })}
+          />
+          <Input label="Last Name" {...register('lastName')} />
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Input label="Email" type="email" {...register('email')} />
+          <Input label="Phone" {...register('phone')} />
+        </div>
 
-      {/* Name */}
-      <div className="grid grid-cols-2 gap-3">
-        <Input label="First Name" error={errors.firstName?.message}
-          {...register('firstName', { required: 'Required' })} />
-        <Input label="Last Name" {...register('lastName')} />
-      </div>
-
-      {/* Contact */}
-      <div className="grid grid-cols-2 gap-3">
-        <Input label="Email" type="email" {...register('email')} />
-        <Input label="Phone" {...register('phone')} />
-      </div>
-
-      {isEdit && (
-        <div className="rounded-lg border border-amber-200 bg-amber-50/60 p-3 space-y-3">
-          <div>
-            <p className="text-sm font-semibold text-amber-900">Reset login password</p>
-            <p className="mt-0.5 text-xs text-amber-800">Optional. The employee will be required to change this temporary password after signing in.</p>
+        {isEdit && (
+          <div className="space-y-3 rounded-xl border border-[#FDE68A] bg-[#FFFBEB]/80 p-3.5">
+            <div className="flex items-start gap-2.5">
+              <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#FEF3C7] text-[#B45309]">
+                <KeyRound className="h-3.5 w-3.5" strokeWidth={2} />
+              </div>
+              <div>
+                <p className="text-[13px] font-semibold text-[#92400E]">Reset login password</p>
+                <p className="mt-0.5 text-xs text-[#B45309]">
+                  Optional. The employee will be prompted to change this temporary password after signing in.
+                </p>
+              </div>
+            </div>
+            <Input
+              label="New login password"
+              type="password"
+              autoComplete="new-password"
+              placeholder="Minimum 8 characters"
+              error={errors.password?.message}
+              {...register('password', { minLength: { value: 8, message: 'Use at least 8 characters' } })}
+            />
           </div>
-          <Input label="New login password" type="password" autoComplete="new-password"
-            error={errors.password?.message}
-            {...register('password', { minLength: { value: 8, message: 'Use at least 8 characters' } })} />
+        )}
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Select label="Gender" options={genderSelectOptions} {...register('gender')} />
+          <Select label="Marital Status" options={maritalSelectOptions} {...register('maritalStatus')} />
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Input label="Date of Birth" type="date" {...register('dateOfBirth')} />
+          <Input label="Nationality" {...register('nationality')} />
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Input label="Country of Birth" {...register('countryOfBirth')} />
+          <Input label="Place of Birth" {...register('placeOfBirth')} />
+        </div>
+      </div>
+
+      {/* Employment & Org */}
+      <div className="space-y-3.5">
+        <SectionHeader icon={Briefcase} title="Employment & Organisation" />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Input label="Date of Joining" type="date" {...register('dateJoining')} />
+          <Select label="Employee Type" options={empTypeSelectOptions} {...register('employeeType')} />
+        </div>
+
+        {!isEdit && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Select label="Role" options={roleSelectOptions} {...register('role')} />
+            <Select label="Access Scope" options={accessScopeSelectOptions} {...register('accessScope')} />
+          </div>
+        )}
+
+        {canSelectCompany && (
+          <Select
+            label="Branch / Company"
+            required
+            options={companyOptions}
+            placeholder="Select organization / branch..."
+            error={errors.companyId?.message}
+            {...register('companyId', { required: 'Branch / Company is required' })}
+            onChange={event => {
+              register('companyId').onChange(event)
+              setValue('jobPositionId', '')
+              setValue('additionalPositionIds', [])
+            }}
+          />
+        )}
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Select label="Department" options={deptSelectOptions} {...register('departmentId')} />
+        </div>
+        <PositionAssignments control={control} register={register} options={jobPositionOptions} />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Select label="Work Type" options={workTypeSelectOptions} {...register('workTypeId')} />
+          <Select label="Shift" options={shiftSelectOptions} {...register('shiftId')} />
+        </div>
+        <Select label="Reporting Manager" options={managerSelectOptions} {...register('reportingManagerId')} />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <Input label="Qualification" {...register('qualification')} />
+          <Input label="Experience (yrs)" type="number" {...register('experience')} />
+          <Input label="Children" type="number" {...register('children')} />
+        </div>
+      </div>
+
+      {/* Create-only Salary & Contract */}
+      {!isEdit && (
+        <div className="space-y-3.5">
+          <SectionHeader icon={CreditCard} title="Salary & Contract" />
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Select label="Wage Type" options={WAGE_TYPE_OPTIONS} {...register('wageType')} />
+            <Input label="Contract End Date" type="date" {...register('contractEndDate')} />
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Input label="Basic Pay" type="number" placeholder="e.g. 5000" {...register('basicPay')} />
+            <Input label="Housing Allowance" type="number" placeholder="e.g. 1000" {...register('housingAllowance')} />
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Input label="Transport Allowance" type="number" placeholder="e.g. 500" {...register('transportAllowance')} />
+            <Input label="Other Allowance" type="number" placeholder="e.g. 200" {...register('otherAllowance')} />
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Input label="Total Salary" type="number" placeholder="Sum of all components" {...register('totalSalary')} />
+            <Input label="Salary Per Hour" type="number" placeholder="e.g. 25" {...register('salaryPerHour')} />
+          </div>
         </div>
       )}
 
-      {/* Personal */}
-      <div className="grid grid-cols-2 gap-3">
-        <Select label="Gender"
-          options={[{ value: '', label: 'Select...' }, ...GENDERS]}
-          {...register('gender')} />
-        <Select label="Marital Status"
-          options={[{ value: '', label: 'None' }, ...MARITAL_STATUSES]}
-          {...register('maritalStatus')} />
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <Input label="Date of Birth" type="date" {...register('dateOfBirth')} />
-        <Input label="Nationality" {...register('nationality')} />
-      </div>
-      <div className="grid grid-cols-2 gap-3">
-        <Input label="Country of Birth" {...register('countryOfBirth')} />
-        <Input label="Place of Birth" {...register('placeOfBirth')} />
-      </div>
-
-      {/* Work */}
-      <div className="grid grid-cols-2 gap-3">
-        <Input label="Date of Joining" type="date" {...register('dateJoining')} />
-        <Select label="Employee Type"
-          options={[{ value: '', label: 'Select...' }, ...EMPLOYEE_TYPES]}
-          {...register('employeeType')} />
+      {/* Work Contact & Address */}
+      <div className="space-y-3.5">
+        <SectionHeader icon={MapPin} title="Work Contact & Address" />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Input label="Work Email" type="email" {...register('workEmail')} />
+          <Input label="Work Phone" {...register('workPhone')} />
+        </div>
+        <Input label="Permanent Address" {...register('permanentAddress')} />
+        <Input label="Current Address" {...register('currentAddress')} />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
+          <Input label="Country" {...register('country')} />
+          <Input label="State" {...register('state')} />
+          <Input label="City" {...register('city')} />
+          <Input label="ZIP Code" {...register('zip')} />
+        </div>
       </div>
 
-      {/* Create-only: role, access scope, and full contract/salary fields */}
-      {!isEdit && (
-        <>
-          <div className="grid grid-cols-2 gap-3">
-            <Select label="Role"
-              options={[{ value: '', label: 'None' }, ...assignableRoles]}
-              {...register('role')} />
-            <Select label="Access Scope"
-              options={[{ value: '', label: 'None' }, ...ACCESS_SCOPE_OPTIONS]}
-              {...register('accessScope')} />
-          </div>
-
-          {/* Salary / Contract */}
-          <div className="pt-1">
-            <p className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">Salary &amp; Contract</p>
-            <div className="grid grid-cols-2 gap-3">
-              <Select
-                label="Wage Type"
-                options={[
-                  { value: 'MONTHLY', label: 'Monthly' },
-                  { value: 'HOURLY',  label: 'Hourly' },
-                  { value: 'DAILY',   label: 'Daily' },
-                ]}
-                {...register('wageType')}
-              />
-              <Input label="Contract End Date" type="date" {...register('contractEndDate')} />
-            </div>
-            <div className="grid grid-cols-2 gap-3 mt-3">
-              <Input label="Basic Pay" type="number" placeholder="e.g. 5000" {...register('basicPay')} />
-              <Input label="Housing Allowance" type="number" placeholder="e.g. 1000" {...register('housingAllowance')} />
-            </div>
-            <div className="grid grid-cols-2 gap-3 mt-3">
-              <Input label="Transport Allowance" type="number" placeholder="e.g. 500" {...register('transportAllowance')} />
-              <Input label="Other Allowance" type="number" placeholder="e.g. 200" {...register('otherAllowance')} />
-            </div>
-            <div className="grid grid-cols-2 gap-3 mt-3">
-              <Input label="Total Salary" type="number" placeholder="Sum of all components" {...register('totalSalary')} />
-              <Input label="Salary Per Hour" type="number" placeholder="e.g. 25" {...register('salaryPerHour')} />
-            </div>
-          </div>
-        </>
-      )}
-
-      {/* Company (platform/enterprise admin only) — placeholder is required, not cosmetic:
-          without it a <select> with no matching option silently renders as whichever
-          company happens to be first in the list, which would defeat the "no default"
-          guard in EmployeesPage and could submit the wrong company without any visible
-          sign that nothing was actually chosen. */}
-      {canSelectCompany && (
-        <Select label="Branch / Company" options={companyOptions}
-          placeholder="Select organization / branch..."
-          error={errors.companyId?.message}
-          {...register('companyId', { required: 'Required' })} />
-      )}
-
-      {/* Org structure */}
-      <Select label="Department"
-        options={[{ value: '', label: 'None' }, ...departmentOptions]}
-        {...register('departmentId')} />
-      <Select label="Job Position"
-        options={[{ value: '', label: 'None' }, ...jobPositionOptions]}
-        {...register('jobPositionId')} />
-      <Select label="Job Role"
-        options={[{ value: '', label: 'None' }, ...jobRoleOptions]}
-        {...register('jobRoleId')} />
-      <Select label="Work Type"
-        options={[{ value: '', label: 'None' }, ...workTypeOptions]}
-        {...register('workTypeId')} />
-      <Select label="Shift"
-        options={[{ value: '', label: 'None' }, ...shiftOptions]}
-        {...register('shiftId')} />
-      <Select label="Reporting Manager"
-        options={[{ value: '', label: 'None' }, ...reportingManagerOptions]}
-        {...register('reportingManagerId')} />
-
-      {/* Professional */}
-      <div className="grid grid-cols-2 gap-3">
-        <Input label="Qualification" {...register('qualification')} />
-        <Input label="Experience (years)" type="number" {...register('experience')} />
+      {/* Emergency Contact */}
+      <div className="space-y-3.5">
+        <SectionHeader icon={PhoneCall} title="Emergency Contact" />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Input label="Contact Name" {...register('emergencyContactName')} />
+          <Input label="Contact Number" {...register('emergencyContact')} />
+        </div>
+        <Input label="Relationship" {...register('emergencyContactRelation')} />
       </div>
-      <div className="grid grid-cols-2 gap-3">
-        <Input label="Children" type="number" {...register('children')} />
-      </div>
-
-      {/* Work contact */}
-      <div className="grid grid-cols-2 gap-3">
-        <Input label="Work Email" type="email" {...register('workEmail')} />
-        <Input label="Work Phone" {...register('workPhone')} />
-      </div>
-
-      {/* Address */}
-      <Input label="Permanent Address" {...register('permanentAddress')} />
-      <Input label="Current Address" {...register('currentAddress')} />
-      <div className="grid grid-cols-3 gap-3">
-        <Input label="Country" {...register('country')} />
-        <Input label="State" {...register('state')} />
-        <Input label="City" {...register('city')} />
-      </div>
-      <Input label="ZIP Code" {...register('zip')} />
-
-      {/* Emergency contact */}
-      <div className="grid grid-cols-2 gap-3">
-        <Input label="Emergency Contact Name" {...register('emergencyContactName')} />
-        <Input label="Emergency Contact Number" {...register('emergencyContact')} />
-      </div>
-      <Input label="Emergency Contact Relation" {...register('emergencyContactRelation')} />
     </div>
   )
 }
+
+export default memo(EmployeeFormFields)

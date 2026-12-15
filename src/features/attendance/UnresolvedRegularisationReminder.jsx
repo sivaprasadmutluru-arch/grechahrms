@@ -8,6 +8,7 @@ import {
 } from './regularisationSlice'
 import Modal from '../../components/common/Modal'
 import Button from '../../components/common/Button'
+import TimePicker from '../../components/common/TimePicker'
 import { formatDate } from '../../utils/formatters'
 
 const SESSION_DISMISS_KEY = 'regReminderDismissedAt'
@@ -29,7 +30,7 @@ export default function UnresolvedRegularisationReminder({ suspended = false }) 
   const loading = useSelector(selectRegLoading)
   const [dismissed, setDismissed] = useState(() => !!sessionStorage.getItem(SESSION_DISMISS_KEY))
   const [selected, setSelected] = useState(null)
-  const { register, handleSubmit, watch, reset, formState: { errors } } = useForm()
+  const { register, handleSubmit, watch, setValue, reset, formState: { errors } } = useForm()
   const selectedType = watch('requestType')
 
   useEffect(() => {
@@ -130,13 +131,21 @@ export default function UnresolvedRegularisationReminder({ suspended = false }) 
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Requested Check In</label>
-                <input type="time" {...register('requestedCheckIn')}
-                  className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500" />
+                <input type="hidden" {...register('requestedCheckIn')} />
+                <TimePicker
+                  value={watch('requestedCheckIn') || ''}
+                  onChange={val => setValue('requestedCheckIn', val, { shouldDirty: true })}
+                  placeholder="Select check-in time"
+                />
               </div>
               <div>
                 <label className="block text-sm font-medium text-gray-700 mb-1">Requested Check Out</label>
-                <input type="time" {...register('requestedCheckOut')}
-                  className="w-full border border-gray-300 rounded px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-indigo-500" />
+                <input type="hidden" {...register('requestedCheckOut')} />
+                <TimePicker
+                  value={watch('requestedCheckOut') || ''}
+                  onChange={val => setValue('requestedCheckOut', val, { shouldDirty: true })}
+                  placeholder="Select check-out time"
+                />
               </div>
             </div>
           )}

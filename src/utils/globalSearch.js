@@ -4,6 +4,7 @@ const aliases = {
  '/attendance/regularisation': 'regularization missed punch correction',
  '/attendance/report-schedules': 'scheduled email reports automation',
  '/attendance/my-team': 'team members attendance',
+ '/attendance/employee-history': 'individual employee attendance history monthly yearly calendar locations punches export',
  '/shift-schedules': 'shift timings roster schedule',
  '/leave': 'leave leaves vacation absence apply',
  '/leave/balance': 'remaining available entitlement balance',

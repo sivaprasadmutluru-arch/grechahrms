@@ -1,23 +1,37 @@
 import { useEffect, useState, useMemo } from 'react'
+import { Link } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
+import {
+  ArrowUpRight,
+  Building2,
+  ChevronDown,
+  Maximize2,
+  Minimize2,
+  Network,
+  Search,
+  Users,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from 'lucide-react'
 import { fetchOrgChart } from './employeesSlice'
 import { selectPlatformCompanies } from '../platform/platformSlice'
 import useAuth from '../../hooks/useAuth'
-import { API_BASE_URL } from '../../config/constants'
-
-// ─── Colour palette (one per department, consistent within a session) ─────────
+import Avatar from '../../components/common/Avatar'
+import Modal from '../../components/common/Modal'
+import {PositionBadges, positionNames} from './PositionAssignments'
 
 const PALETTE = [
-  '#4f8142', '#1b5c78', '#654b78', '#a12b3c',
-  '#10b981', '#3b82f6', '#ef4444', '#14b8a6',
-  '#f97316', '#06b6d4', '#84cc16', '#a855f7',
+  '#2563EB', '#0D9488', '#7C3AED', '#EA580C',
+  '#059669', '#0284C7', '#DB2777', '#4F46E5',
+  '#CA8A04', '#0891B2', '#65A30D', '#9333EA',
 ]
 
 const _colorCache = {}
 let _colorIdx = 0
 
 function deptColor(dept) {
-  if (!dept) return '#a12b3c'
+  if (!dept) return '#2563EB'
   if (!_colorCache[dept]) {
     _colorCache[dept] = PALETTE[_colorIdx % PALETTE.length]
     _colorIdx++
@@ -25,42 +39,36 @@ function deptColor(dept) {
   return _colorCache[dept]
 }
 
-function initials(name) {
-  if (!name?.trim()) return '?'
-  return name.trim().split(/\s+/).map(w => w[0]).slice(0, 2).join('').toUpperCase()
-}
-
-// ─── Tree helpers ─────────────────────────────────────────────────────────────
-
 function countNodes(node) {
-  return 1 + (node.children || []).reduce((s, c) => s + countNodes(c), 0)
+  if (!node) return 0
+  const self = node.isDepartment || node.id === 'company' ? 0 : 1
+  return self + (node.children || []).reduce((s, c) => s + countNodes(c), 0)
 }
 
 function collectDepts(node, set = new Set()) {
-  if (node.department) set.add(node.department)
-  ;(node.children || []).forEach(c => collectDepts(c, set))
+  if (node?.department) set.add(node.department)
+  ;(node?.children || []).forEach(c => collectDepts(c, set))
   return set
 }
 
-function nodeMatches(node, q) {
+function nodeMatches(node, q, deptFilter) {
+  if (deptFilter && (node.department || '') !== deptFilter) return false
+  if (!q) return true
   return (
     (node.name || '').toLowerCase().includes(q) ||
-    (node.position || '').toLowerCase().includes(q) ||
-    (node.department || '').toLowerCase().includes(q)
-    || (node.jobRole || '').toLowerCase().includes(q)
-    || (node.accessRoles || []).some(role => role.toLowerCase().replaceAll('_', ' ').includes(q))
+    positionNames(node).toLowerCase().includes(q) ||
+    (node.department || '').toLowerCase().includes(q) ||
+    (node.jobRole || '').toLowerCase().includes(q) ||
+    (node.accessRoles || []).some(role => role.toLowerCase().replaceAll('_', ' ').includes(q))
   )
 }
 
-function filterTree(node, q) {
-  if (!q) return node
-  const kids = (node.children || []).map(c => filterTree(c, q)).filter(Boolean)
-  return nodeMatches(node, q) || kids.length > 0 ? { ...node, children: kids } : null
+function filterTree(node, q, deptFilter) {
+  if (!q && !deptFilter) return node
+  const kids = (node.children || []).map(c => filterTree(c, q, deptFilter)).filter(Boolean)
+  return nodeMatches(node, q, deptFilter) || kids.length > 0 ? { ...node, children: kids } : null
 }
 
-// A department-first view is deliberately visual only.  It keeps the org chart
-// easy to read for companies that have not finished assigning every employee's
-// reporting manager, without changing leave approval or reporting data.
 function flattenEmployees(nodes, result = []) {
   ;(nodes || []).forEach(node => {
     if (!node.isDepartment && node.id !== 'company') result.push({ ...node, children: [] })
@@ -70,176 +78,153 @@ function flattenEmployees(nodes, result = []) {
 }
 
 function executiveRank(employee) {
-  const label = `${employee.position || ''} ${employee.jobRole || ''} ${(employee.accessRoles || []).join(' ')}`.toUpperCase()
-  if (label.includes('CEO')) return 0
-  if (label.includes('COO')) return 1
+  const label = positionNames(employee).toUpperCase()
+  if (label.includes('CEO') || label.includes('MANAGING DIRECTOR') || label.includes('FOUNDER')) return 0
+  if (label.includes('COO') || label.includes('SR. PARTNER') || label.includes('DIRECTOR')) return 1
   return 2
 }
 
-function buildDepartmentFirstChart(nodes, companyName) {
+function buildDepartmentView(nodes, companyName) {
   const employees = flattenEmployees(nodes)
-  const managementEmployees = employees.filter(employee => (employee.department || '').trim().toUpperCase() === 'MANAGEMENT')
-    .sort((a, b) => executiveRank(a) - executiveRank(b) || (a.name || '').localeCompare(b.name || ''))
-  const ceo = managementEmployees.find(employee => executiveRank(employee) === 0)
-  const coo = managementEmployees.find(employee => executiveRank(employee) === 1)
-  const otherManagement = managementEmployees.filter(employee => employee.id !== ceo?.id && employee.id !== coo?.id)
-  const order = ['ACCOUNTS', 'ADMIN', 'BUSINESS DEVELOPMENT', 'GENERAL', 'MOTOR', 'MEDICAL', 'SALES', 'SALES ADMIN', 'LEAD GEN']
-  const departmentNodes = order.map(department => ({
-    id: `department-root-${department}`,
-    name: department.replace(/\b\w/g, letter => letter.toUpperCase()),
-    department,
-    isDepartment: true,
-    children: employees.filter(employee => (employee.department || '').trim().toUpperCase() === department)
-      .sort((a, b) => (a.name || '').localeCompare(b.name || '')),
-  }))
-  // CEO and COO are the only executive chain.  Every department belongs on
-  // the next level as a sibling, so the chart stays wide/horizontal rather
-  // than nesting department blocks one below another.
-  const managementDepartment = otherManagement.length ? {
-    id: 'department-root-MANAGEMENT', name: 'Management', department: 'MANAGEMENT', isDepartment: true,
-    children: otherManagement,
-  } : null
-  const departmentLevel = [
-    ...(managementDepartment ? [managementDepartment] : []),
-    ...departmentNodes,
-  ]
-  const chiefOperatingOfficer = coo
-    ? { ...coo, children: departmentLevel }
-    : { id: 'department-level', name: 'Departments', department: 'MANAGEMENT', isDepartment: true, children: departmentLevel }
-  const chiefExecutiveOfficer = ceo
-    ? { ...ceo, children: [chiefOperatingOfficer] }
-    : chiefOperatingOfficer
+  const grouped = new Map()
+  employees.forEach(emp => {
+    const dept = (emp.department || '').trim() || 'General'
+    if (!grouped.has(dept)) grouped.set(dept, [])
+    grouped.get(dept).push(emp)
+  })
+  const departmentNodes = [...grouped.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([department, members]) => ({
+      id: `department-root-${department}`,
+      name: department,
+      department,
+      isDepartment: true,
+      children: members.sort((a, b) => executiveRank(a) - executiveRank(b) || (a.name || '').localeCompare(b.name || '')),
+    }))
   return {
-    id: 'company', name: companyName || 'Selected company', position: 'Company reporting tree',
-    children: [chiefExecutiveOfficer],
+    id: 'company',
+    name: companyName || 'Selected company',
+    position: 'Department Structure',
+    children: departmentNodes,
   }
 }
 
-// Department headings group siblings only; they never replace a real manager.
-function groupDepartments(node) {
-  const children = (node.children || []).map(groupDepartments)
-  const groups = new Map()
-  children.forEach(child => {
-    const department = child.department || 'Department not assigned'
-    if (!groups.has(department)) groups.set(department, [])
-    groups.get(department).push(child)
-  })
-  if (node.isDepartment || groups.size < 2 && node.id !== 'company') return { ...node, children }
-  return { ...node, children: [...groups].map(([department, members]) => ({
-    id: `department-${node.id}-${department}`,
-    name: department,
-    department,
-    isDepartment: true,
-    children: members,
-  })) }
+function buildReportingView(roots, companyName) {
+  if (roots.length === 1) return roots[0]
+  return {
+    id: 'company',
+    name: companyName || 'Selected company',
+    position: 'Reporting Hierarchy',
+    children: roots,
+  }
 }
 
-// ─── Employee card ────────────────────────────────────────────────────────────
-
-function EmployeeCard({ node, expanded, hasChildren, onToggle }) {
+function EmployeeCard({ node, expanded, hasChildren, onToggle, onInspect }) {
   const color = deptColor(node.department)
-  const ini = initials(node.name)
   const directCount = node.children?.length || 0
 
-  if (node.isDepartment) return (
-    <button onClick={onToggle} aria-expanded={expanded} className="text-white font-semibold text-base px-4 py-4 rounded-lg" style={{ width: 280, backgroundColor: color }}>
-      {node.name}
-      <span className="block text-xs font-normal mt-1">{directCount} employee{directCount === 1 ? '' : 's'} · {expanded ? 'Collapse' : 'Expand'}</span>
-    </button>
-  )
+  if (node.isDepartment) {
+    return (
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded}
+        className="group relative flex w-[250px] flex-col items-center rounded-2xl border border-[#E2E8F0] bg-white px-4 py-3.5 text-center shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
+      >
+        <div className="absolute inset-x-0 top-0 h-1.5 rounded-t-2xl" style={{ backgroundColor: color }} />
+        <span className="mt-1 text-sm font-bold text-[#0F172A]">{node.name}</span>
+        <span className="mt-1 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: `${color}15`, color }}>
+          <Users className="h-3 w-3" />
+          {directCount} member{directCount === 1 ? '' : 's'}
+          <ChevronDown className={`h-3 w-3 transition-transform ${expanded ? 'rotate-180' : ''}`} />
+        </span>
+      </button>
+    )
+  }
 
-  // The company root is a structural anchor, not an employee.  Giving it a
-  // dedicated, centred card avoids the empty coloured employee header that
-  // previously made the first box look offset from the reporting line.
-  if (node.id === 'company') return (
-    <div className="relative w-[280px] overflow-hidden border border-gray-200 bg-white text-center">
-      <div className="h-2 bg-indigo-700" />
-      <div className="px-4 py-3 font-semibold text-gray-900 truncate">{node.name || 'Selected company'}</div>
-      <div className="bg-gray-100 px-3 py-2 text-sm font-semibold text-gray-700">Company reporting tree</div>
+  if (node.id === 'company') {
+    return (
+      <div className="relative w-[270px] overflow-hidden rounded-2xl border border-[#BFDBFE] bg-gradient-to-br from-[#0F172A] to-[#1E3A8A] p-4 text-center text-white shadow-md">
+        <div className="mx-auto flex h-9 w-9 items-center justify-center rounded-xl bg-white/15 text-[#93C5FD]">
+          <Building2 className="h-5 w-5" />
+        </div>
+        <div className="mt-2 truncate text-base font-bold">{node.name || 'Selected company'}</div>
+        <div className="mt-0.5 text-xs font-medium text-blue-200">{node.position || 'Organization Tree'}</div>
+        {hasChildren && (
+          <button
+            type="button"
+            onClick={onToggle}
+            className="mt-3 inline-flex items-center gap-1 rounded-full bg-white/15 px-3 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-white/25"
+          >
+            {directCount} branch{directCount === 1 ? '' : 'es'}
+            <ChevronDown className={`h-3 w-3 transition-transform ${expanded ? 'rotate-180' : ''}`} />
+          </button>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <div className="group relative w-[264px] overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-[0_2px_8px_rgba(15,23,42,0.05)] transition-all duration-150 hover:-translate-y-0.5 hover:border-[#93C5FD] hover:shadow-[0_8px_22px_rgba(37,99,235,0.12)]">
+      <div className="h-1.5 w-full" style={{ backgroundColor: color }} />
+      <button
+        type="button"
+        onClick={() => onInspect(node)}
+        className="flex w-full items-center gap-3 p-3.5 text-left"
+      >
+        <Avatar name={node.name} src={node.photoPath} size="lg" className="shrink-0 ring-2 ring-[#F1F5F9]" />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[14px] font-bold text-[#0F172A] group-hover:text-[#1D4ED8]">
+            {node.name || `Employee #${node.id}`}
+          </p>
+          <p className="mt-0.5 truncate text-xs font-medium text-[#475569]">
+            {node.position || node.jobRole || 'Position not assigned'}
+          </p>
+          <PositionBadges employee={node}/>
+          {node.department && (
+            <span
+              className="mt-1.5 inline-flex max-w-full items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
+              style={{ backgroundColor: `${color}15`, color }}
+            >
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
+              <span className="truncate">{node.department}</span>
+            </span>
+          )}
+        </div>
+      </button>
+
+      {node.hierarchyIssue && (
+        <p className="border-t border-amber-100 bg-amber-50 px-3.5 py-1.5 text-[11px] font-medium text-amber-800">
+          {node.hierarchyIssue}
+        </p>
+      )}
+
       {hasChildren && (
-        <button onClick={onToggle} className="w-full bg-indigo-50 py-1.5 text-xs font-medium text-indigo-700">
-          {directCount} group{directCount === 1 ? '' : 's'} · {expanded ? 'Collapse' : 'Expand'}
+        <button
+          type="button"
+          onClick={onToggle}
+          className="flex w-full items-center justify-center gap-1.5 border-t border-[#F1F5F9] bg-[#F8FAFC] py-2 text-xs font-semibold text-[#475569] transition-colors hover:bg-[#EFF6FF] hover:text-[#1D4ED8]"
+        >
+          <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`} />
+          {directCount} direct report{directCount !== 1 ? 's' : ''}
         </button>
       )}
     </div>
   )
-
-  return (
-    <div
-      className="relative bg-white border border-gray-200"
-      style={{
-        width: 280,
-      }}
-    >
-      {/* Coloured top bar */}
-      <div className="h-2" style={{ backgroundColor: color }} />
-
-      <div>
-        {/* Avatar + name */}
-        <div className="flex items-center gap-3 p-3" style={{ backgroundColor: color }}>
-          <div
-            className="w-12 h-12 rounded-full flex items-center justify-center text-white text-sm font-bold flex-shrink-0 overflow-hidden"
-            style={{ backgroundColor: color }}
-          >
-            {node.photoPath
-              ? <img src={node.photoPath.startsWith('http') ? node.photoPath : `${API_BASE_URL.replace('/api', '')}/media/${node.photoPath}`} alt={node.name} className="w-full h-full object-cover" />
-              : ini}
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="font-semibold text-base text-white leading-tight break-words">
-              {node.name || `Employee #${node.id}`}
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-gray-100 px-3 py-2 text-center text-sm font-semibold text-gray-900">{node.position || node.jobRole || (node.id === 'company' ? 'Company reporting tree' : 'Position not assigned')}</div>
-        {/* Department badge */}
-        {node.department && (
-          <div
-            className="flex justify-center text-xs px-2 py-1 max-w-full"
-            style={{ backgroundColor: color + '18', color }}
-          >
-            <span className="truncate">{node.department}</span>
-          </div>
-        )}
-
-        {node.hierarchyIssue && <p className="text-xs text-amber-800 px-3 py-2 bg-amber-50">{node.hierarchyIssue}</p>}
-        {/* Expand/collapse toggle */}
-        {hasChildren && (
-          <button
-            onClick={onToggle}
-            className="w-full flex items-center justify-center gap-1.5 text-xs rounded-lg py-1.5 mt-1 font-medium transition-colors duration-150"
-            style={{
-              backgroundColor: expanded ? color + '18' : '#f3f4f6',
-              color: expanded ? color : '#6b7280',
-            }}
-          >
-            <svg
-              className="w-3 h-3 transition-transform duration-200"
-              style={{ transform: expanded ? 'rotate(180deg)' : 'rotate(0)' }}
-              fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}
-            >
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-            </svg>
-            {directCount} report{directCount !== 1 ? 's' : ''}
-          </button>
-        )}
-      </div>
-    </div>
-  )
 }
 
-// ─── Org node (recursive) ─────────────────────────────────────────────────────
-
-function OrgNode({ node, search, depth = 0, expandMode }) {
+function OrgNode({ node, search, depth = 0, expandMode, onInspect }) {
   const [expanded, setExpanded] = useState(true)
-  useEffect(() => { if (expandMode) setExpanded(expandMode.open) }, [expandMode])
+  useEffect(() => {
+    if (expandMode) setExpanded(expandMode.open)
+  }, [expandMode])
   const isExpanded = search ? true : expanded
-  const kids = (node.children || [])
+  const kids = node.children || []
   const hasChildren = kids.length > 0
   const visibleKids = isExpanded ? kids : []
-  // Keep team members in a column; siblings are not each other's managers.
-  const stackReports = node.isDepartment || (!kids.some(child => child.isDepartment) && (depth >= 2 || kids.every(child => !child.children?.length)))
+  const stackReports =
+    node.isDepartment ||
+    (!kids.some(child => child.isDepartment) && (depth >= 2 || kids.every(child => !child.children?.length)))
 
   return (
     <div role="treeitem" className="flex flex-col items-center" aria-expanded={hasChildren ? isExpanded : undefined}>
@@ -248,39 +233,57 @@ function OrgNode({ node, search, depth = 0, expandMode }) {
         expanded={isExpanded}
         hasChildren={hasChildren}
         onToggle={() => setExpanded(v => !v)}
+        onInspect={onInspect}
       />
 
       {hasChildren && isExpanded && visibleKids.length > 0 && (
         stackReports ? (
-          <div role="group" className="self-center" style={{ marginLeft: 24 }}>
+          <div role="group" className="self-center" style={{ marginLeft: 20 }}>
             {visibleKids.map((child, idx) => (
-              <div key={child.id} className="relative" style={{ paddingLeft: 28, paddingTop: 20 }}>
-                <div aria-hidden="true" className="absolute bg-gray-400" style={{ left: 0, top: 0, width: 2, bottom: idx === visibleKids.length - 1 ? 'auto' : 0, height: idx === visibleKids.length - 1 ? 58 : undefined }} />
-                <div aria-hidden="true" className="absolute bg-gray-400" style={{ left: 0, top: 58, height: 2, width: 28 }} />
-                <OrgNode node={child} search={search} depth={depth + 1} expandMode={expandMode} />
+              <div key={child.id} className="relative" style={{ paddingLeft: 24, paddingTop: 16 }}>
+                <div
+                  aria-hidden="true"
+                  className="absolute bg-[#CBD5E1]"
+                  style={{
+                    left: 0,
+                    top: 0,
+                    width: 2,
+                    bottom: idx === visibleKids.length - 1 ? 'auto' : 0,
+                    height: idx === visibleKids.length - 1 ? 52 : undefined,
+                  }}
+                />
+                <div aria-hidden="true" className="absolute bg-[#CBD5E1]" style={{ left: 0, top: 52, height: 2, width: 24 }} />
+                <OrgNode node={child} search={search} depth={depth + 1} expandMode={expandMode} onInspect={onInspect} />
               </div>
             ))}
           </div>
         ) : (
-        <div className="flex flex-col items-center">
-        <div aria-hidden="true" className="w-0.5 h-8 bg-gray-400" />
-        <div role="group" className="flex items-start">
-          {visibleKids.map((child, idx) => (
-            <div key={child.id} className="relative flex flex-col items-center px-6">
-              <div aria-hidden="true" className="absolute bg-gray-400" style={{ top: 0, height: 2, left: idx === 0 ? '50%' : 0, right: idx === visibleKids.length - 1 ? '50%' : 0 }} />
-              <div aria-hidden="true" className="w-0.5 h-8 bg-gray-400" />
-              <OrgNode node={child} search={search} depth={depth + 1} expandMode={expandMode} />
+          <div className="flex flex-col items-center">
+            <div aria-hidden="true" className="h-7 w-0.5 bg-[#CBD5E1]" />
+            <div role="group" className="flex items-start">
+              {visibleKids.map((child, idx) => (
+                <div key={child.id} className="relative flex flex-col items-center px-4">
+                  <div
+                    aria-hidden="true"
+                    className="absolute bg-[#CBD5E1]"
+                    style={{
+                      top: 0,
+                      height: 2,
+                      left: idx === 0 ? '50%' : 0,
+                      right: idx === visibleKids.length - 1 ? '50%' : 0,
+                    }}
+                  />
+                  <div aria-hidden="true" className="h-7 w-0.5 bg-[#CBD5E1]" />
+                  <OrgNode node={child} search={search} depth={depth + 1} expandMode={expandMode} onInspect={onInspect} />
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-        </div>
+          </div>
         )
       )}
     </div>
   )
 }
-
-// ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function OrgChartPage() {
   const dispatch = useDispatch()
@@ -288,150 +291,333 @@ export default function OrgChartPage() {
   const companyId = effectiveCompanyId
   const companies = useSelector(s => s.companies.data)
   const accessibleCompanies = useSelector(selectPlatformCompanies)
-  const selectedCompany = (accessibleCompanies || []).find(company => Number(company.id) === Number(companyId))
-    || (companies || []).find(company => Number(company.id) === Number(companyId))
+  const selectedCompany =
+    (accessibleCompanies || []).find(company => Number(company.id) === Number(companyId)) ||
+    (companies || []).find(company => Number(company.id) === Number(companyId))
+
   const [search, setSearch] = useState('')
+  const [deptFilter, setDeptFilter] = useState('')
+  const [viewMode, setViewMode] = useState('reporting') // 'reporting' | 'department'
   const [loaded, setLoaded] = useState(false)
   const [error, setError] = useState('')
   const [chartData, setChartData] = useState([])
   const [expandMode, setExpandMode] = useState({ open: true })
   const [zoom, setZoom] = useState(1)
+  const [inspected, setInspected] = useState(null)
 
   useEffect(() => {
     let active = true
-    setLoaded(false); setError(''); setChartData([])
+    setLoaded(false)
+    setError('')
+    setChartData([])
+    setInspected(null)
     if (companyId) {
-      dispatch(fetchOrgChart({ companyId })).unwrap()
-        .then(data => { if (active) setChartData(data || []) })
-        .catch(message => { if (active) setError(String(message || 'Unable to load chart')) })
-        .finally(() => { if (active) setLoaded(true) })
+      dispatch(fetchOrgChart({ companyId }))
+        .unwrap()
+        .then(data => {
+          if (active) setChartData(data || [])
+        })
+        .catch(message => {
+          if (active) setError(String(message || 'Unable to load organization chart'))
+        })
+        .finally(() => {
+          if (active) setLoaded(true)
+        })
     }
-    return () => { active = false }
+    return () => {
+      active = false
+    }
   }, [dispatch, companyId])
 
-  const allRoots = useMemo(
-    () => chartData,
-    [chartData],
-  )
+  const companyName =
+    selectedCompany?.name ||
+    (Number(user?.companyId) === Number(companyId) ? user.companyName : 'Organization')
 
-  const totalEmployees = useMemo(
-    () => allRoots.reduce((s, r) => s + countNodes(r), 0),
-    [allRoots],
-  )
-
+  const totalEmployees = useMemo(() => chartData.reduce((s, r) => s + countNodes(r), 0), [chartData])
   const allDepts = useMemo(() => {
     const s = new Set()
-    allRoots.forEach(r => collectDepts(r, s))
-    return s
-  }, [allRoots])
+    chartData.forEach(r => collectDepts(r, s))
+    return [...s].sort()
+  }, [chartData])
 
   const q = search.toLowerCase().trim()
-  const roots = useMemo(
-    () => q ? allRoots.map(r => filterTree(r, q)).filter(Boolean) : allRoots,
-    [allRoots, q],
+  const filteredRoots = useMemo(
+    () => (q || deptFilter ? chartData.map(r => filterTree(r, q, deptFilter)).filter(Boolean) : chartData),
+    [chartData, q, deptFilter],
   )
 
+  const rootNode = useMemo(() => {
+    if (!filteredRoots.length) return null
+    return viewMode === 'department'
+      ? buildDepartmentView(filteredRoots, companyName)
+      : buildReportingView(filteredRoots, companyName)
+  }, [filteredRoots, viewMode, companyName])
+
   return (
-    <div className="flex flex-col h-full min-h-0">
-      <header className="flex flex-wrap items-center gap-3 px-4 py-2 bg-white border-b border-gray-200">
-        <h1 className="text-lg font-semibold text-gray-900 mr-auto">Org Chart</h1>
-        {/* Search */}
-        <div className="relative">
-          <svg
-            className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none"
-            fill="none" viewBox="0 0 24 24" stroke="currentColor"
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
-              d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-          </svg>
-          <input
-            type="text"
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder="Search name, position, department…"
-            className="border border-gray-200 rounded-lg pl-9 pr-8 py-2 text-sm w-64 focus:outline-none focus:ring-2 focus:ring-indigo-300"
-          />
-          {search && (
+    <div className="mx-auto flex h-full min-h-0 max-w-[1520px] flex-col space-y-4">
+      {/* Executive Toolbar */}
+      <header className="rounded-2xl border border-[#E2E8F0] bg-white/95 p-4 shadow-[0_1px_3px_rgba(15,23,42,0.04)]">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#EFF6FF] text-[#2563EB]">
+              <Network className="h-5 w-5" />
+            </span>
+            <div>
+              <h1 className="text-lg font-bold tracking-tight text-[#0F172A]">Organization Chart</h1>
+              <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[#64748B]">
+                <span className="font-semibold text-[#334155]">{companyName}</span>
+                <span>·</span>
+                <span className="tabular-nums">{totalEmployees} employees</span>
+                <span>·</span>
+                <span className="tabular-nums">{allDepts.length} departments</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* View Mode Toggle */}
+            <div className="inline-flex rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-1">
+              {[
+                ['reporting', 'Reporting Tree'],
+                ['department', 'By Department'],
+              ].map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setViewMode(id)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                    viewMode === id ? 'bg-white text-[#1D4ED8] shadow-xs ring-1 ring-[#E2E8F0]' : 'text-[#64748B] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            {/* Search */}
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]" />
+              <input
+                type="text"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder="Search name, role, dept…"
+                className="w-52 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] py-1.5 pl-9 pr-7 text-xs font-medium text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none sm:w-60"
+              />
+              {search && (
+                <button
+                  type="button"
+                  aria-label="Clear search"
+                  onClick={() => setSearch('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[#94A3B8] hover:text-[#334155]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            {/* Expand / Collapse */}
+            <div className="inline-flex items-center overflow-hidden rounded-xl border border-[#CBD5E1] bg-white text-xs font-semibold text-[#334155]">
+              <button
+                type="button"
+                onClick={() => setExpandMode({ open: true })}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 hover:bg-[#EFF6FF] hover:text-[#1D4ED8]"
+                title="Expand all"
+              >
+                <Maximize2 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Expand</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setExpandMode({ open: false })}
+                className="inline-flex items-center gap-1 border-l border-[#E2E8F0] px-2.5 py-1.5 hover:bg-[#EFF6FF] hover:text-[#1D4ED8]"
+                title="Collapse all"
+              >
+                <Minimize2 className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Collapse</span>
+              </button>
+            </div>
+
+            {/* Zoom */}
+            <div className="inline-flex items-center overflow-hidden rounded-xl border border-[#CBD5E1] bg-white text-xs font-semibold text-[#334155]" aria-label="Tree zoom">
+              <button
+                type="button"
+                aria-label="Zoom out"
+                disabled={zoom <= 0.5}
+                onClick={() => setZoom(v => Math.max(0.5, Math.round((v - 0.1) * 100) / 100))}
+                className="p-1.5 hover:bg-[#EFF6FF] hover:text-[#1D4ED8] disabled:opacity-35"
+              >
+                <ZoomOut className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setZoom(1)}
+                title="Reset zoom"
+                className="border-x border-[#E2E8F0] px-2.5 py-1.5 tabular-nums hover:bg-[#EFF6FF]"
+              >
+                {Math.round(zoom * 100)}%
+              </button>
+              <button
+                type="button"
+                aria-label="Zoom in"
+                disabled={zoom >= 1.6}
+                onClick={() => setZoom(v => Math.min(1.6, Math.round((v + 0.1) * 100) / 100))}
+                className="p-1.5 hover:bg-[#EFF6FF] hover:text-[#1D4ED8] disabled:opacity-35"
+              >
+                <ZoomIn className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Interactive Department Filter Chips */}
+        {allDepts.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-[#F1F5F9] pt-3">
             <button
-              onClick={() => setSearch('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 text-base leading-none"
+              type="button"
+              onClick={() => setDeptFilter('')}
+              className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                !deptFilter ? 'bg-[#0F172A] text-white' : 'bg-[#F1F5F9] text-[#475569] hover:bg-[#E2E8F0]'
+              }`}
             >
-              ×
+              All departments
             </button>
-          )}
-        </div>
-        <button className="text-indigo-700" onClick={() => setExpandMode({ open: true })}>Expand all</button>
-        <button className="text-indigo-700" onClick={() => setExpandMode({ open: false })}>Collapse all</button>
-        <div className="flex items-center gap-3 text-sm" aria-label="Tree zoom">
-          <button aria-label="Zoom out" disabled={zoom <= 0.5} className="px-3 py-1 border rounded disabled:opacity-40" onClick={() => setZoom(v => Math.max(0.5, Math.round((v - 0.1) * 100) / 100))}>−</button>
-          <button onClick={() => setZoom(1)} title="Reset zoom">{Math.round(zoom * 100)}%</button>
-          <button aria-label="Zoom in" disabled={zoom >= 1.75} className="px-3 py-1 border rounded disabled:opacity-40" onClick={() => setZoom(v => Math.min(1.75, Math.round((v + 0.1) * 100) / 100))}>+</button>
-        </div>
+            {allDepts.map(dept => {
+              const color = deptColor(dept)
+              const active = deptFilter === dept
+              return (
+                <button
+                  key={dept}
+                  type="button"
+                  onClick={() => setDeptFilter(prev => (prev === dept ? '' : dept))}
+                  className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold transition-all ${
+                    active ? 'ring-2 ring-[#2563EB] ring-offset-1' : 'hover:opacity-85'
+                  }`}
+                  style={{ backgroundColor: `${color}15`, color }}
+                >
+                  <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: color }} />
+                  {dept}
+                </button>
+              )
+            })}
+          </div>
+        )}
       </header>
 
-      <div className="flex flex-1 min-h-0 flex-col md:flex-row bg-white">
-
-      {/* Department legend */}
-      {allDepts.size > 0 && (
-        <aside aria-label="Department colours and chart totals" className="order-2 md:order-1 w-full md:w-44 shrink-0 p-3 border-t md:border-t-0 md:border-r border-gray-100">
-          <div className="space-y-2 text-sm mb-4">
-            <StatPill color="#6366f1" label="employees" value={totalEmployees} />
-            <StatPill color="#8b5cf6" label="departments" value={allDepts.size} />
-          </div>
-          <h2 className="text-xs font-semibold text-gray-600 mb-2">Department colours</h2>
-        <div className="flex flex-wrap md:flex-col gap-2">
-          {[...allDepts].map(dept => (
-            <span
-              key={dept}
-              className="inline-flex items-center gap-1.5 text-xs px-2 py-1 rounded font-medium break-words"
-              style={{ backgroundColor: deptColor(dept) + '18', color: deptColor(dept) }}
-            >
-              <span
-                className="w-1.5 h-1.5 rounded-full flex-shrink-0"
-                style={{ backgroundColor: deptColor(dept) }}
-              />
-              {dept}
-            </span>
-          ))}
-        </div>
-        </aside>
-      )}
-
-      {/* Tree canvas */}
-      <div className="order-1 md:order-2 flex-1 min-w-0 min-h-[65vh] overflow-auto bg-white p-4">
-        {!companyId ? <p>Select a company to view its reporting tree.</p> : error ? <p role="alert" className="text-red-600">{error}</p> : !loaded ? (
+      {/* Visual Tree Canvas */}
+      <div
+        className="flex-1 min-h-[65vh] overflow-auto rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-6 shadow-inner"
+        style={{
+          backgroundImage: 'radial-gradient(#CBD5E1 1px, transparent 1px)',
+          backgroundSize: '22px 22px',
+        }}
+      >
+        {!companyId ? (
+          <p className="py-20 text-center text-sm text-[#64748B]">Select a company to view its organization chart.</p>
+        ) : error ? (
+          <p role="alert" className="py-20 text-center text-sm font-medium text-rose-700">
+            {error}
+          </p>
+        ) : !loaded ? (
           <div className="flex items-center justify-center py-24">
-            <div className="w-8 h-8 border-2 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+            <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#2563EB] border-t-transparent" />
           </div>
-        ) : roots.length === 0 ? (
-          <div className="text-center py-24">
-            <svg className="w-16 h-16 text-gray-200 mx-auto mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5}
-                d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
-            </svg>
-            <p className="text-gray-400 text-sm">
-              {q ? `No employees match "${search}"` : 'No org chart data available'}
+        ) : !rootNode ? (
+          <div className="py-20 text-center">
+            <Users className="mx-auto h-12 w-12 text-[#CBD5E1]" />
+            <p className="mt-3 text-sm font-medium text-[#64748B]">
+              {q || deptFilter ? 'No employees match your filter.' : 'No organization chart data available.'}
             </p>
           </div>
         ) : (
-          <div role="tree" aria-label="Company reporting hierarchy" className="flex min-w-full w-max justify-center pb-8" style={{ zoom }}>
+          <div role="tree" aria-label="Company reporting hierarchy" className="flex min-w-full w-max justify-center pb-10" style={{ zoom }}>
             <div className="w-max">
-              <OrgNode key={companyId} node={q ? groupDepartments({ id: 'company', name: selectedCompany?.name || (Number(user?.companyId) === Number(companyId) ? user.companyName : 'Selected company'), position: 'Company reporting tree', children: roots }) : buildDepartmentFirstChart(allRoots, selectedCompany?.name || (Number(user?.companyId) === Number(companyId) ? user.companyName : 'Selected company'))} search={q} depth={0} expandMode={expandMode} />
+              <OrgNode
+                key={`${companyId}-${viewMode}`}
+                node={rootNode}
+                search={Boolean(q || deptFilter)}
+                depth={0}
+                expandMode={expandMode}
+                onInspect={setInspected}
+              />
             </div>
           </div>
         )}
       </div>
-      </div>
-    </div>
-  )
-}
 
-function StatPill({ color, value, label }) {
-  return (
-    <div className="flex items-center gap-2 text-gray-600">
-      <span className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: color }} />
-      <span className="font-semibold text-gray-900">{value}</span>
-      {label}
+      {/* Employee Quick-Inspect Slide-Over Drawer */}
+      <Modal
+        open={Boolean(inspected)}
+        onClose={() => setInspected(null)}
+        variant="drawer"
+        size="sm"
+        title={inspected?.name || 'Employee'}
+        subtitle={inspected?.position || inspected?.jobRole || 'Employee Profile'}
+      >
+        {inspected && (
+          <div className="space-y-5">
+            <div className="flex items-center gap-4 rounded-2xl border border-[#DBEAFE] bg-[#F5F9FF] p-4">
+              <Avatar name={inspected.name} src={inspected.photoPath} size="xl" />
+              <div className="min-w-0">
+                <h3 className="truncate text-base font-bold text-[#0F172A]">{inspected.name}</h3>
+                <p className="text-xs font-medium text-[#475569]">{inspected.position || inspected.jobRole || 'Position not set'}</p>
+                <PositionBadges employee={inspected}/>
+                {inspected.department && (
+                  <span
+                    className="mt-1.5 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
+                    style={{ backgroundColor: `${deptColor(inspected.department)}18`, color: deptColor(inspected.department) }}
+                  >
+                    {inspected.department}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {inspected.children?.length > 0 && (
+              <div>
+                <h4 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-[#64748B]">
+                  Direct Reports ({inspected.children.length})
+                </h4>
+                <ul className="divide-y divide-[#F1F5F9] rounded-xl border border-[#E2E8F0] bg-white">
+                  {inspected.children.map(child => (
+                    <li key={child.id}>
+                      <button
+                        type="button"
+                        onClick={() => setInspected(child)}
+                        className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-[#F8FAFC]"
+                      >
+                        <Avatar name={child.name} src={child.photoPath} size="sm" />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-semibold text-[#0F172A]">{child.name}</p>
+                          <p className="truncate text-[11px] text-[#64748B]">{child.position || child.department || 'Team member'}</p>
+                        </div>
+                        <ArrowUpRight className="h-3.5 w-3.5 text-[#94A3B8]" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2.5 pt-2">
+              <Link
+                to={`/employees/${inspected.id}`}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#2563EB] px-3.5 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-[#1D4ED8]"
+              >
+                Full Profile
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Link>
+              <Link
+                to={`/performance/employees/${inspected.id}`}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#CBD5E1] bg-white px-3.5 py-2.5 text-xs font-semibold text-[#334155] hover:border-[#93C5FD] hover:bg-[#EFF6FF] hover:text-[#1D4ED8]"
+              >
+                Performance
+                <ArrowUpRight className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </div>
+        )}
+      </Modal>
     </div>
   )
 }

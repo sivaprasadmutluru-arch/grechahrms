@@ -12,7 +12,7 @@ export function performanceNotificationTarget(notification) {
   const review = entity.includes('REVIEW') || (!jd && !title.includes('kpi') && title.includes('review'))
   const approval = entity.includes('APPROVAL') || (!jd && !review && title.includes('approval'))
   if (approval) return { path: `/performance/approvals${employeeId ? `?employee=${employeeId}` : ''}`, companyId }
-  if (!employeeId) return { path: '/performance/reviews', companyId }
+  if (!employeeId) return { path: review ? '/performance/reviews' : jd ? '/performance/library' : '/performance/kpis', companyId }
   const query = new URLSearchParams(jd ? { tab: 'jd' } : { section: 'kpis', tab: 'kpis' })
   if (review) query.set('review', '1')
   return { path: `/performance/employees/${employeeId}?${query}`, companyId }

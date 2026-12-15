@@ -145,6 +145,7 @@ export default function ReimbursementsPage() {
     }},
     { accessorKey: 'amount', header: 'Amount', cell: ({ getValue }) => getValue() ? format(getValue()) : '—' },
     { accessorKey: 'allowanceOn', header: 'Date', cell: ({ getValue }) => formatDate(getValue()) },
+    { accessorKey: 'createdAt', header: 'Requested Date', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
     { accessorKey: 'description', header: 'Description', cell: ({ getValue }) => <span className="max-w-xs truncate block">{getValue() || '—'}</span> },
     { accessorKey: 'status', header: 'Status', cell: ({ getValue }) => <Badge label={getValue()} variant={STATUS_COLORS[getValue()?.toLowerCase()] || 'default'} /> },
     { id: 'actions', header: '', cell: ({ row }) => (

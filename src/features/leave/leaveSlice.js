@@ -1,5 +1,6 @@
 import { createSlice, createAsyncThunk } from '@reduxjs/toolkit'
 import api from '../../services/api'
+import { leaveSubmissionError } from './leaveSubmissionError'
 
 export const fetchAll = createAsyncThunk('leave/fetchAll', async (params, { rejectWithValue }) => {
   try {
@@ -31,7 +32,7 @@ export const create = createAsyncThunk('leave/create', async (data, { rejectWith
     const res = await api.post(data.certificate ? '/leave/apply-with-certificate' : '/leave/apply', body)
     return res.data
   } catch (err) {
-    return rejectWithValue(err.response?.data?.message || 'Failed to create leave request')
+    return rejectWithValue(leaveSubmissionError(err, 'Failed to create leave request'))
   }
 })
 
@@ -40,7 +41,7 @@ export const update = createAsyncThunk('leave/update', async ({ id, data }, { re
     const res = await api.put(`/leave/requests/${id}`, data)
     return res.data
   } catch (err) {
-    return rejectWithValue(err.response?.data?.message || 'Failed to update leave request')
+    return rejectWithValue(leaveSubmissionError(err, 'Failed to update leave request'))
   }
 })
 

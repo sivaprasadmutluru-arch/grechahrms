@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { useForm } from 'react-hook-form'
-import toast from 'react-hot-toast'
+import { toast } from 'react-hot-toast'
 import {
   fetchUserRoles, fetchUsers, registerUser, assignRole, assignRolesToCompanies, revokeRole,
   fetchCrossAccess, grantAccess, revokeAccess, selectUsers, selectUserRoles
@@ -19,6 +19,7 @@ import Combobox from '../../components/common/Combobox'
 import { ROLES } from '../../config/constants'
 import { formatDate } from '../../utils/formatters'
 import useAuth from '../../hooks/useAuth'
+import { roleDisplayName } from './roleIdentity'
 
 const ACCESS_SCOPES = [
   { value: 'SELF', label: 'Self' },
@@ -53,6 +54,8 @@ export default function RolesPage() {
   const [showInactiveEmployment, setShowInactiveEmployment] = useState(false)
   const [userSearch, setUserSearch] = useState('')
   const [selectedCompanyIds, setSelectedCompanyIds] = useState([])
+  const [assignmentError, setAssignmentError] = useState('')
+  const assignmentLock = useRef(false)
 
   const canManageCrossAccess = isPlatformAdmin() || isEnterpriseAdmin()
   const TABS = [
@@ -76,7 +79,7 @@ export default function RolesPage() {
     reset: resetAssign,
     watch: watchAssign,
     setValue: setAssignValue,
-    formState: { errors: assignErrors },
+    formState: { errors: assignErrors, isSubmitting: assigning },
   } = useForm()
   const { register: regAccess, handleSubmit: handleAccessSubmit, reset: resetAccess } = useForm()
   const { register: regUser, handleSubmit: handleUserSubmit, reset: resetUser, formState: { errors: userErrors } } = useForm()
@@ -135,6 +138,9 @@ export default function RolesPage() {
   }, [dispatch, companies, allBranches, isPlatformAdmin])
 
   const onAssignRole = async (formData) => {
+    if (assignmentLock.current) return
+    assignmentLock.current = true
+    setAssignmentError('')
     try {
       const payload = {
         userId: Number(formData.userId),
@@ -152,11 +158,16 @@ export default function RolesPage() {
       } else {
         await dispatch(assignRole({ ...payload, companyId: Number(formData.companyId) })).unwrap()
       }
-      toast.success(multiCompanyRole ? 'Companies assigned' : 'Role assigned')
       setAssignModal(false)
       setSelectedCompanyIds([])
       dispatch(fetchUserRoles())
-    } catch (e) { toast.error(typeof e === 'string' ? e : e?.message || 'Error') }
+      toast.success(multiCompanyRole ? 'Companies assigned' : 'Role assigned')
+    } catch (e) {
+      const message = typeof e === 'string' ? e : e?.message || 'Could not assign access. Please try again.'
+      setAssignmentError(message)
+    } finally {
+      assignmentLock.current = false
+    }
   }
 
   const onRevokeRole = async (ur) => {
@@ -216,11 +227,11 @@ export default function RolesPage() {
 
   const filteredUsers = users.filter(u => {
     const q = userSearch.toLowerCase()
-    return !q || u.username.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)
+    return !q || [roleDisplayName(u), u.username, u.email].some(value => String(value || '').toLowerCase().includes(q))
   })
 
   const roleColumns = [
-    { accessorKey: 'username', header: 'Username' },
+    { id: 'employeeName', header: 'Name', accessorFn: row => roleDisplayName(row) },
     { accessorKey: 'email', header: 'Email' },
     { accessorKey: 'roleName', header: 'Role', cell: ({ getValue }) => <Badge label={getValue()?.replace(/_/g, ' ')} variant="primary" /> },
     { accessorKey: 'companyName', header: 'Company' },
@@ -250,7 +261,7 @@ export default function RolesPage() {
   ]
 
   const userOptions = users.map(u => {
-    const fullName = [u.firstName, u.lastName].filter(Boolean).join(' ').trim()
+    const fullName = roleDisplayName(u)
     return {
       value: u.id,
       label: fullName || u.username || u.email,
@@ -259,11 +270,17 @@ export default function RolesPage() {
     }
   })
 
-  const filteredUserRoles = userRoles.filter(assignment => {
+  const usersById = new Map(users.map(person => [String(person.id), person]))
+  const namedUserRoles = userRoles.map(assignment => {
+    const person = usersById.get(String(assignment.userId))
+    return { ...assignment, firstName: assignment.firstName || person?.firstName, lastName: assignment.lastName || person?.lastName }
+  })
+  const filteredUserRoles = namedUserRoles.filter(assignment => {
     if (assignment.inactiveEmployment && !showInactiveEmployment) return false
     const query = assignmentSearch.trim().toLowerCase()
     if (!query) return true
     return [
+      roleDisplayName(assignment),
       assignment.username,
       assignment.email,
       assignment.roleName?.replace(/_/g, ' '),
@@ -346,7 +363,7 @@ export default function RolesPage() {
                 <input type="checkbox" checked={showInactiveEmployment} onChange={event => setShowInactiveEmployment(event.target.checked)} />
                 Show inactive employees
               </label>
-              <Button onClick={() => { resetAssign({ accessLevel: 'FULL' }); setSelectedCompanyIds([]); setAssignModal(true) }}>+ Assign Role</Button>
+              <Button onClick={() => { resetAssign({ accessLevel: 'FULL' }); setSelectedCompanyIds([]); setAssignmentError(''); setAssignModal(true) }}>+ Assign Role</Button>
             </div>
           </div>
           <DataTable columns={roleColumns} data={filteredUserRoles} loading={loading} />
@@ -389,7 +406,7 @@ export default function RolesPage() {
           <div className="relative mb-3">
             <input
               type="text"
-              placeholder="Search by username or email..."
+              placeholder="Search by name, username or email..."
               value={userSearch}
               onChange={e => setUserSearch(e.target.value)}
               className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent bg-white"
@@ -419,7 +436,7 @@ export default function RolesPage() {
               filteredUsers.map(u => (
                 <div key={u.id} className="flex items-center justify-between gap-4 px-4 py-3 text-sm hover:bg-gray-50">
                   <div className="min-w-0 flex-1">
-                    <span className="font-medium text-gray-900">{u.username}</span>
+                    <span className="font-medium text-gray-900">{roleDisplayName(u)}</span>
                     <span className="text-gray-400 ml-2 text-xs">{u.email}</span>
                   </div>
                   <div className="flex items-center gap-3 flex-shrink-0">
@@ -460,11 +477,12 @@ export default function RolesPage() {
       <Modal open={assignModal} onClose={() => setAssignModal(false)} title="Assign Role"
         footer={
           <div className="flex justify-end gap-2">
-            <Button variant="secondary" onClick={() => setAssignModal(false)}>Cancel</Button>
-            <Button onClick={handleAssignSubmit(onAssignRole)}>Assign</Button>
+            <Button variant="secondary" disabled={assigning} onClick={() => setAssignModal(false)}>Cancel</Button>
+            <Button loading={assigning} disabled={assigning} onClick={handleAssignSubmit(onAssignRole, () => setAssignmentError('Select a user and role, and complete the required fields.'))}>{assigning ? 'Assigning…' : 'Assign'}</Button>
           </div>
         }>
         <div className="space-y-4">
+          {assignmentError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{assignmentError}</p>}
           <input type="hidden" {...regAssign('userId', { required: true })} />
           <Combobox
             label="User"
@@ -568,10 +586,10 @@ export default function RolesPage() {
         <div className="space-y-4">
           <div className="flex items-center gap-3 bg-gray-50 rounded-lg px-3 py-2">
             <div className="h-8 w-8 rounded-full bg-indigo-100 text-indigo-600 flex items-center justify-center text-sm font-semibold flex-shrink-0">
-              {resetTarget?.username?.[0]?.toUpperCase()}
+              {resetTarget && roleDisplayName(resetTarget)[0]?.toUpperCase()}
             </div>
             <div className="min-w-0">
-              <p className="text-sm font-medium text-gray-900">{resetTarget?.username}</p>
+              <p className="text-sm font-medium text-gray-900">{resetTarget && roleDisplayName(resetTarget)}</p>
               <p className="text-xs text-gray-400 truncate">{resetTarget?.email}</p>
             </div>
           </div>

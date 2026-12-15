@@ -1,7 +1,7 @@
 import { useEffect, useState, useCallback } from 'react'
 import { useDispatch } from 'react-redux'
 import { useForm } from 'react-hook-form'
-import toast from 'react-hot-toast'
+import { toast } from 'react-hot-toast'
 import api from '../../../services/api'
 import { createDocument } from '../../documents/documentsSlice'
 import Spinner from '../../../components/common/Spinner'
@@ -9,7 +9,7 @@ import Button from '../../../components/common/Button'
 import Modal from '../../../components/common/Modal'
 import Input from '../../../components/common/Input'
 import { formatDate } from '../../../utils/formatters'
-import { API_BASE_URL } from '../../../config/constants'
+import ProtectedFileActions from '../../../components/common/ProtectedFileActions'
 
 export default function DocumentsTab({ employeeId, companyId }) {
   const dispatch = useDispatch()
@@ -79,20 +79,12 @@ export default function DocumentsTab({ employeeId, companyId }) {
             <div key={doc.id} className="flex items-center justify-between p-3 rounded-lg border border-gray-200 hover:bg-gray-50">
               <div>
                 <p className="text-sm font-medium text-gray-800">{doc.title || doc.fileName || 'Document'}</p>
-                {doc.createdAt && (
-                  <p className="text-xs text-gray-400 mt-0.5">{formatDate(doc.createdAt)}</p>
-                )}
+                <div className="flex flex-wrap gap-3 text-xs text-gray-400 mt-0.5">
+                  {doc.createdAt && <span>Uploaded {formatDate(doc.createdAt)}</span>}
+                  {doc.expiryDate && <span>Expires {formatDate(doc.expiryDate)}</span>}
+                </div>
               </div>
-              {doc.filePath && (
-                <a
-                  href={`${API_BASE_URL}/files/${doc.filePath}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-xs text-indigo-600 hover:underline"
-                >
-                  View
-                </a>
-              )}
+              <ProtectedFileActions filePath={doc.filePath} companyId={companyId} />
             </div>
           ))}
         </div>

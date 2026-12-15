@@ -78,6 +78,7 @@ const DepartmentManagersPage  = lazy(() => import('./features/helpdesk/Departmen
 const ResignationsPage        = lazy(() => import('./features/offboarding/ResignationsPage'))
 const ExitReasonsPage         = lazy(() => import('./features/offboarding/ExitReasonsPage'))
 const DocumentRequestsPage    = lazy(() => import('./features/documents/DocumentRequestsPage'))
+const HrDocumentsHubPage      = lazy(() => import('./features/documents/HrDocumentsHubPage'))
 const MyDocumentsPage         = lazy(() => import('./features/documents/MyDocumentsPage'))
 const AuditLogPage            = lazy(() => import('./features/audit/AuditLogPage'))
 const AnnouncementsPage       = lazy(() => import('./features/announcements/AnnouncementsPage'))
@@ -87,6 +88,7 @@ const WorkRecordsPage         = lazy(() => import('./features/attendance/WorkRec
 const AttendanceCalendarPage  = lazy(() => import('./features/attendance/AttendanceCalendarPage'))
 const AttendanceRegularisationPage = lazy(() => import('./features/attendance/AttendanceRegularisationPage'))
 const TeamAttendancePage = lazy(() => import('./features/attendance/TeamAttendancePage'))
+const EmployeeAttendanceHistoryPage = lazy(() => import('./features/attendance/EmployeeAttendanceHistoryPage'))
 const AttendanceRegisterPage  = lazy(() => import('./features/attendance/AttendanceRegisterPage'))
 const PayrollSettingsPage     = lazy(() => import('./features/payroll/PayrollSettingsPage'))
 const EmployeeSettingsPage    = lazy(() => import('./features/employees/EmployeeSettingsPage'))
@@ -150,6 +152,7 @@ export default function App() {
           <Route path="/suspended" element={<SuspendedPage />} />
           <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
           <Route path="/terms-and-conditions" element={<TermsOfServicePage />} />
+          <Route path="/terms-of-service" element={<TermsOfServicePage />} />
           <Route path="/" element={<AppLayout />}>
           <Route index element={<Navigate to="/dashboard" replace />} />
           <Route path="dashboard" element={<DashboardPage />} />
@@ -175,7 +178,8 @@ export default function App() {
           <Route path="employees" element={<ProtectedRoute roles={['PLATFORM_SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER']} element={<EmployeesPage />} />} />
           <Route path="employees/odoo-migration" element={<ProtectedRoute roles={['PLATFORM_SUPER_ADMIN', 'SUPER_ADMIN', 'COMPANY_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER']} element={<OdooMigrationPage />} />} />
           <Route path="employees/:id" element={<ProtectedRoute roles={['PLATFORM_SUPER_ADMIN', 'SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER']} element={<EmployeeDetailPage />} />} />
-          <Route path="org-chart" element={<ProtectedRoute roles={['PLATFORM_SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER']} element={<OrgChartPage />} />} />
+          <Route path="org-chart" element={<ProtectedRoute roles={['PLATFORM_SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER', 'DEPARTMENT_MANAGER', 'EMPLOYEE']} element={<OrgChartPage />} />} />
+          <Route path="documents/hub" element={<ProtectedRoute roles={['PLATFORM_SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER', 'DEPARTMENT_MANAGER']} element={<HrDocumentsHubPage />} />} />
           <Route path="employees/:id/work-info" element={<ProtectedRoute roles={['PLATFORM_SUPER_ADMIN', 'SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER']} element={<WorkInfoPage />} />} />
           <Route path="employees/:id/bank-details" element={<ProtectedRoute roles={['PLATFORM_SUPER_ADMIN', 'SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER']} element={<BankDetailsPage />} />} />
           <Route path="disciplinary-actions" element={<ProtectedRoute roles={['PLATFORM_SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER']} element={<DisciplinaryPage />} />} />
@@ -234,6 +238,7 @@ export default function App() {
           <Route path="attendance"                  element={<AttendancePage />} />
           <Route path="attendance/regularisation"  element={<AttendanceRegularisationPage />} />
           <Route path="attendance/my-team"          element={<TeamAttendancePage />} />
+          <Route path="attendance/employee-history" element={<ProtectedRoute roles={['PLATFORM_SUPER_ADMIN']} element={<EmployeeAttendanceHistoryPage />} />} />
           <Route path="attendance/calendar"         element={<AttendanceCalendarPage />} />
           <Route path="attendance/report-schedules" element={<ProtectedRoute roles={['PLATFORM_SUPER_ADMIN', 'SUPER_ADMIN', 'COMPANY_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER']} element={<AttendanceReportSchedulesPage />} />} />
           <Route path="attendance/register"         element={<ProtectedRoute roles={['PLATFORM_SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER']} element={<AttendanceRegisterPage />} />} />
@@ -261,6 +266,7 @@ export default function App() {
           <Route path="projects/:id"             element={<ProjectDetailPage />} />
           <Route path="projects/timesheets"      element={<TimeSheetsPage />} />
           <Route path="performance" element={<SmartPerformancePage />} />
+          <Route path="performance/kpis" element={<SmartPerformancePage screen="kpis" />} />
           <Route path="performance/reviews" element={<SmartPerformancePage screen="reviews" />} />
           <Route path="performance/approvals" element={<SmartPerformancePage screen="approvals" />} />
           <Route path="performance/assignments" element={<SmartPerformancePage screen="assignments" />} />

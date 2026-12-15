@@ -1,32 +1,34 @@
-import { useEffect, useState, useMemo, memo } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useState, useMemo, memo } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import { useDispatch, useSelector } from 'react-redux'
 import toast from 'react-hot-toast'
 import {
-  BarChart, Bar, PieChart, Pie, Cell, XAxis, YAxis,
+  BarChart, Bar, XAxis, YAxis,
   CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from 'recharts'
 import {
-  UsersIcon, CalendarDaysIcon, TicketIcon, FolderIcon,
-  BuildingOffice2Icon, CheckCircleIcon, XCircleIcon,
-  ClockIcon, UserGroupIcon, ChartBarIcon, BanknotesIcon,
-  ChevronLeftIcon, ChevronRightIcon,
-} from '@heroicons/react/24/outline'
+  Users, CalendarDays, Ticket, Building2, CheckCircle2, XCircle,
+  Clock, Layers, BarChart3, Banknote, ChevronLeft, ChevronRight,
+  Bell, Zap, FileText, X, LayoutDashboard,
+} from 'lucide-react'
+import { API_BASE_URL } from '../../config/constants'
 import StatCard from '../../components/common/StatCard'
 import Card from '../../components/common/Card'
 import PageHeader from '../../components/common/PageHeader'
-import WelcomeHeader from '../../components/common/WelcomeHeader'
+import IosAppInstallButton from '../../components/layout/IosAppInstallButton'
 import Badge from '../../components/common/Badge'
 import Spinner from '../../components/common/Spinner'
 import Avatar from '../../components/common/Avatar'
-import { fetchAll as fetchLeave, fetchHolidays } from '../leave/leaveSlice'
+import Button from '../../components/common/Button'
+import { fetchAll as fetchLeave } from '../leave/leaveSlice'
 import { fetchAll as fetchTickets } from '../helpdesk/helpdeskSlice'
 import { fetchAll as fetchOrganizations } from '../organizations/organizationsSlice'
 import { fetchBranchesSummary, selectBranchesSummary } from '../companies/companiesSlice'
 import { selectPlatformCompanies } from '../platform/platformSlice'
 import { fetchHeadcount as fetchHeadcountReport, fetchAttendanceReport } from '../reports/reportsSlice'
 import { fetchEmployeeDashboard } from '../employees/employeesSlice'
-import { fetchAttendanceDashboard, fetchNotIn, fetchCalendar, fetchToday, selectCalendarDays, selectCalendarLoading } from '../attendance/attendanceSlice'
+import { fetchAttendanceDashboard, fetchCalendar, fetchToday, selectCalendarDays, selectCalendarLoading } from '../attendance/attendanceSlice'
+import { CALENDAR_DAY_TYPE as CAL_DAY_TYPE, CALENDAR_LEGEND_ITEMS, getCalendarSubLabel, isRegularisedPresent } from '../attendance/calendarDayMeta'
 import { fetchMyAttendance, fetchClockStatus, checkIn, checkOut, selectEssAttendance, selectEssClockStatus, fetchMyWorkInfo, selectEssWorkInfo } from '../ess/essSlice'
 import { fetchAll as fetchNotifications, markRead as markNotificationRead, markAllRead as markAllNotificationsRead, selectAll as selectNotifications } from '../notifications/notificationsSlice'
 import { performanceNotificationTarget } from '../notifications/performanceNotificationRoute'
@@ -37,17 +39,10 @@ import TodayShiftSummary from '../../components/common/TodayShiftSummary'
 import { STATUS_COLORS } from '../../config/constants'
 import useAuth from '../../hooks/useAuth'
 import { useLocationPermission } from '../../hooks/useLocationPermission'
+import CalendarRegularisationModal from '../attendance/CalendarRegularisationModal'
+import { calendarRegularisationAllowed } from '../attendance/calendarRegularisation'
 
 // ─── Attendance calendar helpers (used inline on dashboard) ───────────────────
-const CAL_DAY_TYPE = {
-  present:    { label: 'Present',        circle: 'bg-green-500 text-white',     dot: 'bg-green-500' },
-  irregular:  { label: 'Irregular',      circle: 'bg-yellow-400 text-white',    dot: 'bg-yellow-400' },
-  absent:     { label: 'Absent',         circle: 'bg-orange-500 text-white',    dot: 'bg-orange-500' },
-  weekly_off: { label: 'Weekly Off',     circle: 'bg-green-200 text-green-800', dot: 'bg-green-200' },
-  on_leave:   { label: 'Leave',          circle: 'bg-purple-500 text-white',    dot: 'bg-purple-500' },
-  holiday:    { label: 'Public Holiday', circle: 'bg-cyan-400 text-white',      dot: 'bg-cyan-400' },
-  future:     { label: '',               circle: 'bg-transparent text-gray-300',dot: '' },
-}
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 
 function buildCalendarGrid(year, month, days) {
@@ -66,30 +61,27 @@ function buildCalendarGrid(year, month, days) {
   return cells
 }
 
-const CHART_COLORS = ['#6366F1', '#10B981', '#F59E0B', '#EF4444', '#8B5CF6', '#06B6D4', '#EC4899']
-
-// ─── Isolated live clock — 1s timer stays inside this tiny component only ────
+// ─── Isolated live clock ──────────────────────────────────────────────────────
 function LiveClock() {
-  const [now, setNow] = useState(new Date())
+  const [now, setNow] = useState(() => new Date())
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 1000)
     return () => clearInterval(timer)
   }, [])
   return (
     <>
-      <p className="text-base font-bold text-gray-900 tabular-nums mt-0.5">
+      <p className="mt-1 whitespace-nowrap text-[17px] font-bold leading-tight text-[#0F172A] tabular-nums">
         {now.toLocaleTimeString('en', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Dubai' })}
       </p>
-      <p className="text-xs text-gray-400 mt-0.5">
-        {now.toLocaleDateString('en', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', timeZone: 'Asia/Dubai' })}
+      <p className="mt-1 whitespace-nowrap text-xs font-medium text-[#64748B]">
+        {now.toLocaleDateString('en', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Dubai' })}
       </p>
     </>
   )
 }
 
 // ─── Check-In / Check-Out Widget — shown for all roles ───────────────────────
-
-const CheckInOutWidget = memo(function CheckInOutWidget({ user }) {
+function useDashboardClock(user) {
   const dispatch = useDispatch()
   const myAttendance = useSelector(selectEssAttendance)
   const clockStatus = useSelector(selectEssClockStatus)
@@ -102,21 +94,14 @@ const CheckInOutWidget = memo(function CheckInOutWidget({ user }) {
     function computeElapsed() {
       const todayStr = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' })
       const myRecord = myAttendance.find(r => r.attendanceDate === todayStr) || null
-      // Use clockStatus to determine if currently online
       const isOnline = !!clockStatus?.online
-
-      // Calculate total worked time
-      // atWorkSecond contains completed sessions sum. currentSessionStartUtc is the start of current session.
       const previousSeconds = clockStatus?.atWorkSecond || myRecord?.atWorkSecond || 0
       const currentStart = clockStatus?.currentSessionStartUtc || myRecord?.currentSessionStartUtc
 
       let totalMs = previousSeconds * 1000
-
       if (isOnline && currentStart) {
         const diffMs = Date.now() - new Date(currentStart).getTime()
-        if (diffMs > 0) {
-          totalMs += diffMs
-        }
+        if (diffMs > 0) totalMs += diffMs
       }
 
       if (totalMs > 0) {
@@ -142,7 +127,7 @@ const CheckInOutWidget = memo(function CheckInOutWidget({ user }) {
   const myRecord = myAttendance.find(r => r.attendanceDate === todayStr) || null
   const isClockedIn = !!clockStatus?.online
 
-  const handleCheckIn = async () => {
+  const handleCheckIn = useCallback(async () => {
     setActionLoading(true)
     try {
       const coords = await requestCoords()
@@ -154,9 +139,9 @@ const CheckInOutWidget = memo(function CheckInOutWidget({ user }) {
     } finally {
       setActionLoading(false)
     }
-  }
+  }, [dispatch, requestCoords])
 
-  const handleCheckOut = async () => {
+  const handleCheckOut = useCallback(async () => {
     setActionLoading(true)
     try {
       const coords = await requestCoords()
@@ -168,82 +153,127 @@ const CheckInOutWidget = memo(function CheckInOutWidget({ user }) {
     } finally {
       setActionLoading(false)
     }
+  }, [dispatch, requestCoords])
+
+  return {
+    clockStatus,
+    myRecord,
+    workInfo,
+    isClockedIn,
+    elapsed,
+    actionLoading,
+    handleCheckIn,
+    handleCheckOut,
+    LocationModal,
   }
+}
+
+function ClockActionButton({ user, clockStatus, isClockedIn, actionLoading, handleCheckIn, handleCheckOut }) {
+  if (!user?.employeeId) return null
+  if (clockStatus?.attendanceRequired === false && !isClockedIn) {
+    return <span className="whitespace-nowrap text-[13px] text-[#64748B]">Attendance exempt</span>
+  }
+  if (isClockedIn) {
+    return (
+      <Button variant="danger" className="whitespace-nowrap" onClick={handleCheckOut} loading={actionLoading}>
+        {!actionLoading && <Clock className="h-4 w-4 shrink-0" strokeWidth={1.85} />}
+        <span>{actionLoading ? 'Processing...' : 'Check Out'}</span>
+      </Button>
+    )
+  }
+  return (
+    <Button variant="primary" className="whitespace-nowrap" onClick={handleCheckIn} loading={actionLoading}>
+      {!actionLoading && <Clock className="h-4 w-4 shrink-0" strokeWidth={1.85} />}
+      <span>{actionLoading ? 'Processing...' : 'Check In'}</span>
+    </Button>
+  )
+}
+
+const WelcomeAttendanceCard = memo(function WelcomeAttendanceCard({ user, clock }) {
+  const { clockStatus, myRecord, workInfo, isClockedIn, elapsed } = clock
+  const firstName = user?.firstName || user?.username || 'there'
+  const companyName = user?.companyName
+  const companyLogoUrl = user?.companyLogoUrl
+  const photoUrl = useMemo(() => (
+    user?.photoPath
+      ? (user.photoPath.startsWith('http')
+          ? user.photoPath
+          : `${API_BASE_URL.replace('/api', '')}/media/${user.photoPath.replace(/^\//, '')}`)
+      : null
+  ), [user?.photoPath])
+  const jobPosition = workInfo?.jobPositionName
 
   return (
-    <div className="bg-white rounded-2xl border border-gray-100 shadow-sm @container w-full min-w-0 px-4 py-4 sm:px-6 sm:py-5">
-      <LocationModal />
-      <div className="grid h-full min-w-0 grid-cols-2 items-center gap-3 @min-[35rem]:grid-cols-[auto_minmax(0,1fr)_minmax(0,1fr)_auto] @min-[35rem]:gap-4">
-        {/* Clock — isolated in its own component so the 1s tick only re-renders this tiny node */}
+    <div className="mb-5 flex w-full min-w-0 flex-col gap-4 rounded-xl border border-[#E2E8F0] bg-white px-5 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:px-6 lg:flex-row lg:items-center lg:justify-start lg:gap-8">
+      {/* Left: Welcome Back Identity */}
+      <div className="flex min-w-0 items-center gap-3.5">
+        <Avatar name={firstName} src={photoUrl} size="lg" className="shrink-0 ring-2 ring-[#EFF6FF]" />
         <div className="min-w-0">
-          <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">Current Time</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">Welcome back</p>
+          <h2 className="truncate text-[17px] font-semibold leading-snug tracking-tight text-[#0F172A]">{firstName}</h2>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+            {jobPosition && <span className="truncate font-medium text-[#2563EB]">{jobPosition}</span>}
+            {jobPosition && companyName && <span className="text-[#CBD5E1]" aria-hidden="true">·</span>}
+            {companyName && (
+              <span className="inline-flex min-w-0 items-center gap-1.5 text-[#64748B]">
+                {companyLogoUrl && (
+                  <img src={companyLogoUrl} alt="" className="h-3.5 w-3.5 shrink-0 rounded object-contain" />
+                )}
+                <span className="truncate">{companyName}</span>
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Right: Current Time, First In / Worked Today, Today's Shift */}
+      <div className="flex flex-col gap-4 border-t border-[#F1F5F9] pt-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-6 sm:gap-y-3 lg:border-t-0 lg:pt-0">
+        <div className="shrink-0 lg:border-l lg:border-[#E2E8F0] lg:pl-6">
+          <p className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">Current Time</p>
           <LiveClock />
         </div>
 
-        {/* Status info */}
-        <div className="min-w-0 wrap-anywhere @min-[35rem]:border-l @min-[35rem]:border-gray-100 @min-[35rem]:pl-4">
+        <div className="min-w-0 border-t border-[#F1F5F9] pt-3 sm:border-l sm:border-t-0 sm:border-[#E2E8F0] sm:pl-6 sm:pt-0">
           {myRecord ? (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <div>
-                <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">First In</p>
-                <p className="text-sm font-semibold text-gray-900 mt-0.5">
-                  {formatAttendanceTime(myRecord.checkIn, myRecord.checkInUtc)}
-                </p>
-              </div>
-              {myRecord.checkOut && (
-                <div>
-                  <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">Last Out</p>
-                  <p className="text-sm font-semibold text-gray-900 mt-0.5">
-                    {formatAttendanceTime(myRecord.checkOut, myRecord.checkOutUtc)}
+            <div className="flex flex-col gap-1.5">
+              <div className="flex items-center gap-4">
+                <div className="shrink-0">
+                  <p className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">First In</p>
+                  <p className="mt-1 whitespace-nowrap text-[14px] font-semibold text-[#0F172A] tabular-nums">
+                    {formatAttendanceTime(myRecord.checkIn, myRecord.checkInUtc)}
                   </p>
                 </div>
-              )}
+                {myRecord.checkOut && (
+                  <div className="shrink-0 border-l border-[#F1F5F9] pl-4">
+                    <p className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">Last Out</p>
+                    <p className="mt-1 whitespace-nowrap text-[14px] font-semibold text-[#0F172A] tabular-nums">
+                      {formatAttendanceTime(myRecord.checkOut, myRecord.checkOutUtc)}
+                    </p>
+                  </div>
+                )}
+              </div>
               {isClockedIn && elapsed && (
-                <div className="flex items-center gap-1.5 mt-0.5">
-                  <div className="w-1.5 h-1.5 rounded-full bg-green-500 animate-pulse" />
-                  <p className="text-xs font-medium text-green-600">{elapsed}</p>
+                <div className="inline-flex w-fit items-center gap-1.5 whitespace-nowrap rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#047857] tabular-nums">
+                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#10B981]" />
+                  <span>{elapsed}</span>
                 </div>
               )}
             </div>
           ) : (
-            <>
-              <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">Status</p>
-              <p className="text-sm font-medium text-gray-500 mt-0.5">{clockStatus?.attendanceRequired === false ? 'Attendance not required' : 'Not checked in today'}</p>
-            </>
+            <div>
+              <p className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">Status</p>
+              <p className="mt-1 whitespace-nowrap text-[13.5px] font-medium text-[#64748B]">
+                {clockStatus?.attendanceRequired === false ? 'Attendance not required' : 'Not checked in today'}
+              </p>
+            </div>
           )}
           {!user?.employeeId && (
-            <p className="text-xs text-gray-400">No employee account</p>
+            <p className="mt-0.5 whitespace-nowrap text-xs text-[#94A3B8]">No employee account</p>
           )}
         </div>
 
-        {/* Shift */}
-        <div className="min-w-0 wrap-anywhere @min-[35rem]:border-l @min-[35rem]:border-gray-100 @min-[35rem]:pl-4">
+        <div className="shrink-0 border-t border-[#F1F5F9] pt-3 sm:border-l sm:border-t-0 sm:border-[#E2E8F0] sm:pl-6 sm:pt-0">
           <TodayShiftSummary status={clockStatus} fallbackName={workInfo?.shiftName} />
-        </div>
-
-        {/* Action button */}
-        <div className="min-w-0">
-          {!user?.employeeId ? null : clockStatus?.attendanceRequired === false && !isClockedIn ? (
-            <span className="text-sm text-slate-600">Attendance exempt</span>
-          ) : isClockedIn ? (
-            <button
-              onClick={handleCheckOut}
-              disabled={actionLoading}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-red-500 hover:bg-red-600 text-white text-sm font-semibold transition-colors disabled:opacity-50"
-            >
-              <ClockIcon className="h-4 w-4" />
-              {actionLoading ? 'Processing…' : 'Check Out'}
-            </button>
-          ) : (
-            <button
-              onClick={handleCheckIn}
-              disabled={actionLoading}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition-colors disabled:opacity-50"
-            >
-              <ClockIcon className="h-4 w-4" />
-              {actionLoading ? 'Processing…' : 'Check In'}
-            </button>
-          )}
         </div>
       </div>
     </div>
@@ -253,45 +283,45 @@ const CheckInOutWidget = memo(function CheckInOutWidget({ user }) {
 // ─── Sub-views ────────────────────────────────────────────────────────────────
 
 function PlatformAdminDashboard({ organizations, headcount, leave, helpdesk }) {
-  const activeOrgs = (organizations?.data || []).filter(o => o.status === 'ACTIVE')
-  const pendingLeaves = (leave.data || []).filter(l => l.status === 'PENDING')
-  const openTickets = (helpdesk.data || []).filter(t => t.status === 'OPEN')
+  const activeOrgs = useMemo(() => (organizations?.data || []).filter(o => o.status === 'ACTIVE'), [organizations?.data])
+  const pendingLeaves = useMemo(() => (leave.data || []).filter(l => l.status === 'PENDING'), [leave.data])
+  const openTickets = useMemo(() => (helpdesk.data || []).filter(t => t.status === 'OPEN'), [helpdesk.data])
 
   return (
     <>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
-        <StatCard title="Active Organizations" value={activeOrgs.length || '—'} icon={BuildingOffice2Icon} color="indigo" />
-        <StatCard title="Total Employees" value={headcount?.total ?? '—'} icon={UsersIcon} color="emerald" />
-        <StatCard title="Pending Leaves" value={pendingLeaves.length} icon={CalendarDaysIcon} color="amber" />
-        <StatCard title="Open Tickets" value={openTickets.length} icon={TicketIcon} color="red" />
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard title="Active Organizations" value={activeOrgs.length || '—'} icon={Building2} color="blue" />
+        <StatCard title="Total Employees" value={headcount?.total ?? '—'} icon={Users} color="emerald" />
+        <StatCard title="Pending Leaves" value={pendingLeaves.length} icon={CalendarDays} color="amber" />
+        <StatCard title="Open Tickets" value={openTickets.length} icon={Ticket} color="red" />
       </div>
 
       <Card className="mb-6">
-        <h3 className="text-sm font-semibold text-gray-700 mb-4">All Client Organizations</h3>
+        <h3 className="mb-4 text-[14.5px] font-semibold text-[#0F172A]">All Client Organizations</h3>
         {organizations?.loading ? <Spinner size="sm" /> : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-[13.5px]">
               <thead>
-                <tr className="text-xs text-gray-500 border-b">
-                  <th className="pb-2 text-left font-medium">Organization</th>
-                  <th className="pb-2 text-left font-medium">Contact Email</th>
-                  <th className="pb-2 text-left font-medium">Plan</th>
-                  <th className="pb-2 text-left font-medium">Status</th>
+                <tr className="border-b border-[#E2E8F0] text-[11.5px] uppercase tracking-[0.05em] text-[#64748B]">
+                  <th className="pb-2.5 text-left font-semibold">Organization</th>
+                  <th className="pb-2.5 text-left font-semibold">Contact Email</th>
+                  <th className="pb-2.5 text-left font-semibold">Plan</th>
+                  <th className="pb-2.5 text-left font-semibold">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-50">
+              <tbody className="divide-y divide-[#F1F5F9]">
                 {(organizations?.data || []).slice(0, 10).map(org => (
-                  <tr key={org.id} className="hover:bg-gray-50 transition-colors">
-                    <td className="py-2.5 font-medium text-gray-800">{org.name || '—'}</td>
-                    <td className="py-2.5 text-gray-500">{org.contactEmail || '—'}</td>
-                    <td className="py-2.5 text-gray-500 capitalize">{org.subscriptionPlan?.toLowerCase() || '—'}</td>
+                  <tr key={org.id} className="transition-colors hover:bg-[#F8FAFC]">
+                    <td className="py-2.5 font-medium text-[#0F172A]">{org.name || '—'}</td>
+                    <td className="py-2.5 text-[#64748B]">{org.contactEmail || '—'}</td>
+                    <td className="py-2.5 capitalize text-[#475569]">{org.subscriptionPlan?.toLowerCase() || '—'}</td>
                     <td className="py-2.5">
                       <Badge label={org.status || 'Active'} variant={STATUS_COLORS[org.status?.toLowerCase()] || 'success'} />
                     </td>
                   </tr>
                 ))}
                 {(organizations?.data || []).length === 0 && (
-                  <tr><td colSpan="4" className="py-8 text-center text-gray-400 text-sm">No organizations found</td></tr>
+                  <tr><td colSpan="4" className="py-8 text-center text-sm text-[#94A3B8]">No organizations found</td></tr>
                 )}
               </tbody>
             </table>
@@ -299,45 +329,49 @@ function PlatformAdminDashboard({ organizations, headcount, leave, helpdesk }) {
         )}
       </Card>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card>
-          <h3 className="text-sm font-semibold text-gray-700 mb-4">Recent Leave Requests</h3>
-          <table className="w-full text-sm">
-            <thead><tr className="text-xs text-gray-500 border-b">
-              <th className="pb-2 text-left">Employee</th>
-              <th className="pb-2 text-left">Type</th>
-              <th className="pb-2 text-left">Status</th>
-            </tr></thead>
-            <tbody className="divide-y divide-gray-50">
+          <h3 className="mb-4 text-[14.5px] font-semibold text-[#0F172A]">Recent Leave Requests</h3>
+          <table className="w-full text-[13.5px]">
+            <thead>
+              <tr className="border-b border-[#E2E8F0] text-[11.5px] uppercase tracking-[0.05em] text-[#64748B]">
+                <th className="pb-2 text-left font-semibold">Employee</th>
+                <th className="pb-2 text-left font-semibold">Type</th>
+                <th className="pb-2 text-left font-semibold">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#F1F5F9]">
               {(leave.data || []).slice(0, 6).map(l => (
-                <tr key={l.id} className="hover:bg-gray-50">
-                  <td className="py-2 font-medium text-gray-800">{l.employeeName || '—'}</td>
-                  <td className="py-2 text-gray-500">{l.leaveTypeName || '—'}</td>
-                  <td className="py-2"><Badge label={l.status} variant={STATUS_COLORS[l.status?.toLowerCase()] || 'default'} /></td>
+                <tr key={l.id} className="transition-colors hover:bg-[#F8FAFC]">
+                  <td className="py-2.5 font-medium text-[#0F172A]">{l.employeeName || '—'}</td>
+                  <td className="py-2.5 text-[#64748B]">{l.leaveTypeName || '—'}</td>
+                  <td className="py-2.5"><Badge label={l.status} variant={STATUS_COLORS[l.status?.toLowerCase()] || 'default'} /></td>
                 </tr>
               ))}
-              {(leave.data || []).length === 0 && <tr><td colSpan="3" className="py-4 text-center text-gray-400">No leave requests</td></tr>}
+              {(leave.data || []).length === 0 && <tr><td colSpan="3" className="py-6 text-center text-sm text-[#94A3B8]">No leave requests</td></tr>}
             </tbody>
           </table>
         </Card>
 
         <Card>
-          <h3 className="text-sm font-semibold text-gray-700 mb-4">Recent Support Tickets</h3>
-          <table className="w-full text-sm">
-            <thead><tr className="text-xs text-gray-500 border-b">
-              <th className="pb-2 text-left">Subject</th>
-              <th className="pb-2 text-left">Priority</th>
-              <th className="pb-2 text-left">Status</th>
-            </tr></thead>
-            <tbody className="divide-y divide-gray-50">
+          <h3 className="mb-4 text-[14.5px] font-semibold text-[#0F172A]">Recent Support Tickets</h3>
+          <table className="w-full text-[13.5px]">
+            <thead>
+              <tr className="border-b border-[#E2E8F0] text-[11.5px] uppercase tracking-[0.05em] text-[#64748B]">
+                <th className="pb-2 text-left font-semibold">Subject</th>
+                <th className="pb-2 text-left font-semibold">Priority</th>
+                <th className="pb-2 text-left font-semibold">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#F1F5F9]">
               {(helpdesk.data || []).slice(0, 6).map(t => (
-                <tr key={t.id} className="hover:bg-gray-50">
-                  <td className="py-2 font-medium text-gray-800 max-w-[150px] truncate">{t.subject || t.title || '—'}</td>
-                  <td className="py-2"><Badge label={t.priority} variant={t.priority === 'HIGH' || t.priority === 'URGENT' ? 'danger' : 'warning'} /></td>
-                  <td className="py-2"><Badge label={t.status} variant={STATUS_COLORS[t.status?.toLowerCase()] || 'default'} /></td>
+                <tr key={t.id} className="transition-colors hover:bg-[#F8FAFC]">
+                  <td className="max-w-[170px] truncate py-2.5 font-medium text-[#0F172A]">{t.subject || t.title || '—'}</td>
+                  <td className="py-2.5"><Badge label={t.priority} variant={t.priority === 'HIGH' || t.priority === 'URGENT' ? 'danger' : 'warning'} /></td>
+                  <td className="py-2.5"><Badge label={t.status} variant={STATUS_COLORS[t.status?.toLowerCase()] || 'default'} /></td>
                 </tr>
               ))}
-              {(helpdesk.data || []).length === 0 && <tr><td colSpan="3" className="py-4 text-center text-gray-400">No tickets</td></tr>}
+              {(helpdesk.data || []).length === 0 && <tr><td colSpan="3" className="py-6 text-center text-sm text-[#94A3B8]">No tickets</td></tr>}
             </tbody>
           </table>
         </Card>
@@ -363,48 +397,47 @@ const EnterpriseAdminDashboard = memo(function EnterpriseAdminDashboard({ branch
 
   return (
     <>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
-        <StatCard title="Total Employees" value={headcount?.total ?? '—'} icon={UsersIcon} color="indigo" />
-        <StatCard title="Active Employees" value={headcount?.active ?? '—'} icon={CheckCircleIcon} color="emerald" />
-        <StatCard title="Inactive Employees" value={headcount?.inactive ?? '—'} icon={XCircleIcon} color="red" />
-        <StatCard title="Branch Companies" value={branchSummaryList.length} icon={BuildingOffice2Icon} color="violet" />
+      <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard title="Total Employees" value={headcount?.total ?? '—'} icon={Users} color="blue" />
+        <StatCard title="Active Employees" value={headcount?.active ?? '—'} icon={CheckCircle2} color="emerald" />
+        <StatCard title="Inactive Employees" value={headcount?.inactive ?? '—'} icon={XCircle} color="red" />
+        <StatCard title="Branch Companies" value={branchSummaryList.length} icon={Building2} color="slate" />
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 mb-6">
-        <StatCard title="Pending Leaves" value={pendingLeaves.length} icon={CalendarDaysIcon} color="amber" />
-        <StatCard title="Open Tickets" value={openTickets.length} icon={TicketIcon} color="red" />
-        <StatCard title="Departments" value={deptData.length || '—'} icon={UserGroupIcon} color="emerald" />
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <StatCard title="Pending Leaves" value={pendingLeaves.length} icon={CalendarDays} color="amber" />
+        <StatCard title="Open Tickets" value={openTickets.length} icon={Ticket} color="red" />
+        <StatCard title="Departments" value={deptData.length || '—'} icon={Layers} color="blue" />
       </div>
 
-      {/* Branch table */}
       <Card className="mb-6">
-        <h3 className="text-sm font-semibold text-gray-700 mb-4">
-          Branch Companies <span className="text-gray-400 font-normal">({branchSummaryList.length}/5)</span>
+        <h3 className="mb-4 text-[14.5px] font-semibold text-[#0F172A]">
+          Branch Companies <span className="font-normal text-[#94A3B8]">({branchSummaryList.length}/5)</span>
         </h3>
         {companies?.loading ? <Spinner size="sm" /> : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm">
+            <table className="w-full text-[13.5px]">
               <thead>
-                <tr className="text-xs text-gray-500 border-b">
-                  <th className="pb-2 text-left font-medium">Branch</th>
-                  <th className="pb-2 text-left font-medium">Location</th>
-                  <th className="pb-2 text-left font-medium">Employees</th>
-                  <th className="pb-2 text-left font-medium">Status</th>
+                <tr className="border-b border-[#E2E8F0] text-[11.5px] uppercase tracking-[0.05em] text-[#64748B]">
+                  <th className="pb-2.5 text-left font-semibold">Branch</th>
+                  <th className="pb-2.5 text-left font-semibold">Location</th>
+                  <th className="pb-2.5 text-left font-semibold">Employees</th>
+                  <th className="pb-2.5 text-left font-semibold">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-50">
+              <tbody className="divide-y divide-[#F1F5F9]">
                 {branchSummaryList.slice(0, 5).map(branch => (
-                  <tr key={branch.id} className="hover:bg-gray-50">
-                    <td className="py-2.5 font-medium text-gray-800">{branch.name || '—'}</td>
-                    <td className="py-2.5 text-gray-500">{branch.location || branch.address || '—'}</td>
-                    <td className="py-2.5 font-semibold text-gray-800">{branch.employeeCount ?? '—'}</td>
+                  <tr key={branch.id} className="transition-colors hover:bg-[#F8FAFC]">
+                    <td className="py-2.5 font-medium text-[#0F172A]">{branch.name || '—'}</td>
+                    <td className="py-2.5 text-[#64748B]">{branch.location || branch.address || '—'}</td>
+                    <td className="py-2.5 font-semibold text-[#0F172A] tabular-nums">{branch.employeeCount ?? '—'}</td>
                     <td className="py-2.5">
                       <Badge label={branch.status || 'Active'} variant={STATUS_COLORS[branch.status?.toLowerCase()] || 'success'} />
                     </td>
                   </tr>
                 ))}
                 {branchSummaryList.length === 0 && (
-                  <tr><td colSpan="4" className="py-8 text-center text-gray-400 text-sm">No branches yet</td></tr>
+                  <tr><td colSpan="4" className="py-8 text-center text-sm text-[#94A3B8]">No branches yet</td></tr>
                 )}
               </tbody>
             </table>
@@ -412,79 +445,79 @@ const EnterpriseAdminDashboard = memo(function EnterpriseAdminDashboard({ branch
         )}
       </Card>
 
-      {/* Charts row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+      <div className="mb-6 grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card>
-          <h3 className="text-sm font-semibold text-gray-700 mb-4">Employees by Department</h3>
+          <h3 className="mb-4 text-[14.5px] font-semibold text-[#0F172A]">Employees by Department</h3>
           {deptData.length > 0 ? (
             <ResponsiveContainer width="100%" height={200}>
               <BarChart data={deptData} layout="vertical">
-                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" horizontal={false} />
-                <XAxis type="number" tick={{ fontSize: 11 }} allowDecimals={false} />
-                <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} width={80} allowDecimals={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
+                <XAxis type="number" tick={{ fontSize: 11, fill: '#64748B' }} allowDecimals={false} />
+                <YAxis type="category" dataKey="name" tick={{ fontSize: 11, fill: '#475569' }} width={86} allowDecimals={false} />
                 <Tooltip />
-                <Bar dataKey="count" fill="#6366F1" radius={[0, 4, 4, 0]} name="Employees" />
+                <Bar dataKey="count" fill="#2563EB" radius={[0, 4, 4, 0]} name="Employees" />
               </BarChart>
             </ResponsiveContainer>
           ) : (
-            <div className="h-[200px] flex items-center justify-center text-gray-400 text-sm">No department data</div>
+            <div className="flex h-[200px] items-center justify-center text-sm text-[#94A3B8]">No department data</div>
           )}
         </Card>
 
         <Card>
-          <h3 className="text-sm font-semibold text-gray-700 mb-4">Attendance Overview (This Week)</h3>
+          <h3 className="mb-4 text-[14.5px] font-semibold text-[#0F172A]">Attendance Overview (This Week)</h3>
           <ResponsiveContainer width="100%" height={200}>
             <BarChart data={attendanceChartData.length > 0 ? attendanceChartData : [{ day: 'No data', present: 0, absent: 0 }]}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-              <XAxis dataKey="day" tick={{ fontSize: 11 }} allowDecimals={false} />
-              <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+              <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748B' }} allowDecimals={false} />
+              <YAxis tick={{ fontSize: 11, fill: '#64748B' }} allowDecimals={false} />
               <Tooltip />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Bar dataKey="present" fill="#6366F1" radius={[4, 4, 0, 0]} name="Present" />
+              <Bar dataKey="present" fill="#2563EB" radius={[4, 4, 0, 0]} name="Present" />
               <Bar dataKey="absent" fill="#F59E0B" radius={[4, 4, 0, 0]} name="Absent" />
             </BarChart>
           </ResponsiveContainer>
         </Card>
       </div>
 
-      {/* Pending approvals + leave requests */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card>
-          <h3 className="text-sm font-semibold text-gray-700 mb-4">Pending Leave Approvals</h3>
+          <h3 className="mb-4 text-[14.5px] font-semibold text-[#0F172A]">Pending Leave Approvals</h3>
           <div className="space-y-3">
             {pendingLeaves.slice(0, 6).map(l => (
-              <div key={l.id} className="flex items-center justify-between text-sm">
+              <div key={l.id} className="flex items-center justify-between text-[13.5px]">
                 <div className="flex items-center gap-3">
                   <Avatar name={l.employeeName || 'E'} size="sm" />
                   <div>
-                    <p className="font-medium text-gray-800">{l.employeeName || 'Employee'}</p>
-                    <p className="text-xs text-gray-400">{formatDate(l.startDate)} – {formatDate(l.endDate)}</p>
+                    <p className="font-medium text-[#0F172A]">{l.employeeName || 'Employee'}</p>
+                    <p className="text-xs text-[#64748B]">{formatDate(l.startDate)} – {formatDate(l.endDate)}</p>
                   </div>
                 </div>
                 <Badge label="Pending" variant="warning" />
               </div>
             ))}
-            {pendingLeaves.length === 0 && <p className="text-sm text-gray-400 text-center py-6">No pending approvals</p>}
+            {pendingLeaves.length === 0 && <p className="py-6 text-center text-sm text-[#94A3B8]">No pending approvals</p>}
           </div>
         </Card>
 
         <Card>
-          <h3 className="text-sm font-semibold text-gray-700 mb-4">Recent Leave Requests</h3>
-          <table className="w-full text-sm">
-            <thead><tr className="text-xs text-gray-500 border-b">
-              <th className="pb-2 text-left">Employee</th>
-              <th className="pb-2 text-left">Type</th>
-              <th className="pb-2 text-left">Status</th>
-            </tr></thead>
-            <tbody className="divide-y divide-gray-50">
+          <h3 className="mb-4 text-[14.5px] font-semibold text-[#0F172A]">Recent Leave Requests</h3>
+          <table className="w-full text-[13.5px]">
+            <thead>
+              <tr className="border-b border-[#E2E8F0] text-[11.5px] uppercase tracking-[0.05em] text-[#64748B]">
+                <th className="pb-2 text-left font-semibold">Employee</th>
+                <th className="pb-2 text-left font-semibold">Type</th>
+                <th className="pb-2 text-left font-semibold">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#F1F5F9]">
               {(leave.data || []).slice(0, 6).map(l => (
-                <tr key={l.id} className="hover:bg-gray-50">
-                  <td className="py-2 font-medium text-gray-800">{l.employeeName || '—'}</td>
-                  <td className="py-2 text-gray-500">{l.leaveTypeName || '—'}</td>
-                  <td className="py-2"><Badge label={l.status} variant={STATUS_COLORS[l.status?.toLowerCase()] || 'default'} /></td>
+                <tr key={l.id} className="transition-colors hover:bg-[#F8FAFC]">
+                  <td className="py-2.5 font-medium text-[#0F172A]">{l.employeeName || '—'}</td>
+                  <td className="py-2.5 text-[#64748B]">{l.leaveTypeName || '—'}</td>
+                  <td className="py-2.5"><Badge label={l.status} variant={STATUS_COLORS[l.status?.toLowerCase()] || 'default'} /></td>
                 </tr>
               ))}
-              {(leave.data || []).length === 0 && <tr><td colSpan="3" className="py-4 text-center text-gray-400">No requests</td></tr>}
+              {(leave.data || []).length === 0 && <tr><td colSpan="3" className="py-6 text-center text-sm text-[#94A3B8]">No requests</td></tr>}
             </tbody>
           </table>
         </Card>
@@ -493,7 +526,7 @@ const EnterpriseAdminDashboard = memo(function EnterpriseAdminDashboard({ branch
   )
 })
 
-const BranchHRDashboard = memo(function BranchHRDashboard({ headcount, attendanceDashboard, attendanceReport, leave, helpdesk, user }) {
+const BranchHRDashboard = memo(function BranchHRDashboard({ headcount, attendanceDashboard, attendanceReport, leave, helpdesk }) {
   const pendingLeaves = useMemo(() => (leave.data || []).filter(l => l.status === 'PENDING'), [leave.data])
   const openTickets = useMemo(() => (helpdesk.data || []).filter(t => t.status === 'OPEN'), [helpdesk.data])
 
@@ -508,101 +541,94 @@ const BranchHRDashboard = memo(function BranchHRDashboard({ headcount, attendanc
     absent: d.absent ?? 0,
   })), [attendanceReport?.daily])
 
-  const todayStats = [
-    { label: 'Total Employees', value: headcount?.total ?? '—', color: 'text-blue-600', bg: 'bg-blue-50' },
-    { label: 'Active Employees', value: headcount?.active ?? '—', color: 'text-green-600', bg: 'bg-green-50' },
-    { label: 'Checked In Today', value: attendanceDashboard?.employeesClockedInToday ?? '—', color: 'text-indigo-600', bg: 'bg-indigo-50' },
-    { label: 'Late Arrivals', value: attendanceDashboard?.lateEmployees ?? '—', color: 'text-yellow-600', bg: 'bg-yellow-50' },
-  ]
-
   return (
     <>
-      <div className="grid grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
-        {todayStats.map(s => (
-          <div key={s.label} className={`${s.bg} rounded-xl p-4 border border-white shadow-sm`}>
-            <div className={`text-2xl font-bold ${s.color}`}>{s.value}</div>
-            <div className="text-xs text-gray-500 mt-1 font-medium">{s.label}</div>
-          </div>
-        ))}
+      <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard title="Total Employees" value={headcount?.total ?? '—'} icon={Users} color="blue" />
+        <StatCard title="Active Employees" value={headcount?.active ?? '—'} icon={CheckCircle2} color="emerald" />
+        <StatCard title="Checked In Today" value={attendanceDashboard?.employeesClockedInToday ?? '—'} icon={Clock} color="blue" />
+        <StatCard title="Late Arrivals" value={attendanceDashboard?.lateEmployees ?? '—'} icon={XCircle} color="amber" />
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-        <StatCard title="Pending Leave Approvals" value={pendingLeaves.length} icon={CalendarDaysIcon} color="amber" />
-        <StatCard title="Open Tickets" value={openTickets.length} icon={TicketIcon} color="red" />
-        <StatCard title="Departments" value={deptData.length || '—'} icon={ChartBarIcon} color="violet" />
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <StatCard title="Pending Leave Approvals" value={pendingLeaves.length} icon={CalendarDays} color="amber" />
+        <StatCard title="Open Tickets" value={openTickets.length} icon={Ticket} color="red" />
+        <StatCard title="Departments" value={deptData.length || '—'} icon={BarChart3} color="slate" />
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
+      <div className="mb-6 grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card>
-          <h3 className="text-sm font-semibold text-gray-700 mb-4">Employees by Department</h3>
+          <h3 className="mb-4 text-[14.5px] font-semibold text-[#0F172A]">Employees by Department</h3>
           {deptData.length > 0 ? (
             <ResponsiveContainer width="100%" height={200}>
               <BarChart data={deptData} layout="vertical">
-                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" horizontal={false} />
-                <XAxis type="number" tick={{ fontSize: 11 }} allowDecimals={false} />
-                <YAxis type="category" dataKey="name" tick={{ fontSize: 11 }} width={90} allowDecimals={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" horizontal={false} />
+                <XAxis type="number" tick={{ fontSize: 11, fill: '#64748B' }} allowDecimals={false} />
+                <YAxis type="category" dataKey="name" tick={{ fontSize: 11, fill: '#475569' }} width={90} allowDecimals={false} />
                 <Tooltip />
-                <Bar dataKey="count" fill="#8B5CF6" radius={[0, 4, 4, 0]} name="Employees" />
+                <Bar dataKey="count" fill="#2563EB" radius={[0, 4, 4, 0]} name="Employees" />
               </BarChart>
             </ResponsiveContainer>
           ) : (
-            <div className="h-[200px] flex items-center justify-center text-gray-400 text-sm">No department data</div>
+            <div className="flex h-[200px] items-center justify-center text-sm text-[#94A3B8]">No department data</div>
           )}
         </Card>
 
         <Card>
-          <h3 className="text-sm font-semibold text-gray-700 mb-4">Attendance Overview (This Week)</h3>
+          <h3 className="mb-4 text-[14.5px] font-semibold text-[#0F172A]">Attendance Overview (This Week)</h3>
           <ResponsiveContainer width="100%" height={200}>
             <BarChart data={attendanceChartData.length > 0 ? attendanceChartData : [{ day: 'Mon', present: 0, absent: 0 }]}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-              <XAxis dataKey="day" tick={{ fontSize: 11 }} allowDecimals={false} />
-              <YAxis tick={{ fontSize: 11 }} allowDecimals={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
+              <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#64748B' }} allowDecimals={false} />
+              <YAxis tick={{ fontSize: 11, fill: '#64748B' }} allowDecimals={false} />
               <Tooltip />
               <Legend wrapperStyle={{ fontSize: 11 }} />
-              <Bar dataKey="present" fill="#6366F1" radius={[4, 4, 0, 0]} name="Present" />
+              <Bar dataKey="present" fill="#2563EB" radius={[4, 4, 0, 0]} name="Present" />
               <Bar dataKey="absent" fill="#F59E0B" radius={[4, 4, 0, 0]} name="Absent" />
             </BarChart>
           </ResponsiveContainer>
         </Card>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card>
-          <h3 className="text-sm font-semibold text-gray-700 mb-4">Pending Leave Approvals</h3>
+          <h3 className="mb-4 text-[14.5px] font-semibold text-[#0F172A]">Pending Leave Approvals</h3>
           <div className="space-y-3">
             {pendingLeaves.slice(0, 6).map(l => (
-              <div key={l.id} className="flex items-center justify-between text-sm">
+              <div key={l.id} className="flex items-center justify-between text-[13.5px]">
                 <div className="flex items-center gap-3">
                   <Avatar name={l.employeeName || 'E'} size="sm" />
                   <div>
-                    <p className="font-medium text-gray-800">{l.employeeName || 'Employee'}</p>
-                    <p className="text-xs text-gray-400">{l.leaveTypeName} · {formatDate(l.startDate)} – {formatDate(l.endDate)}</p>
+                    <p className="font-medium text-[#0F172A]">{l.employeeName || 'Employee'}</p>
+                    <p className="text-xs text-[#64748B]">{l.leaveTypeName} · {formatDate(l.startDate)} – {formatDate(l.endDate)}</p>
                   </div>
                 </div>
                 <Badge label="Pending" variant="warning" />
               </div>
             ))}
-            {pendingLeaves.length === 0 && <p className="text-sm text-gray-400 text-center py-6">No pending approvals</p>}
+            {pendingLeaves.length === 0 && <p className="py-6 text-center text-sm text-[#94A3B8]">No pending approvals</p>}
           </div>
         </Card>
 
         <Card>
-          <h3 className="text-sm font-semibold text-gray-700 mb-4">Recent Support Tickets</h3>
-          <table className="w-full text-sm">
-            <thead><tr className="text-xs text-gray-500 border-b">
-              <th className="pb-2 text-left">Subject</th>
-              <th className="pb-2 text-left">Priority</th>
-              <th className="pb-2 text-left">Status</th>
-            </tr></thead>
-            <tbody className="divide-y divide-gray-50">
+          <h3 className="mb-4 text-[14.5px] font-semibold text-[#0F172A]">Recent Support Tickets</h3>
+          <table className="w-full text-[13.5px]">
+            <thead>
+              <tr className="border-b border-[#E2E8F0] text-[11.5px] uppercase tracking-[0.05em] text-[#64748B]">
+                <th className="pb-2 text-left font-semibold">Subject</th>
+                <th className="pb-2 text-left font-semibold">Priority</th>
+                <th className="pb-2 text-left font-semibold">Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#F1F5F9]">
               {(helpdesk.data || []).slice(0, 6).map(t => (
-                <tr key={t.id} className="hover:bg-gray-50">
-                  <td className="py-2 font-medium text-gray-800 max-w-[150px] truncate">{t.subject || t.title || '—'}</td>
-                  <td className="py-2"><Badge label={t.priority} variant={t.priority === 'HIGH' || t.priority === 'URGENT' ? 'danger' : 'warning'} /></td>
-                  <td className="py-2"><Badge label={t.status} variant={STATUS_COLORS[t.status?.toLowerCase()] || 'default'} /></td>
+                <tr key={t.id} className="transition-colors hover:bg-[#F8FAFC]">
+                  <td className="max-w-[170px] truncate py-2.5 font-medium text-[#0F172A]">{t.subject || t.title || '—'}</td>
+                  <td className="py-2.5"><Badge label={t.priority} variant={t.priority === 'HIGH' || t.priority === 'URGENT' ? 'danger' : 'warning'} /></td>
+                  <td className="py-2.5"><Badge label={t.status} variant={STATUS_COLORS[t.status?.toLowerCase()] || 'default'} /></td>
                 </tr>
               ))}
-              {(helpdesk.data || []).length === 0 && <tr><td colSpan="3" className="py-4 text-center text-gray-400">No tickets</td></tr>}
+              {(helpdesk.data || []).length === 0 && <tr><td colSpan="3" className="py-6 text-center text-sm text-[#94A3B8]">No tickets</td></tr>}
             </tbody>
           </table>
         </Card>
@@ -612,33 +638,36 @@ const BranchHRDashboard = memo(function BranchHRDashboard({ headcount, attendanc
 })
 
 function AccountantDashboard({ leave, helpdesk }) {
-  const pendingLeaves = (leave.data || []).filter(l => l.status === 'PENDING')
+  const pendingLeaves = useMemo(() => (leave.data || []).filter(l => l.status === 'PENDING'), [leave.data])
+  const openTickets = useMemo(() => (helpdesk.data || []).filter(t => t.status === 'OPEN'), [helpdesk.data])
   return (
     <>
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4 mb-6">
-        <StatCard title="Pending Leave Approvals" value={pendingLeaves.length} icon={CalendarDaysIcon} color="amber" />
-        <StatCard title="Open Tickets" value={(helpdesk.data || []).filter(t => t.status === 'OPEN').length} icon={TicketIcon} color="red" />
-        <StatCard title="Finance Overview" value="—" icon={BanknotesIcon} color="emerald" />
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <StatCard title="Pending Leave Approvals" value={pendingLeaves.length} icon={CalendarDays} color="amber" />
+        <StatCard title="Open Tickets" value={openTickets.length} icon={Ticket} color="red" />
+        <StatCard title="Finance Overview" value="—" icon={Banknote} color="emerald" />
       </div>
       <Card>
-        <h3 className="text-sm font-semibold text-gray-700 mb-4">Recent Leave Requests</h3>
-        <table className="w-full text-sm">
-          <thead><tr className="text-xs text-gray-500 border-b">
-            <th className="pb-2 text-left">Employee</th>
-            <th className="pb-2 text-left">Type</th>
-            <th className="pb-2 text-left">Dates</th>
-            <th className="pb-2 text-left">Status</th>
-          </tr></thead>
-          <tbody className="divide-y divide-gray-50">
+        <h3 className="mb-4 text-[14.5px] font-semibold text-[#0F172A]">Recent Leave Requests</h3>
+        <table className="w-full text-[13.5px]">
+          <thead>
+            <tr className="border-b border-[#E2E8F0] text-[11.5px] uppercase tracking-[0.05em] text-[#64748B]">
+              <th className="pb-2 text-left font-semibold">Employee</th>
+              <th className="pb-2 text-left font-semibold">Type</th>
+              <th className="pb-2 text-left font-semibold">Dates</th>
+              <th className="pb-2 text-left font-semibold">Status</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#F1F5F9]">
             {(leave.data || []).slice(0, 8).map(l => (
-              <tr key={l.id} className="hover:bg-gray-50">
-                <td className="py-2 font-medium text-gray-800">{l.employeeName || '—'}</td>
-                <td className="py-2 text-gray-500">{l.leaveTypeName || '—'}</td>
-                <td className="py-2 text-gray-500 text-xs">{formatDate(l.startDate)} – {formatDate(l.endDate)}</td>
-                <td className="py-2"><Badge label={l.status} variant={STATUS_COLORS[l.status?.toLowerCase()] || 'default'} /></td>
+              <tr key={l.id} className="transition-colors hover:bg-[#F8FAFC]">
+                <td className="py-2.5 font-medium text-[#0F172A]">{l.employeeName || '—'}</td>
+                <td className="py-2.5 text-[#64748B]">{l.leaveTypeName || '—'}</td>
+                <td className="py-2.5 text-xs text-[#64748B]">{formatDate(l.startDate)} – {formatDate(l.endDate)}</td>
+                <td className="py-2.5"><Badge label={l.status} variant={STATUS_COLORS[l.status?.toLowerCase()] || 'default'} /></td>
               </tr>
             ))}
-            {(leave.data || []).length === 0 && <tr><td colSpan="4" className="py-4 text-center text-gray-400">No requests</td></tr>}
+            {(leave.data || []).length === 0 && <tr><td colSpan="4" className="py-6 text-center text-sm text-[#94A3B8]">No requests</td></tr>}
           </tbody>
         </table>
       </Card>
@@ -647,30 +676,30 @@ function AccountantDashboard({ leave, helpdesk }) {
 }
 
 function DeptManagerDashboard({ leave, headcount }) {
-  const pendingLeaves = (leave.data || []).filter(l => l.status === 'PENDING')
+  const pendingLeaves = useMemo(() => (leave.data || []).filter(l => l.status === 'PENDING'), [leave.data])
   return (
     <>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
-        <StatCard title="Team Employees" value={headcount?.total ?? '—'} icon={UsersIcon} color="indigo" />
-        <StatCard title="Pending Leave Approvals" value={pendingLeaves.length} icon={CalendarDaysIcon} color="amber" />
-        <StatCard title="Active Employees" value={headcount?.active ?? '—'} icon={CheckCircleIcon} color="emerald" />
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <StatCard title="Team Employees" value={headcount?.total ?? '—'} icon={Users} color="blue" />
+        <StatCard title="Pending Leave Approvals" value={pendingLeaves.length} icon={CalendarDays} color="amber" />
+        <StatCard title="Active Employees" value={headcount?.active ?? '—'} icon={CheckCircle2} color="emerald" />
       </div>
       <Card>
-        <h3 className="text-sm font-semibold text-gray-700 mb-4">Pending Leave Requests</h3>
+        <h3 className="mb-4 text-[14.5px] font-semibold text-[#0F172A]">Pending Leave Requests</h3>
         <div className="space-y-3">
           {pendingLeaves.slice(0, 8).map(l => (
-            <div key={l.id} className="flex items-center justify-between text-sm">
+            <div key={l.id} className="flex items-center justify-between text-[13.5px]">
               <div className="flex items-center gap-3">
                 <Avatar name={l.employeeName || 'E'} size="sm" />
                 <div>
-                  <p className="font-medium text-gray-800">{l.employeeName || 'Employee'}</p>
-                  <p className="text-xs text-gray-400">{l.leaveTypeName} · {formatDate(l.startDate)} – {formatDate(l.endDate)}</p>
+                  <p className="font-medium text-[#0F172A]">{l.employeeName || 'Employee'}</p>
+                  <p className="text-xs text-[#64748B]">{l.leaveTypeName} · {formatDate(l.startDate)} – {formatDate(l.endDate)}</p>
                 </div>
               </div>
               <Badge label="Pending" variant="warning" />
             </div>
           ))}
-          {pendingLeaves.length === 0 && <p className="text-sm text-gray-400 text-center py-6">No pending leave requests</p>}
+          {pendingLeaves.length === 0 && <p className="py-6 text-center text-sm text-[#94A3B8]">No pending leave requests</p>}
         </div>
       </Card>
     </>
@@ -678,17 +707,18 @@ function DeptManagerDashboard({ leave, headcount }) {
 }
 
 // ─── Personal attendance section — shown for ALL roles ────────────────────────
-function PersonalAttendanceSection({ attendanceDashboard }) {
+export function PersonalAttendanceSection() {
   const dispatch = useDispatch()
   const openPerformanceNotification = usePerformanceNotification()
   const notifications = useSelector(selectNotifications)
   const calendarDays = useSelector(selectCalendarDays)
   const calendarLoading = useSelector(selectCalendarLoading)
 
-  const now = new Date()
+  const now = useMemo(() => new Date(), [])
   const [calYear, setCalYear] = useState(now.getFullYear())
   const [calMonth, setCalMonth] = useState(now.getMonth() + 1)
   const [dismissed, setDismissed] = useState(false)
+  const [regDay, setRegDay] = useState(null)
 
   useEffect(() => {
     dispatch(fetchCalendar({ year: calYear, month: calMonth }))
@@ -698,17 +728,21 @@ function PersonalAttendanceSection({ attendanceDashboard }) {
     dispatch(fetchNotifications({ page: 0, size: 20 }))
   }, [dispatch])
 
-  const prevMonth = () => {
+  const prevMonth = useCallback(() => {
     if (calMonth === 1) { setCalYear(y => y - 1); setCalMonth(12) }
     else setCalMonth(m => m - 1)
-  }
-  const nextMonth = () => {
+  }, [calMonth])
+
+  const nextMonth = useCallback(() => {
     if (calMonth === 12) { setCalYear(y => y + 1); setCalMonth(1) }
     else setCalMonth(m => m + 1)
-  }
+  }, [calMonth])
 
-  const monthLabel = new Date(calYear, calMonth - 1).toLocaleDateString('en', { month: 'long', year: 'numeric' })
-  const cells = buildCalendarGrid(calYear, calMonth, calendarDays)
+  const monthLabel = useMemo(
+    () => new Date(calYear, calMonth - 1).toLocaleDateString('en', { month: 'long', year: 'numeric' }),
+    [calYear, calMonth]
+  )
+  const cells = useMemo(() => buildCalendarGrid(calYear, calMonth, calendarDays), [calYear, calMonth, calendarDays])
   const todayStr = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' })
   const visibleNotifications = dismissed ? [] : (notifications || [])
 
@@ -727,28 +761,43 @@ function PersonalAttendanceSection({ attendanceDashboard }) {
   }
 
   return (
-    <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 mb-6">
+    <div className="mb-6 grid grid-cols-1 gap-5 xl:grid-cols-3">
       {/* Attendance Calendar */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-        <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-          <h3 className="text-base font-bold text-indigo-700">Attendance Calendar</h3>
+      <Card>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#EFF6FF] text-[#2563EB]">
+              <CalendarDays className="h-4 w-4" strokeWidth={1.85} />
+            </div>
+            <h3 className="text-[14.5px] font-semibold text-[#0F172A]">Attendance Calendar</h3>
+          </div>
           <div className="flex items-center gap-1">
-            <button onClick={prevMonth} className="p-1.5 rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors">
-              <ChevronLeftIcon className="h-3.5 w-3.5 text-gray-500" />
+            <button
+              type="button"
+              onClick={prevMonth}
+              aria-label="Previous month"
+              className="grid size-7 place-items-center rounded-lg border border-[#E2E8F0] text-[#475569] transition-colors hover:border-[#CBD5E1] hover:bg-[#F8FAFC] hover:text-[#0F172A]"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" strokeWidth={2} />
             </button>
-            <button onClick={nextMonth} className="p-1.5 rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors">
-              <ChevronRightIcon className="h-3.5 w-3.5 text-gray-500" />
+            <button
+              type="button"
+              onClick={nextMonth}
+              aria-label="Next month"
+              className="grid size-7 place-items-center rounded-lg border border-[#E2E8F0] text-[#475569] transition-colors hover:border-[#CBD5E1] hover:bg-[#F8FAFC] hover:text-[#0F172A]"
+            >
+              <ChevronRight className="h-3.5 w-3.5" strokeWidth={2} />
             </button>
           </div>
         </div>
-        <p className="text-sm font-semibold text-gray-700 mb-3">{monthLabel}</p>
+        <p className="mb-3 text-[13px] font-semibold text-[#334155]">{monthLabel}</p>
         {calendarLoading ? (
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
           <>
-            <div className="grid grid-cols-7 mb-1">
+            <div className="mb-1 grid grid-cols-7">
               {WEEKDAYS.map((wd, i) => (
-                <div key={wd} className={`text-center text-xs font-semibold py-1 ${i === 0 ? 'text-red-500' : 'text-gray-400'}`}>
+                <div key={wd} className={`py-1 text-center text-[11px] font-semibold uppercase ${i === 0 ? 'text-[#DC2626]' : 'text-[#94A3B8]'}`}>
                   {wd}
                 </div>
               ))}
@@ -761,87 +810,181 @@ function PersonalAttendanceSection({ attendanceDashboard }) {
                 const isFuture = !data || data.dayType === 'future'
                 const dayType = data?.dayType || (isFuture ? 'future' : 'absent')
                 const meta = CAL_DAY_TYPE[dayType] || CAL_DAY_TYPE.future
+                const canRegularise = !isFuture && calendarRegularisationAllowed({ ...data, date: ds, dayType }, todayStr)
+                const isPendingReg = canRegularise && data?.status === 'regularisation_pending'
+                const isRegPresent = !isFuture && isRegularisedPresent(dayType, data)
+                const subLabel = getCalendarSubLabel(dayType, data)
+                if (canRegularise) {
+                  return (
+                    <div key={ds} className="flex flex-col items-center justify-start py-0.5">
+                      <button
+                        type="button"
+                        onClick={() => setRegDay({ ...data, date: ds, dayType })}
+                        title={isPendingReg ? `${ds} — ${meta.label} (Regularisation pending)` : `${ds} — ${meta.label} · Click to request regularisation`}
+                        aria-label={isPendingReg ? `Day ${day}, ${dayType}, regularisation pending` : `Day ${day}, ${dayType}, request regularisation`}
+                        className={`relative flex h-8 w-8 max-w-full cursor-pointer items-center justify-center rounded-full text-xs font-semibold tabular-nums transition-all duration-150 hover:scale-110 hover:ring-2 hover:ring-[#F59E0B] hover:ring-offset-1 focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:ring-offset-1 ${meta.circle} ${isToday ? 'ring-2 ring-[#2563EB] ring-offset-2' : ''}`}
+                      >
+                        {day}
+                        {isPendingReg && (
+                          <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-[#2563EB] ring-2 ring-white" aria-hidden="true" />
+                        )}
+                      </button>
+                      <span className="mt-0.5 h-3 text-[9.5px] font-bold leading-none text-[#64748B]">{subLabel}</span>
+                    </div>
+                  )
+                }
                 return (
-                  <div key={ds} className="flex justify-center items-center py-0.5">
-                    <span className={`
-                      w-8 max-w-full h-8 rounded-full text-xs font-semibold flex items-center justify-center
-                      ${isFuture ? 'text-gray-300' : meta.circle}
-                      ${isToday && !isFuture ? 'ring-2 ring-offset-1 ring-white shadow' : ''}
-                    `}>
+                  <div key={ds} className="flex flex-col items-center justify-start py-0.5">
+                    <span
+                      title={data?.holidayName || data?.leaveTypeName || meta.label || undefined}
+                      className={`relative flex h-8 w-8 max-w-full items-center justify-center rounded-full text-xs font-semibold tabular-nums transition-transform ${
+                        isFuture ? 'text-[#CBD5E1]' : meta.circle
+                      } ${isToday && !isFuture ? 'ring-2 ring-[#2563EB] ring-offset-2' : ''}`}
+                    >
                       {day}
+                      {isRegPresent && (
+                        <span
+                          aria-label="Regularised"
+                          className="absolute -right-0.5 -top-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-emerald-700 text-[9px] font-bold text-white ring-1 ring-white"
+                        >
+                          ✓
+                        </span>
+                      )}
                     </span>
+                    <span className="mt-0.5 h-3 text-[9.5px] font-bold leading-none text-[#64748B]">{subLabel}</span>
                   </div>
                 )
               })}
             </div>
-            <div className="mt-4 pt-3 border-t border-gray-100 flex flex-wrap gap-x-3 gap-y-1.5">
-              {Object.entries(CAL_DAY_TYPE).filter(([k]) => k !== 'future').map(([key, meta]) => (
-                <span key={key} className="flex items-center gap-1 text-xs text-gray-500">
-                  <span className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${meta.dot}`} />
-                  {meta.label}
+            <div className="mt-4 flex flex-wrap items-center gap-x-2.5 gap-y-1.5 border-t border-[#F1F5F9] pt-3 text-[11.5px] text-[#64748B]">
+              {CALENDAR_LEGEND_ITEMS.map((item, idx) => (
+                <span key={item.key} className="inline-flex items-center gap-1.5">
+                  <span className={`h-2 w-2 flex-shrink-0 rounded-full ${item.dot}`} />
+                  <span>{item.label}</span>
+                  {idx < CALENDAR_LEGEND_ITEMS.length - 1 && <span aria-hidden="true" className="text-[#CBD5E1]">·</span>}
                 </span>
               ))}
+              <span className="text-[#64748B]">(L = Leave, PH = Public holiday)</span>
             </div>
           </>
         )}
-      </div>
+      </Card>
+      <CalendarRegularisationModal
+        day={regDay}
+        open={Boolean(regDay)}
+        onClose={() => setRegDay(null)}
+        onSubmitted={() => dispatch(fetchCalendar({ year: calYear, month: calMonth }))}
+      />
 
       {/* Quick Actions */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-        <h3 className="text-base font-bold text-indigo-700 mb-4">Quick Actions</h3>
-        <div className="space-y-3">
-          <a href="/payroll/payslips" className="flex items-center justify-center w-full border border-gray-200 rounded-xl py-3 text-sm font-medium text-gray-700 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 transition-colors">
-            Download Payslip
-          </a>
-          <a href="/leave" className="flex items-center justify-center w-full border border-gray-200 rounded-xl py-3 text-sm font-medium text-gray-700 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 transition-colors">
-            Apply Leave
-          </a>
+      <Card>
+        <div className="mb-4 flex items-center gap-2">
+          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#EFF6FF] text-[#2563EB]">
+            <Zap className="h-4 w-4" strokeWidth={1.85} />
+          </div>
+          <h3 className="text-[14.5px] font-semibold text-[#0F172A]">Quick Actions</h3>
         </div>
-      </div>
+        <div className="space-y-2.5">
+          <Link
+            to="/payroll/payslips"
+            className="flex w-full items-center justify-between rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/60 px-4 py-3 text-[13.5px] font-medium text-[#334155] transition-all duration-150 hover:border-[#93C5FD] hover:bg-[#EFF6FF] hover:text-[#1D4ED8]"
+          >
+            <span className="flex items-center gap-2.5">
+              <FileText className="h-4 w-4 text-[#2563EB]" strokeWidth={1.75} />
+              Download Payslip
+            </span>
+            <ChevronRight className="h-4 w-4 text-[#94A3B8]" strokeWidth={2} />
+          </Link>
+          <Link
+            to="/leave"
+            className="flex w-full items-center justify-between rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/60 px-4 py-3 text-[13.5px] font-medium text-[#334155] transition-all duration-150 hover:border-[#93C5FD] hover:bg-[#EFF6FF] hover:text-[#1D4ED8]"
+          >
+            <span className="flex items-center gap-2.5">
+              <CalendarDays className="h-4 w-4 text-[#2563EB]" strokeWidth={1.75} />
+              Apply Leave
+            </span>
+            <ChevronRight className="h-4 w-4 text-[#94A3B8]" strokeWidth={2} />
+          </Link>
+          <Link
+            to="/help"
+            className="flex w-full items-center justify-between rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/60 px-4 py-3 text-[13.5px] font-medium text-[#334155] transition-all duration-150 hover:border-[#93C5FD] hover:bg-[#EFF6FF] hover:text-[#1D4ED8]"
+          >
+            <span className="flex items-center gap-2.5">
+              <Ticket className="h-4 w-4 text-[#2563EB]" strokeWidth={1.75} />
+              Help &amp; Support Center
+            </span>
+            <ChevronRight className="h-4 w-4 text-[#94A3B8]" strokeWidth={2} />
+          </Link>
+        </div>
+      </Card>
 
       {/* Notifications */}
-      <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-base font-bold text-indigo-700">Notifications</h3>
-          <div className="flex items-center gap-2 text-xs text-gray-400">
+      <Card>
+        <div className="mb-4 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#EFF6FF] text-[#2563EB]">
+              <Bell className="h-4 w-4" strokeWidth={1.85} />
+            </div>
+            <h3 className="text-[14.5px] font-semibold text-[#0F172A]">Notifications</h3>
+          </div>
+          <div className="flex items-center gap-2 text-xs text-[#64748B]">
             <button
+              type="button"
               onClick={() => dispatch(markAllNotificationsRead())}
-              className="flex items-center gap-0.5 hover:text-gray-600 transition-colors"
+              className="inline-flex items-center gap-1 transition-colors hover:text-[#2563EB]"
             >
-              <CheckCircleIcon className="h-3.5 w-3.5" /> Mark as read
+              <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.85} /> Mark read
             </button>
-            <span>·</span>
-            <button onClick={() => setDismissed(true)} className="hover:text-red-500 transition-colors">
-              ✕ Clear
+            <span className="text-[#CBD5E1]">·</span>
+            <button
+              type="button"
+              onClick={() => setDismissed(true)}
+              className="inline-flex items-center gap-0.5 transition-colors hover:text-[#DC2626]"
+            >
+              <X className="h-3.5 w-3.5" strokeWidth={2} /> Clear
             </button>
           </div>
         </div>
-        <div className="space-y-3 overflow-y-auto max-h-64">
+        <div className="max-h-64 space-y-3 overflow-y-auto pr-1">
           {visibleNotifications.length === 0 ? (
-            <p className="text-sm text-gray-400 text-center py-6">No notifications</p>
+            <p className="py-8 text-center text-sm text-[#94A3B8]">No notifications</p>
           ) : (
             visibleNotifications.slice(0, 8).map(n => (
-              <div key={n.id} className="flex items-start gap-3">
-                <span className={`w-2 h-2 rounded-full flex-shrink-0 mt-1.5 ${n.isRead ? 'bg-gray-300' : 'bg-indigo-500'}`} />
-                <div className="flex-1 min-w-0">
-                  {performanceNotificationTarget(n) ? <button type="button" className="text-left text-xs font-medium text-gray-800 leading-snug hover:text-indigo-700 hover:underline" onClick={() => openPerformanceNotification(n, async () => {
-                    if (!n.isRead) { try { await dispatch(markNotificationRead(n.id)).unwrap() } catch { /* Opening remains possible if marking read fails. */ } }
-                  })}>{n.message || n.title || 'Notification'}</button> : <p className="text-xs font-medium text-gray-800 leading-snug">{n.message || n.title || 'Notification'}</p>}
-                  <p className="text-xs text-gray-400 mt-0.5">{timeAgo(n.createdAt || n.timestamp)} by {n.triggeredBy || n.senderName || 'system'}</p>
+              <div key={n.id} className="flex items-start gap-2.5">
+                <span className={`mt-1.5 h-2 w-2 flex-shrink-0 rounded-full ${n.isRead ? 'bg-[#CBD5E1]' : 'bg-[#2563EB]'}`} />
+                <div className="min-w-0 flex-1">
+                  {performanceNotificationTarget(n) ? (
+                    <button
+                      type="button"
+                      className="text-left text-xs font-medium leading-snug text-[#0F172A] hover:text-[#2563EB] hover:underline"
+                      onClick={() => openPerformanceNotification(n, async () => {
+                        if (!n.isRead) { try { await dispatch(markNotificationRead(n.id)).unwrap() } catch { /* ignore */ } }
+                      })}
+                    >
+                      {n.message || n.title || 'Notification'}
+                    </button>
+                  ) : (
+                    <p className="text-xs font-medium leading-snug text-[#0F172A]">{n.message || n.title || 'Notification'}</p>
+                  )}
+                  <p className="mt-0.5 text-[11px] text-[#94A3B8]">
+                    {timeAgo(n.createdAt || n.timestamp)} by {n.triggeredBy || n.senderName || 'system'}
+                  </p>
                 </div>
                 {!n.isRead && (
                   <button
-                    onClick={() => dispatch(markAllNotificationsRead())}
-                    className="flex-shrink-0 w-6 h-6 rounded-full bg-indigo-600 flex items-center justify-center"
+                    type="button"
+                    onClick={() => dispatch(markNotificationRead(n.id))}
+                    aria-label="Mark notification as read"
+                    className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-[#EFF6FF] text-[#2563EB] transition-colors hover:bg-[#2563EB] hover:text-white"
                   >
-                    <CheckCircleIcon className="h-3.5 w-3.5 text-white" />
+                    <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={2} />
                   </button>
                 )}
               </div>
             ))
           )}
         </div>
-      </div>
+      </Card>
     </div>
   )
 }
@@ -868,16 +1011,16 @@ export default function DashboardPage() {
   const isHR = isHRManager()
   const isAcc = isAccountant()
   const isDeptMgr = isDeptManager()
-  // Reports/employee-dashboard/attendance-dashboard endpoints require admin/manager
-  // authority — plain employees 403 on them, so gate the fetches accordingly.
   const isManagerTier = isSuperAdmin || isEntAdmin || isBranchMgr || isHR || isAcc || isDeptMgr
 
   const selectedCompanyId = useSelector(s => s.auth.selectedCompanyId)
   const isSuperAdminViewingCompany = isSuperAdmin && !!selectedCompanyId
 
-  // If the selected company is a branch, resolve to its parent head office for branch-summary calls
   const platformCompanies = useSelector(selectPlatformCompanies)
-  const selectedCompany = platformCompanies.find(c => String(c.id) === String(selectedCompanyId))
+  const selectedCompany = useMemo(
+    () => platformCompanies.find(c => String(c.id) === String(selectedCompanyId)),
+    [platformCompanies, selectedCompanyId]
+  )
   const effectiveHeadOfficeId = selectedCompany?.type === 'BRANCH' && selectedCompany?.parentCompanyId
     ? selectedCompany.parentCompanyId
     : selectedCompanyId
@@ -886,9 +1029,11 @@ export default function DashboardPage() {
   const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toLocaleDateString('en-CA', { timeZone: 'Asia/Dubai' })
   const headOfficeId = user?.companyId
 
-  const branchSummaryList = isSuperAdminViewingCompany
-    ? (branchesSummary[effectiveHeadOfficeId] || [])
-    : headOfficeId ? (branchesSummary[headOfficeId] || []) : []
+  const branchSummaryList = useMemo(() => (
+    isSuperAdminViewingCompany
+      ? (branchesSummary[effectiveHeadOfficeId] || [])
+      : headOfficeId ? (branchesSummary[headOfficeId] || []) : []
+  ), [isSuperAdminViewingCompany, branchesSummary, effectiveHeadOfficeId, headOfficeId])
 
   useEffect(() => {
     dispatch(fetchLeave({ page: 0, size: 10 }))
@@ -906,7 +1051,7 @@ export default function DashboardPage() {
     if (isSuperAdmin && !selectedCompanyId) dispatch(fetchOrganizations({ page: 0, size: 100 }))
     if (isSuperAdminViewingCompany) dispatch(fetchBranchesSummary(effectiveHeadOfficeId))
     if (isEntAdmin && headOfficeId) dispatch(fetchBranchesSummary(headOfficeId))
-  }, [dispatch, isSuperAdmin, isEntAdmin, isManagerTier, effectiveCompanyId, selectedCompanyId, effectiveHeadOfficeId, user?.employeeId])
+  }, [dispatch, isSuperAdmin, isEntAdmin, isManagerTier, effectiveCompanyId, selectedCompanyId, effectiveHeadOfficeId, user?.employeeId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const subtitle = isSuperAdminViewingCompany
     ? 'Company admin view — head office & branches'
@@ -924,32 +1069,32 @@ export default function DashboardPage() {
               ? 'Department overview'
               : `Welcome back, ${getProfileDisplayName(user, 'there').split(/\s+/)[0]}`
 
+  const clock = useDashboardClock(user)
+  const { LocationModal } = clock
+
   return (
     <div>
+      <LocationModal />
       <PageHeader
+        icon={LayoutDashboard}
         title="Dashboard"
         subtitle={subtitle}
         actions={
-          <button
-            type="button"
-            onClick={() => navigate('/performance')}
-            className="inline-flex min-h-10 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg bg-indigo-600 px-3.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
-          >
-            Performance <ChevronRightIcon aria-hidden="true" className="size-4" />
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <ClockActionButton user={user} {...clock} />
+            <IosAppInstallButton />
+            <Button onClick={() => navigate('/performance')}>
+              <span>Performance</span>
+              <ChevronRight className="h-4 w-4" strokeWidth={2} />
+            </Button>
+          </div>
         }
       />
-      <div className="@container mb-6">
-        <div className="grid min-w-0 gap-4 @min-[70rem]:grid-cols-[minmax(31.25rem,5fr)_minmax(0,6fr)]">
-          <WelcomeHeader />
-          <CheckInOutWidget user={user} />
-        </div>
-      </div>
 
-      {/* Personal attendance calendar + quick actions + notifications — all roles */}
-      <PersonalAttendanceSection attendanceDashboard={attendanceDashboard} />
+      <WelcomeAttendanceCard user={user} clock={clock} />
 
-      {/* Role-specific content */}
+      <PersonalAttendanceSection />
+
       {isSuperAdmin && !selectedCompanyId && (
         <PlatformAdminDashboard
           organizations={organizations}
@@ -988,7 +1133,6 @@ export default function DashboardPage() {
           attendanceReport={attendanceReport}
           leave={leave}
           helpdesk={helpdesk}
-          user={user}
         />
       )}
 

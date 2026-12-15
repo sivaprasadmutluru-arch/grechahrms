@@ -1,10 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { Menu, MenuButton, MenuItems, MenuItem } from '@headlessui/react'
 import {
-  BuildingOffice2Icon, ChevronDownIcon, MagnifyingGlassIcon,
-  CheckIcon, Squares2X2Icon,
-} from '@heroicons/react/24/outline'
+  Building2, ChevronDown, Search, Check, LayoutGrid, Loader2, X,
+} from 'lucide-react'
 import toast from 'react-hot-toast'
 import {
   fetchAllCompaniesForScope, validateCompanyScope,
@@ -13,14 +12,13 @@ import {
 import { setSelectedCompany, setEnterpriseBranchFilter } from '../../features/auth/authSlice'
 import useAuth from '../../hooks/useAuth'
 
-// Company-type → badge styling
+// Company-type → badge styling (clean White & Enterprise Blue palette)
 const TYPE_META = {
-  HEAD_OFFICE: { label: 'Head Office', chip: 'bg-indigo-50 text-indigo-700 ring-indigo-200' },
-  BRANCH:      { label: 'Branch',      chip: 'bg-violet-50 text-violet-700 ring-violet-200' },
-  UNKNOWN:     { label: 'Company',     chip: 'bg-gray-100 text-gray-600 ring-gray-200' },
+  HEAD_OFFICE: { label: 'Head Office', chip: 'bg-[#EFF6FF] text-[#1D4ED8] ring-[#BFDBFE]' },
+  BRANCH:      { label: 'Branch',      chip: 'bg-[#F1F5F9] text-[#334155] ring-[#CBD5E1]' },
+  UNKNOWN:     { label: 'Company',     chip: 'bg-[#F8FAFC] text-[#64748B] ring-[#E2E8F0]' },
 }
 
-// First letter of a name, used as a fallback avatar glyph
 function initials(name = '') {
   return name.trim().charAt(0).toUpperCase() || '?'
 }
@@ -39,10 +37,12 @@ export default function CompanySwitcher() {
     dispatch(fetchAllCompaniesForScope())
   }, [dispatch])
 
-  const selectedCompany = companies.find(c => String(c.id) === String(selectedCompanyId))
+  const selectedCompany = useMemo(
+    () => companies.find(c => String(c.id) === String(selectedCompanyId)),
+    [companies, selectedCompanyId]
+  )
   useEffect(() => { setSelectedLogoLoadError(false) }, [selectedCompany?.logoUrl])
 
-  // Group + filter the list for the dropdown panel
   const { headOffices, branches } = useMemo(() => {
     const q = search.trim().toLowerCase()
     const matches = (c) => !q || (c.name?.toLowerCase().includes(q))
@@ -55,7 +55,7 @@ export default function CompanySwitcher() {
 
   const hasAny = headOffices.length > 0 || branches.length > 0
 
-  const handleSelect = async (companyId, close) => {
+  const handleSelect = useCallback(async (companyId, close) => {
     if (companyId) {
       try {
         const result = await dispatch(validateCompanyScope(companyId)).unwrap()
@@ -77,9 +77,8 @@ export default function CompanySwitcher() {
     toast.success(companyId
       ? `Switched to ${companies.find(c => String(c.id) === String(companyId))?.name || 'company'}`
       : 'Showing all companies')
-    // Full reload guarantees every module re-fetches with the new company context
     window.location.reload()
-  }
+  }, [companies, dispatch])
 
   return (
     <Menu as="div" className="relative">
@@ -88,79 +87,80 @@ export default function CompanySwitcher() {
           <MenuButton
             aria-label="Switch company"
             disabled={scopeValidating}
-            className="flex items-center gap-1.5 pl-2.5 pr-2 py-1.5 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 transition-colors text-sm font-medium text-gray-700 disabled:opacity-60 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-1"
+            className="flex h-9 items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white pl-2.5 pr-2 text-[13px] font-medium text-[#334155] transition-all duration-150 hover:border-[#93C5FD] hover:bg-[#F8FAFC] disabled:cursor-not-allowed disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/25"
           >
             {scopeValidating
-              ? <svg className="h-4 w-4 animate-spin text-indigo-500" fill="none" viewBox="0 0 24 24"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" /></svg>
+              ? <Loader2 className="h-4 w-4 animate-spin text-[#2563EB]" strokeWidth={2} />
               : (selectedCompany?.logoUrl && !selectedLogoLoadError
                   ? <img src={selectedCompany.logoUrl} alt="" className="h-4 w-4 rounded object-cover" onError={() => setSelectedLogoLoadError(true)} />
-                  : <BuildingOffice2Icon className="h-4 w-4 text-gray-500" />)
+                  : <Building2 className="h-4 w-4 text-[#2563EB]" strokeWidth={1.75} />)
             }
-            <span className="hidden max-w-[8.5rem] truncate sm:block">
+            <span
+              title={selectedCompany?.name || (canViewAllAssignedCompanies ? 'All Companies' : user?.companyName || 'Select Company')}
+              className="hidden max-w-[16rem] truncate sm:block"
+            >
               {selectedCompany?.name || (canViewAllAssignedCompanies ? 'All Companies' : user?.companyName || 'Select Company')}
             </span>
-            <ChevronDownIcon className={`h-3.5 w-3.5 text-gray-400 transition-transform ${open ? 'rotate-180' : ''}`} />
+            <ChevronDown className={`h-3.5 w-3.5 text-[#94A3B8] transition-transform duration-150 ${open ? 'rotate-180' : ''}`} strokeWidth={2} />
           </MenuButton>
 
           <MenuItems
             anchor="bottom end"
-            className="z-40 w-72 max-w-[calc(100dvw-1rem)] origin-top-right rounded-xl border border-gray-200 bg-white shadow-lg ring-1 ring-black/5 focus:outline-none [--anchor-gap:6px]"
+            className="ui-popover-in z-40 w-72 max-w-[calc(100dvw-1rem)] origin-top-right rounded-xl border border-[#E2E8F0] bg-white shadow-lg shadow-slate-900/8 focus:outline-none [--anchor-gap:6px]"
           >
-            {/* Search box (non-closeable on type) */}
-            <div className="p-2 border-b border-gray-100">
-              <div className="flex items-center gap-2 px-2.5 py-1.5 bg-gray-50 rounded-lg">
-                <MagnifyingGlassIcon className="h-4 w-4 text-gray-400" />
+            <div className="border-b border-[#F1F5F9] p-2">
+              <div className="flex items-center gap-2 rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-2.5 py-1.5 focus-within:border-[#2563EB] focus-within:bg-white">
+                <Search className="h-3.5 w-3.5 text-[#94A3B8]" strokeWidth={1.75} />
                 <input
                   value={search}
                   onChange={e => setSearch(e.target.value)}
                   placeholder="Search companies..."
-                  className="text-sm bg-transparent outline-none min-w-0 flex-1 text-gray-700 placeholder:text-gray-400"
+                  className="min-w-0 flex-1 bg-transparent text-[13px] text-[#0F172A] outline-none placeholder:text-[#94A3B8]"
                 />
                 {search && (
                   <button
+                    type="button"
                     onClick={() => setSearch('')}
-                    className="text-gray-300 hover:text-gray-500 text-xs"
+                    className="rounded p-0.5 text-[#94A3B8] hover:text-[#475569]"
                     aria-label="Clear search"
-                  >✕</button>
+                  >
+                    <X className="h-3.5 w-3.5" strokeWidth={2} />
+                  </button>
                 )}
               </div>
             </div>
 
             <div className="max-h-80 overflow-y-auto py-1">
-              {/* All Companies */}
-              {canViewAllAssignedCompanies && <MenuItem>
-                {({ active, close }) => (
-                  <button
-                    onClick={() => handleSelect(null, close)}
-                    className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm transition-colors ${active ? 'bg-indigo-50' : ''} ${!selectedCompanyId ? 'text-indigo-700 font-medium' : 'text-gray-700'}`}
-                  >
-                    <span className="flex h-7 w-7 items-center justify-center rounded-md bg-gradient-to-br from-indigo-500 to-violet-500 text-white">
-                      <Squares2X2Icon className="h-4 w-4" />
-                    </span>
-                    <span className="flex-1 text-left">All Companies</span>
-                    {!selectedCompanyId && <CheckIcon className="h-4 w-4 text-indigo-600" />}
-                  </button>
-                )}
-              </MenuItem>}
+              {canViewAllAssignedCompanies && (
+                <MenuItem>
+                  {({ active, close }) => (
+                    <button
+                      type="button"
+                      onClick={() => handleSelect(null, close)}
+                      className={`flex w-full items-center gap-2.5 px-3 py-2 text-[13.5px] transition-colors duration-150 ${active ? 'bg-[#EFF6FF]' : ''} ${!selectedCompanyId ? 'font-medium text-[#1D4ED8]' : 'text-[#334155]'}`}
+                    >
+                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#EFF6FF] text-[#2563EB] ring-1 ring-[#BFDBFE]">
+                        <LayoutGrid className="h-4 w-4" strokeWidth={1.75} />
+                      </span>
+                      <span className="flex-1 text-left">All Companies</span>
+                      {!selectedCompanyId && <Check className="h-4 w-4 text-[#2563EB]" strokeWidth={2} />}
+                    </button>
+                  )}
+                </MenuItem>
+              )}
 
               {!hasAny && (
-                <p className="px-3 py-6 text-center text-sm text-gray-400">
+                <p className="px-3 py-6 text-center text-[13px] text-[#94A3B8]">
                   {companies.length === 0 ? 'No companies available' : 'No companies match your search'}
                 </p>
               )}
 
-              {/* Head Offices */}
-              {headOffices.length > 0 && (
-                <Group label="Head Offices" />
-              )}
+              {headOffices.length > 0 && <Group label="Head Offices" />}
               {headOffices.map(c => (
                 <CompanyRow key={`ho-${c.id}`} company={c} selected={String(selectedCompanyId) === String(c.id)} onSelect={handleSelect} />
               ))}
 
-              {/* Branches */}
-              {branches.length > 0 && (
-                <Group label="Branches" />
-              )}
+              {branches.length > 0 && <Group label="Branches" />}
               {branches.map(c => (
                 <CompanyRow key={`br-${c.id}`} company={c} selected={String(selectedCompanyId) === String(c.id)} onSelect={handleSelect} />
               ))}
@@ -174,7 +174,7 @@ export default function CompanySwitcher() {
 
 function Group({ label }) {
   return (
-    <div className="px-3 pt-2.5 pb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+    <div className="px-3 pb-1 pt-2.5 text-[10.5px] font-semibold uppercase tracking-[0.07em] text-[#94A3B8]">
       {label}
     </div>
   )
@@ -187,18 +187,19 @@ function CompanyRow({ company, selected, onSelect }) {
     <MenuItem>
       {({ active, close }) => (
         <button
+          type="button"
           onClick={() => onSelect(company.id, close)}
-          className={`w-full flex items-center gap-2.5 px-3 py-2 text-sm transition-colors ${active ? 'bg-indigo-50' : ''} ${selected ? 'text-indigo-700 font-medium' : 'text-gray-700'}`}
+          className={`flex w-full items-center gap-2.5 px-3 py-2 text-[13.5px] transition-colors duration-150 ${active ? 'bg-[#EFF6FF]' : ''} ${selected ? 'font-medium text-[#1D4ED8]' : 'text-[#334155]'}`}
         >
           {company.logoUrl && !logoLoadError
-            ? <img src={company.logoUrl} alt="" className="h-7 w-7 rounded-md object-cover flex-shrink-0" onError={() => setLogoLoadError(true)} />
-            : <span className="flex h-7 w-7 items-center justify-center rounded-md bg-gray-100 text-gray-500 font-semibold text-xs flex-shrink-0">{initials(company.name)}</span>
+            ? <img src={company.logoUrl} alt="" className="h-7 w-7 flex-shrink-0 rounded-lg border border-[#E2E8F0] object-cover" onError={() => setLogoLoadError(true)} />
+            : <span className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-lg bg-[#F1F5F9] text-xs font-semibold text-[#475569]">{initials(company.name)}</span>
           }
-          <span className="flex-1 min-w-0 text-left">
+          <span className="min-w-0 flex-1 text-left">
             <span className="block truncate">{company.name}</span>
-            <span className={`inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-medium ring-1 ring-inset ${meta.chip}`}>{meta.label}</span>
+            <span className={`mt-0.5 inline-block rounded px-1.5 py-0.5 text-[10px] font-medium ring-1 ring-inset ${meta.chip}`}>{meta.label}</span>
           </span>
-          {selected && <CheckIcon className="h-4 w-4 text-indigo-600 flex-shrink-0" />}
+          {selected && <Check className="h-4 w-4 flex-shrink-0 text-[#2563EB]" strokeWidth={2} />}
         </button>
       )}
     </MenuItem>

@@ -14,10 +14,11 @@ import Input from '../../components/common/Input'
 import Select from '../../components/common/Select'
 import ConfirmModal from '../../components/common/ConfirmModal'
 import useAuth from '../../hooks/useAuth'
+import { formatDate } from '../../utils/formatters'
 
 export default function JobPositionsPage() {
   const dispatch = useDispatch()
-  const { user } = useAuth()
+  const { user, effectiveCompanyId } = useAuth()
   const jobPositions = useSelector(selectJobPositions)
   const departments = useSelector(selectDepartments)
   const [modalOpen, setModalOpen] = useState(false)
@@ -48,7 +49,7 @@ export default function JobPositionsPage() {
     const payload = {
       name: data.name,
       department: data.departmentId ? { id: Number(data.departmentId) } : undefined,
-      company: user?.companyId ? { id: user.companyId } : undefined,
+      company: (effectiveCompanyId || user?.companyId) ? { id: effectiveCompanyId || user?.companyId } : undefined,
     }
     try {
       if (editing) {
@@ -74,6 +75,7 @@ export default function JobPositionsPage() {
   const columns = [
     { accessorKey: 'name', header: 'Job Position' },
     { id: 'department', header: 'Department', cell: ({ row }) => row.original.department?.name || '—' },
+    { accessorKey: 'createdAt', header: 'Created', cell: ({ getValue }) => <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span> },
     {
       id: 'actions', header: '', cell: ({ row }) => (
         <div className="flex gap-2">

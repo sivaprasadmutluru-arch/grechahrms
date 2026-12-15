@@ -1,9 +1,7 @@
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {
   Alert,
-  Button,
   Image,
-  Modal,
   Platform,
   Pressable,
   RefreshControl,
@@ -20,11 +18,15 @@ import {pick, types} from '@react-native-documents/picker';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import LinearGradient from 'react-native-linear-gradient';
 import ReactNativeBlobUtil from 'react-native-blob-util';
+import {SheetModal} from '../components/AnimatedModal';
+import {FadeInView, ScalePressable} from '../components/FadeInView';
 import Card from '../components/Card';
+import AttendanceOverviewHeader from '../components/AttendanceOverviewHeader';
 import LeaveAttachments from '../components/LeaveAttachments';
 import FieldRow from '../components/FieldRow';
 import Icon from '../components/Icon';
 import PrimaryButton from '../components/PrimaryButton';
+import ScreenHeader from '../components/ScreenHeader';
 import {API_BASE_URL, API_MEDIA_BASE_URL, api, apiAuthHeaders} from '../api/client';
 import {downloadPayslipPdf} from '../native/PayslipDownload';
 import {useAuth} from '../context/AuthContext';
@@ -482,30 +484,25 @@ function QuickActionTile({
   onPress: () => void;
 }) {
   const palette = {
-    primary: ['#EEF2FF', colors.primary],
-    purple: ['#FAF5FF', colors.purple],
-    info: ['#F0F9FF', colors.info],
-    warning: ['#FFFBEB', '#D97706'],
-    success: ['#ECFDF5', colors.success],
-    danger: ['#FFF1F2', colors.danger],
-    teal: ['#F0FDFA', '#0D9488'],
+    primary: [colors.primaryLight, colors.primary],
+    purple: [colors.purpleLight, colors.purple],
+    info: ['#F0F9FF', colors.accent],
+    warning: [colors.warningLight, colors.warning],
+    success: [colors.successLight, colors.success],
+    danger: [colors.dangerLight, colors.danger],
+    teal: [colors.tealSoft, colors.teal],
     violet: ['#F5F3FF', '#7C3AED'],
   }[tone];
 
   return (
-    <Pressable
-      onPress={onPress}
-      style={({pressed}) => [
-        styles.quickActionTile,
-        pressed && styles.pressed,
-      ]}>
+    <ScalePressable onPress={onPress} style={styles.quickActionTile} scaleTo={0.93}>
       <View style={[styles.quickActionIconBox, {backgroundColor: palette[0]}]}>
         <Icon name={icon as any} size={22} color={palette[1]} />
       </View>
       <Text style={styles.quickActionLabel} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.82}>
         {label}
       </Text>
-    </Pressable>
+    </ScalePressable>
   );
 }
 
@@ -513,21 +510,21 @@ function PageHeader({active, onBack, onApplyLeave, onApplyLoan}: {active: Module
   const page = moduleInfo[active];
   const hasHeaderAction = (active === 'leave' && onApplyLeave) || (active === 'loans' && onApplyLoan);
   return (
-    <View style={styles.pageHeader}>
-      <Pressable onPress={onBack} style={styles.backButton}>
-        <Icon name="chevron-back-outline" size={22} color={colors.white} />
-      </Pressable>
-      <View style={[styles.pageTitleWrap, !hasHeaderAction && styles.pageTitleWrapFull]}>
-        <Text style={styles.pageTitle} numberOfLines={1}>{page.label}</Text>
-        <Text style={styles.pageSubtitle} numberOfLines={2}>{page.subtitle}</Text>
-      </View>
-      {hasHeaderAction && (
-        <Pressable onPress={active === 'leave' ? onApplyLeave : onApplyLoan} style={styles.applyLeaveHeaderButton}>
-          <Icon name="add-outline" size={16} color={colors.primary} />
-          <Text style={styles.applyLeaveHeaderText} numberOfLines={1}>Apply</Text>
-        </Pressable>
-      )}
-    </View>
+    <ScreenHeader
+      title={page.label}
+      subtitle={page.subtitle}
+      onBack={onBack}
+      right={
+        hasHeaderAction ? (
+          <Pressable
+            onPress={active === 'leave' ? onApplyLeave : onApplyLoan}
+            style={({pressed}) => [styles.applyLeaveHeaderButton, pressed && styles.pressed]}>
+            <Icon name="add-outline" size={16} color={colors.white} />
+            <Text style={styles.applyLeaveHeaderText} numberOfLines={1}>Apply</Text>
+          </Pressable>
+        ) : undefined
+      }
+    />
   );
 }
 
@@ -608,60 +605,81 @@ function CalendarDateField({
         <Icon name="calendar-outline" size={variant === 'filter' ? 16 : 18} color={colors.primary} />
       </Pressable>
 
-      <Modal visible={open} animationType="slide" transparent onRequestClose={() => setOpen(false)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.calendarSheet}>
-            <View style={styles.modalHandle} />
-            <View style={styles.calendarHeader}>
-              <Pressable onPress={() => shiftMonth(-1)} style={styles.calendarNavButton}>
-                <Icon name="chevron-back-outline" size={20} color={colors.primary} />
-              </Pressable>
-              <Text style={styles.calendarTitle}>{monthLabel}</Text>
-              <Pressable onPress={() => shiftMonth(1)} style={styles.calendarNavButton}>
-                <Icon name="chevron-forward-outline" size={20} color={colors.primary} />
-              </Pressable>
-            </View>
+      <SheetModal
+        visible={open}
+        onClose={() => setOpen(false)}
+        title={label || 'Select date'}
+        subtitle="Tap a day to apply"
+        icon="calendar-outline"
+        scrollable={false}>
+        <View style={styles.calendarHeader}>
+          <Pressable onPress={() => shiftMonth(-1)} style={({pressed}) => [styles.calendarNavButton, pressed && styles.pressed]}>
+            <Icon name="chevron-back-outline" size={20} color={colors.primary} />
+          </Pressable>
+          <Text style={styles.calendarTitle}>{monthLabel}</Text>
+          <Pressable onPress={() => shiftMonth(1)} style={({pressed}) => [styles.calendarNavButton, pressed && styles.pressed]}>
+            <Icon name="chevron-forward-outline" size={20} color={colors.primary} />
+          </Pressable>
+        </View>
 
-            <View style={styles.calendarWeekRow}>
-              {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => (
-                <Text key={day} style={styles.calendarWeekText}>{day}</Text>
-              ))}
-            </View>
-            <View style={styles.calendarGrid}>
-              {cells.map((day, index) => {
-                const cellDate = day ? new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), day) : null;
-                const cellKey = cellDate ? dateKey(cellDate) : '';
-                const selected = value === cellKey;
-                const disabled = !day || Boolean(minDate && cellKey < minDate) || Boolean(maxDate && cellKey > maxDate);
-                return (
-                  <Pressable
-                    key={`${index}-${day}`}
-                    disabled={disabled}
-                    onPress={() => {
-                      onChange(cellKey);
-                      setOpen(false);
-                    }}
-                    style={[styles.calendarDay, disabled && styles.calendarDayDisabled, selected && styles.calendarDaySelected]}>
-                    {!!day && <Text style={[styles.calendarDayText, disabled && styles.calendarDayTextDisabled, selected && styles.calendarDayTextSelected]}>{day}</Text>}
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <View style={styles.calendarActions}>
-              <PrimaryButton
-                title="Today"
-                variant="outline"
+        <View style={styles.calendarWeekRow}>
+          {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => (
+            <Text key={day} style={styles.calendarWeekText}>{day}</Text>
+          ))}
+        </View>
+        <View style={styles.calendarGrid}>
+          {cells.map((day, index) => {
+            const cellDate = day ? new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), day) : null;
+            const cellKey = cellDate ? dateKey(cellDate) : '';
+            const selected = value === cellKey;
+            const isToday = cellKey === todayDateKey();
+            const disabled = !day || Boolean(minDate && cellKey < minDate) || Boolean(maxDate && cellKey > maxDate);
+            return (
+              <Pressable
+                key={`${index}-${day}`}
+                disabled={disabled}
                 onPress={() => {
-                  onChange(dateKey(new Date()));
+                  onChange(cellKey);
                   setOpen(false);
                 }}
-              />
-              <PrimaryButton title="Done" onPress={() => setOpen(false)} />
-            </View>
+                style={[
+                  styles.calendarDay,
+                  isToday && !selected && styles.calendarDayToday,
+                  disabled && styles.calendarDayDisabled,
+                  selected && styles.calendarDaySelected,
+                ]}>
+                {!!day && (
+                  <Text
+                    style={[
+                      styles.calendarDayText,
+                      isToday && !selected && styles.calendarDayTextToday,
+                      disabled && styles.calendarDayTextDisabled,
+                      selected && styles.calendarDayTextSelected,
+                    ]}>
+                    {day}
+                  </Text>
+                )}
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View style={styles.calendarActions}>
+          <View style={styles.flexOne}>
+            <PrimaryButton
+              title="Today"
+              variant="outline"
+              onPress={() => {
+                onChange(dateKey(new Date()));
+                setOpen(false);
+              }}
+            />
+          </View>
+          <View style={styles.flexOne}>
+            <PrimaryButton title="Done" onPress={() => setOpen(false)} />
           </View>
         </View>
-      </Modal>
+      </SheetModal>
     </>
   );
 }
@@ -935,10 +953,9 @@ function LoanRequestForm({onSubmit, submitting}: {onSubmit: (values: {loanType: 
   const [reason, setReason] = useState('');
 
   return (
-    <Card style={styles.formCard}>
-      <SectionTitle title="Request a Loan" subtitle="Submit a loan, advance, or fine request" icon="cash-outline" />
-      <Text style={styles.inputLabel}>Type</Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.leaveTypeRow}>
+    <View style={styles.sheetForm}>
+      <Text style={styles.sheetInputLabel}>Type</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sheetChipRow}>
         {LOAN_TYPES.map(type => {
           const selected = loanType === type.value;
           return (
@@ -949,35 +966,35 @@ function LoanRequestForm({onSubmit, submitting}: {onSubmit: (values: {loanType: 
         })}
       </ScrollView>
 
-      <Text style={styles.inputLabel}>Amount</Text>
+      <Text style={styles.sheetInputLabel}>Amount</Text>
       <TextInput
         value={amount}
         onChangeText={setAmount}
         placeholder="Requested amount"
         placeholderTextColor={colors.subtle}
         keyboardType="numeric"
-        style={styles.input}
+        style={styles.sheetInput}
       />
-      <Text style={styles.inputLabel}>Installments</Text>
+      <Text style={styles.sheetInputLabel}>Installments</Text>
       <TextInput
         value={installments}
         onChangeText={setInstallments}
         placeholder="Number of installments"
         placeholderTextColor={colors.subtle}
         keyboardType="numeric"
-        style={styles.input}
+        style={styles.sheetInput}
       />
-      <Text style={styles.inputLabel}>Reason</Text>
+      <Text style={styles.sheetInputLabel}>Reason</Text>
       <TextInput
         value={reason}
         onChangeText={setReason}
         placeholder="Reason for the request"
         placeholderTextColor={colors.subtle}
         multiline
-        style={[styles.input, styles.reasonInput]}
+        style={[styles.sheetInput, styles.reasonInput]}
       />
       <PrimaryButton title="Submit Loan Request" loading={submitting} onPress={() => onSubmit({loanType, amount, installments, reason})} />
-    </Card>
+    </View>
   );
 }
 
@@ -1437,102 +1454,94 @@ export default function HomeScreen({onRootChange}: {onRootChange?: (isRoot: bool
 
     return (
       <>
-        <View style={styles.homeAttendanceCard}>
-          <View style={styles.homeAttendanceTop}>
-            <View style={styles.homeAttendanceHeading}>
-              <View style={styles.homeAttendanceIcon}>
-                <Icon name="finger-print-outline" size={20} color={colors.primary} />
+        <FadeInView delay={40}>
+          <View style={styles.homeAttendanceCard}>
+            <AttendanceOverviewHeader statusText={statusText} online={Boolean(clock?.online)} />
+            <View style={styles.homeAttendanceMetricsGrid}>
+              <View style={styles.homeMetricRow}>
+                <HomeMetric icon="log-in-outline" label="Check In" value={timeText(clock?.checkIn)} tone="success" />
+                <HomeMetric icon="log-out-outline" label="Check Out" value={timeText(clock?.checkOut)} tone="danger" />
               </View>
-              <View>
-                <Text style={styles.homeAttendanceTitle}>Today's Attendance</Text>
-                <Text style={styles.homeAttendanceSub}>Daily activity & schedule</Text>
+              <View style={styles.homeMetricRow}>
+                <HomeMetric icon="stopwatch-outline" label="Hours Worked" value={hoursWorked(todayRecord, clock)} tone="purple" />
+                <HomeMetric icon="calendar-outline" label="Shift" value={profile?.shiftName || workInfo?.shiftName || 'General Shift'} tone="info" />
               </View>
             </View>
-            <View style={[styles.homeStatusPill, clock?.online ? styles.homeStatusPillOnline : styles.homeStatusPillOffline]}>
-              <View style={[styles.statusDot, clock?.online ? styles.statusDotOnline : styles.statusDotOffline]} />
-              <Text style={[styles.homeStatusText, clock?.online ? styles.homeStatusTextOnline : styles.homeStatusTextOffline]}>{statusText}</Text>
-            </View>
           </View>
-          <View style={styles.homeAttendanceMetricsGrid}>
-            <View style={styles.homeMetricRow}>
-              <HomeMetric icon="log-in-outline" label="Check In" value={timeText(clock?.checkIn)} tone="success" />
-              <HomeMetric icon="log-out-outline" label="Check Out" value={timeText(clock?.checkOut)} tone="danger" />
-            </View>
-            <View style={styles.homeMetricRow}>
-              <HomeMetric icon="stopwatch-outline" label="Hours Worked" value={hoursWorked(todayRecord, clock)} tone="purple" />
-              <HomeMetric icon="calendar-outline" label="Shift" value={profile?.shiftName || workInfo?.shiftName || 'General Shift'} tone="info" />
-            </View>
-          </View>
-        </View>
+        </FadeInView>
 
-        <View style={styles.modulesHead}>
-          <Text style={styles.modulesTitle}>Quick Actions</Text>
-          <Pressable onPress={() => setActive('attendance')} style={styles.viewAllLink}>
-            <Text style={styles.viewAllText}>View all</Text>
-            <Icon name="chevron-forward-outline" size={15} color={colors.primary} />
-          </Pressable>
-        </View>
-
-        <View style={styles.quickActionsCard}>
-          <View style={styles.quickActionsRow}>
-            <QuickActionTile icon="analytics" label="Attendance" tone="primary" onPress={() => setActive('attendance')} />
-            <QuickActionTile icon="paper-plane" label="Leave" tone="purple" onPress={() => setActive('leave')} />
-            <QuickActionTile icon="document-text-outline" label="Documents" tone="info" onPress={() => setActive('documents')} />
-            <QuickActionTile icon="time" label="Hours" tone="warning" onPress={() => setActive('hours')} />
-          </View>
-          <View style={styles.quickActionsRow}>
-            <QuickActionTile icon="sunny" label="Holidays" tone="success" onPress={() => setActive('holidays')} />
-            <QuickActionTile icon="megaphone-outline" label="Announcements" tone="danger" onPress={() => setActive('announcements')} />
-            <QuickActionTile icon="checkmark-circle" label="Performance" tone="violet" onPress={() => {setPerformanceTarget(undefined); setActive('performance');}} />
-            {moduleIsVisible('payslips', moduleVisibility) && (
-              <QuickActionTile icon="wallet" label="Payslips" tone="teal" onPress={() => setActive('payslips')} />
-            )}
-          </View>
-        </View>
-
-        <Pressable onPress={() => setActive('announcements')} style={({pressed}) => [styles.homeAnnouncementCard, pressed && styles.pressed]}>
-          <View style={styles.homeAnnouncementHead}>
-            <View style={styles.homeAnnouncementIcon}>
-              <Icon name="megaphone-outline" size={20} color={colors.primary} />
-            </View>
-            <View style={styles.homeAnnouncementCopy}>
-              <Text style={styles.homeAnnouncementTitle}>Latest Announcements</Text>
-              <Text style={styles.homeAnnouncementSub}>Stay updated with company news</Text>
-            </View>
-            <View style={styles.viewAllRow}>
+        <FadeInView delay={80}>
+          <View style={styles.modulesHead}>
+            <Text style={styles.modulesTitle}>Quick Actions</Text>
+            <Pressable onPress={() => setActive('attendance')} style={({pressed}) => [styles.viewAllLink, pressed && styles.pressed]}>
               <Text style={styles.viewAllText}>View all</Text>
-              <Icon name="chevron-forward-outline" size={14} color={colors.primary} />
+              <Icon name="chevron-forward-outline" size={15} color={colors.primary} />
+            </Pressable>
+          </View>
+
+          <View style={styles.quickActionsCard}>
+            <View style={styles.quickActionsRow}>
+              <QuickActionTile icon="analytics" label="Attendance" tone="primary" onPress={() => setActive('attendance')} />
+              <QuickActionTile icon="paper-plane" label="Leave" tone="purple" onPress={() => setActive('leave')} />
+              <QuickActionTile icon="document-text-outline" label="Documents" tone="info" onPress={() => setActive('documents')} />
+              <QuickActionTile icon="time" label="Hours" tone="warning" onPress={() => setActive('hours')} />
+            </View>
+            <View style={styles.quickActionsRow}>
+              <QuickActionTile icon="sunny" label="Holidays" tone="success" onPress={() => setActive('holidays')} />
+              <QuickActionTile icon="megaphone-outline" label="Announcements" tone="danger" onPress={() => setActive('announcements')} />
+              <QuickActionTile icon="checkmark-circle" label="Performance" tone="violet" onPress={() => {setPerformanceTarget(undefined); setActive('performance');}} />
+              {moduleIsVisible('payslips', moduleVisibility) && (
+                <QuickActionTile icon="wallet" label="Payslips" tone="teal" onPress={() => setActive('payslips')} />
+              )}
             </View>
           </View>
-          {latestAnnouncement ? (
-            <View style={styles.homeAnnouncementBody}>
-              <View style={styles.homeAnnouncementBodyTop}>
-                <View style={styles.announcementNewBadge}>
-                  <Text style={styles.announcementNewBadgeText}>NEW</Text>
-                </View>
-                <Text style={styles.homeAnnouncementBodyDate}>
-                  {dateText(field(latestAnnouncement, ['createdAt', 'publishedAt'], ''))}
-                </Text>
-              </View>
-              <Text style={styles.homeAnnouncementBodyTitle} numberOfLines={1}>
-                {field(latestAnnouncement, ['title', 'subject'], 'Announcement')}
-              </Text>
-              <Text style={styles.homeAnnouncementBodyText} numberOfLines={2}>
-                {field(latestAnnouncement, ['description', 'message', 'content'], 'Tap to read the update.')}
-              </Text>
-            </View>
-          ) : (
-            <View style={styles.homeAnnouncementEmpty}>
-              <View style={styles.homeAnnouncementEmptyIcon}>
-                <Icon name="checkmark-circle-outline" size={22} color={colors.success} />
+        </FadeInView>
+
+        <FadeInView delay={120}>
+          <ScalePressable onPress={() => setActive('announcements')} style={styles.homeAnnouncementCard} scaleTo={0.985}>
+            <View style={styles.homeAnnouncementHead}>
+              <View style={styles.homeAnnouncementIcon}>
+                <Icon name="megaphone-outline" size={20} color={colors.primary} />
               </View>
               <View style={styles.homeAnnouncementCopy}>
-                <Text style={styles.homeAnnouncementEmptyTitle}>All caught up</Text>
-                <Text style={styles.homeAnnouncementEmptyText}>You have no unread company announcements.</Text>
+                <Text style={styles.homeAnnouncementTitle}>Latest Announcements</Text>
+                <Text style={styles.homeAnnouncementSub}>Stay updated with company news</Text>
+              </View>
+              <View style={styles.viewAllRow}>
+                <Text style={styles.viewAllText}>View all</Text>
+                <Icon name="chevron-forward-outline" size={14} color={colors.primary} />
               </View>
             </View>
-          )}
-        </Pressable>
+            {latestAnnouncement ? (
+              <View style={styles.homeAnnouncementBody}>
+                <View style={styles.homeAnnouncementBodyTop}>
+                  <View style={styles.announcementNewBadge}>
+                    <Text style={styles.announcementNewBadgeText}>NEW</Text>
+                  </View>
+                  <Text style={styles.homeAnnouncementBodyDate}>
+                    {dateText(field(latestAnnouncement, ['createdAt', 'publishedAt'], ''))}
+                  </Text>
+                </View>
+                <Text style={styles.homeAnnouncementBodyTitle} numberOfLines={1}>
+                  {field(latestAnnouncement, ['title', 'subject'], 'Announcement')}
+                </Text>
+                <Text style={styles.homeAnnouncementBodyText} numberOfLines={2}>
+                  {field(latestAnnouncement, ['description', 'message', 'content'], 'Tap to read the update.')}
+                </Text>
+              </View>
+            ) : (
+              <View style={styles.homeAnnouncementEmpty}>
+                <View style={styles.homeAnnouncementEmptyIcon}>
+                  <Icon name="checkmark-circle-outline" size={22} color={colors.success} />
+                </View>
+                <View style={styles.homeAnnouncementCopy}>
+                  <Text style={styles.homeAnnouncementEmptyTitle}>All caught up</Text>
+                  <Text style={styles.homeAnnouncementEmptyText}>You have no unread company announcements.</Text>
+                </View>
+              </View>
+            )}
+          </ScalePressable>
+        </FadeInView>
       </>
     );
   }
@@ -1587,20 +1596,18 @@ export default function HomeScreen({onRootChange}: {onRootChange?: (isRoot: bool
                 style={({pressed}) => [styles.dateFilterClearTextButton, pressed && styles.pressed]}>
                 <Text style={styles.dateFilterClearText}>Clear</Text>
               </Pressable>
-              <View style={[styles.dateFilterApply, {width: filterApplyWidth}]}>
-                <Button
-                  title="Apply"
-                  color={colors.white}
-                  onPress={() => {
-                    if (!attendanceFrom && !attendanceTo) {
-                      Alert.alert('Attendance', 'Select at least one date to search.');
-                      return;
-                    }
-                    setAppliedAttendanceFrom(attendanceFrom);
-                    setAppliedAttendanceTo(attendanceTo);
-                  }}
-                />
-              </View>
+              <Pressable
+                onPress={() => {
+                  if (!attendanceFrom && !attendanceTo) {
+                    Alert.alert('Attendance', 'Select at least one date to search.');
+                    return;
+                  }
+                  setAppliedAttendanceFrom(attendanceFrom);
+                  setAppliedAttendanceTo(attendanceTo);
+                }}
+                style={({pressed}) => [styles.dateFilterApply, {width: filterApplyWidth}, pressed && styles.pressed]}>
+                <Text style={styles.dateFilterApplyText}>Apply</Text>
+              </Pressable>
             </View>
           </View>
         </View>
@@ -1639,51 +1646,62 @@ export default function HomeScreen({onRootChange}: {onRootChange?: (isRoot: bool
 
   function renderRegularisationModal() {
     return (
-      <Modal visible={!!regularisationTarget} animationType="slide" transparent onRequestClose={() => setRegularisationTarget(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHandle} />
-            <Pressable onPress={() => setRegularisationTarget(null)} style={styles.modalClose}>
-              <Icon name="close-outline" size={20} color={colors.textMid} />
-            </Pressable>
-            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
-              <SectionTitle title="Request Regularisation" subtitle={dateText(field(regularisationTarget, ['attendanceDate', 'date'], ''))} icon="create-outline" />
-              {regularisationTarget?.id && <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.regularisationTypeRow}>
-                {REGULARISATION_TYPES.map(type => (
-                  <Pressable
-                    key={type.value}
-                    onPress={() => setRegularisationType(type.value)}
-                    style={[styles.regularisationChip, regularisationType === type.value && styles.regularisationChipActive]}>
-                    <Text style={[styles.regularisationChipText, regularisationType === type.value && styles.regularisationChipTextActive]}>
-                      {type.label}
-                    </Text>
-                  </Pressable>
-                ))}
-              </ScrollView>}
-              {!regularisationTarget?.id && <>
-                <Text style={styles.inlineHelp}>A missing-attendance request will be sent for this date. HR approval is required.</Text>
-                <Text style={styles.inputLabel}>Check-in time</Text>
-                <TextInput value={regularisationCheckIn} onChangeText={setRegularisationCheckIn} placeholder="09:00" placeholderTextColor={colors.subtle} style={styles.input} />
-                <Text style={styles.inputLabel}>Check-out time (optional)</Text>
-                <TextInput accessibilityLabel="Check-out time (optional)" value={regularisationCheckOut} onChangeText={setRegularisationCheckOut} placeholder="17:00" placeholderTextColor={colors.subtle} style={styles.input} />
-              </>}
-              <Text style={styles.inputLabel}>Reason</Text>
-              <TextInput
-                value={regularisationReason}
-                onChangeText={setRegularisationReason}
-                placeholder="Reason for correction"
-                placeholderTextColor={colors.subtle}
-                multiline
-                style={[styles.input, styles.reasonInput]}
-              />
-              <View style={styles.regularisationActions}>
-                <PrimaryButton title="Submit Request" loading={submittingRegularisation} onPress={submitRegularisation} />
-                <PrimaryButton title="Cancel" variant="outline" onPress={() => setRegularisationTarget(null)} />
-              </View>
+      <SheetModal
+        visible={!!regularisationTarget}
+        onClose={() => setRegularisationTarget(null)}
+        title="Request Regularisation"
+        subtitle={dateText(field(regularisationTarget, ['attendanceDate', 'date'], ''))}
+        icon="create-outline"
+        dismissible={!submittingRegularisation}>
+        {regularisationTarget?.id && (
+          <>
+            <Text style={styles.sheetInputLabel}>Correction type</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.sheetChipRow}>
+              {REGULARISATION_TYPES.map(type => (
+                <Pressable
+                  key={type.value}
+                  onPress={() => setRegularisationType(type.value)}
+                  style={[styles.regularisationChip, regularisationType === type.value && styles.regularisationChipActive]}>
+                  <Text style={[styles.regularisationChipText, regularisationType === type.value && styles.regularisationChipTextActive]}>
+                    {type.label}
+                  </Text>
+                </Pressable>
+              ))}
             </ScrollView>
-          </View>
+          </>
+        )}
+        {!regularisationTarget?.id && (
+          <>
+            <View style={styles.sheetInfoBanner}>
+              <Icon name="information-circle-outline" size={16} color={colors.primary} />
+              <Text style={styles.sheetInfoText}>A missing-attendance request will be sent for HR approval.</Text>
+            </View>
+            <View style={styles.sheetTwoCol}>
+              <View style={styles.flexOne}>
+                <Text style={styles.sheetInputLabel}>Check-in time</Text>
+                <TextInput value={regularisationCheckIn} onChangeText={setRegularisationCheckIn} placeholder="09:00" placeholderTextColor={colors.subtle} style={styles.sheetInput} />
+              </View>
+              <View style={styles.flexOne}>
+                <Text style={styles.sheetInputLabel}>Check-out (opt.)</Text>
+                <TextInput accessibilityLabel="Check-out time (optional)" value={regularisationCheckOut} onChangeText={setRegularisationCheckOut} placeholder="17:00" placeholderTextColor={colors.subtle} style={styles.sheetInput} />
+              </View>
+            </View>
+          </>
+        )}
+        <Text style={styles.sheetInputLabel}>Reason</Text>
+        <TextInput
+          value={regularisationReason}
+          onChangeText={setRegularisationReason}
+          placeholder="Explain why this attendance record needs correction"
+          placeholderTextColor={colors.subtle}
+          multiline
+          style={[styles.sheetInput, styles.reasonInput]}
+        />
+        <View style={styles.sheetActions}>
+          <PrimaryButton title="Submit Request" loading={submittingRegularisation} onPress={submitRegularisation} />
+          <PrimaryButton title="Cancel" variant="outline" disabled={submittingRegularisation} onPress={() => setRegularisationTarget(null)} />
         </View>
-      </Modal>
+      </SheetModal>
     );
   }
 
@@ -1770,41 +1788,49 @@ export default function HomeScreen({onRootChange}: {onRootChange?: (isRoot: bool
             </Pressable>
           );
         })}
-        <Modal visible={!!selectedPayslip} animationType="slide" transparent onRequestClose={() => setSelectedPayslip(null)}>
-          <View style={styles.modalOverlay}><View style={styles.modalSheet}>
-            <View style={styles.modalHandle} />
-            <Pressable onPress={() => setSelectedPayslip(null)} style={styles.modalClose}><Icon name="close-outline" size={20} color={colors.textMid} /></Pressable>
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <View style={styles.payslipStatementHead}>
-                <View style={styles.payslipStatementIcon}><Icon name="receipt-outline" size={25} color={colors.white} /></View>
-                <Text style={styles.payslipStatementTitle}>{payslipLabel(selectedPayslip)}</Text>
-                <Text style={styles.payslipStatementSub}>Salary statement • {employeeName(profile)}</Text>
+        <SheetModal
+          visible={!!selectedPayslip}
+          onClose={() => setSelectedPayslip(null)}
+          title={payslipLabel(selectedPayslip)}
+          subtitle={`Salary statement • ${employeeName(profile)}`}
+          icon="receipt-outline">
+          <Card style={styles.payslipDetailCard}>
+            <View style={styles.payslipPeriodRow}>
+              <View>
+                <Text style={styles.payslipSectionLabel}>PAY PERIOD</Text>
+                <Text style={styles.payslipPeriodText}>{dateText(field(selectedPayslip, ['startDate'], ''))} – {dateText(field(selectedPayslip, ['endDate'], ''))}</Text>
               </View>
-              <Card style={styles.payslipDetailCard}>
-                <View style={styles.payslipPeriodRow}><View><Text style={styles.payslipSectionLabel}>PAY PERIOD</Text><Text style={styles.payslipPeriodText}>{dateText(field(selectedPayslip, ['startDate'], ''))} – {dateText(field(selectedPayslip, ['endDate'], ''))}</Text></View><View style={[styles.payslipStatus, {backgroundColor: statusTone(field(selectedPayslip, ['status', 'paymentStatus'], '')).bg}]}><Text style={[styles.payslipStatusText, {color: statusTone(field(selectedPayslip, ['status', 'paymentStatus'], '')).fg}]}>{String(field(selectedPayslip, ['status', 'paymentStatus'], '')).replace(/_/g, ' ')}</Text></View></View>
-                <View style={styles.payslipDivider} />
-                <Text style={styles.payslipSectionLabel}>EARNINGS</Text>
-                <FieldRow label="Basic pay" value={money(field(selectedPayslip, ['basicPay', 'basicSalary'], ''), profile?.currencySymbol || '')} />
-                {payslipNumber(selectedPayslip, ['housingAllowance']) > 0 && <FieldRow label="Housing allowance" value={money(field(selectedPayslip, ['housingAllowance'], ''), profile?.currencySymbol || '')} />}
-                {payslipNumber(selectedPayslip, ['transportAllowance']) > 0 && <FieldRow label="Transport allowance" value={money(field(selectedPayslip, ['transportAllowance'], ''), profile?.currencySymbol || '')} />}
-                {payslipNumber(selectedPayslip, ['otherAllowance']) > 0 && <FieldRow label="Other allowance" value={money(field(selectedPayslip, ['otherAllowance'], ''), profile?.currencySymbol || '')} />}
-                <FieldRow label="Gross pay" value={money(field(selectedPayslip, ['grossPay', 'grossSalary', 'totalEarnings'], ''), profile?.currencySymbol || '')} />
-                <View style={styles.payslipDivider} />
-                <Text style={styles.payslipSectionLabel}>DEDUCTIONS</Text>
-                <FieldRow label="Total deductions" value={money(field(selectedPayslip, ['deduction', 'totalDeductions', 'deductions'], ''), profile?.currencySymbol || '')} />
-                <View style={styles.payslipNetBlock}><View><Text style={styles.payslipNetLabel}>NET PAY</Text><Text style={styles.payslipNetDate}>Pay date: {dateText(field(selectedPayslip, ['payDate', 'paymentDate'], ''))}</Text></View><Text style={styles.payslipNetAmount}>{money(field(selectedPayslip, ['netPay', 'netSalary', 'payableAmount'], ''), profile?.currencySymbol || '')}</Text></View>
-              </Card>
-              <View style={styles.payslipModalActions}>
-                <PrimaryButton
-                  title="Open PDF"
-                  loading={selectedPayslip && downloadingPayslipId === String(payslipId(selectedPayslip) || field(selectedPayslip, ['month', 'payPeriod', 'startDate'], ''))}
-                  onPress={() => selectedPayslip && openPayslipPdf(selectedPayslip)}
-                />
-                <PrimaryButton title="Close" variant="outline" onPress={() => setSelectedPayslip(null)} />
+              <View style={[styles.payslipStatus, {backgroundColor: statusTone(field(selectedPayslip, ['status', 'paymentStatus'], '')).bg}]}>
+                <Text style={[styles.payslipStatusText, {color: statusTone(field(selectedPayslip, ['status', 'paymentStatus'], '')).fg}]}>{String(field(selectedPayslip, ['status', 'paymentStatus'], '')).replace(/_/g, ' ')}</Text>
               </View>
-            </ScrollView>
-          </View></View>
-        </Modal>
+            </View>
+            <View style={styles.payslipDivider} />
+            <Text style={styles.payslipSectionLabel}>EARNINGS</Text>
+            <FieldRow label="Basic pay" value={money(field(selectedPayslip, ['basicPay', 'basicSalary'], ''), profile?.currencySymbol || '')} />
+            {payslipNumber(selectedPayslip, ['housingAllowance']) > 0 && <FieldRow label="Housing allowance" value={money(field(selectedPayslip, ['housingAllowance'], ''), profile?.currencySymbol || '')} />}
+            {payslipNumber(selectedPayslip, ['transportAllowance']) > 0 && <FieldRow label="Transport allowance" value={money(field(selectedPayslip, ['transportAllowance'], ''), profile?.currencySymbol || '')} />}
+            {payslipNumber(selectedPayslip, ['otherAllowance']) > 0 && <FieldRow label="Other allowance" value={money(field(selectedPayslip, ['otherAllowance'], ''), profile?.currencySymbol || '')} />}
+            <FieldRow label="Gross pay" value={money(field(selectedPayslip, ['grossPay', 'grossSalary', 'totalEarnings'], ''), profile?.currencySymbol || '')} />
+            <View style={styles.payslipDivider} />
+            <Text style={styles.payslipSectionLabel}>DEDUCTIONS</Text>
+            <FieldRow label="Total deductions" value={money(field(selectedPayslip, ['deduction', 'totalDeductions', 'deductions'], ''), profile?.currencySymbol || '')} />
+            <View style={styles.payslipNetBlock}>
+              <View>
+                <Text style={styles.payslipNetLabel}>NET PAY</Text>
+                <Text style={styles.payslipNetDate}>Pay date: {dateText(field(selectedPayslip, ['payDate', 'paymentDate'], ''))}</Text>
+              </View>
+              <Text style={styles.payslipNetAmount}>{money(field(selectedPayslip, ['netPay', 'netSalary', 'payableAmount'], ''), profile?.currencySymbol || '')}</Text>
+            </View>
+          </Card>
+          <View style={styles.payslipModalActions}>
+            <PrimaryButton
+              title="Open PDF"
+              loading={selectedPayslip && downloadingPayslipId === String(payslipId(selectedPayslip) || field(selectedPayslip, ['month', 'payPeriod', 'startDate'], ''))}
+              onPress={() => selectedPayslip && openPayslipPdf(selectedPayslip)}
+            />
+            <PrimaryButton title="Close" variant="outline" onPress={() => setSelectedPayslip(null)} />
+          </View>
+        </SheetModal>
       </View>
     );
   }
@@ -1887,19 +1913,15 @@ export default function HomeScreen({onRootChange}: {onRootChange?: (isRoot: bool
           <LoanHistoryList requests={loanRequests} />
         </Card>
 
-        <Modal visible={loanModalVisible} animationType="slide" transparent onRequestClose={() => setLoanModalVisible(false)}>
-          <View style={styles.modalOverlay}>
-            <View style={styles.modalSheet}>
-              <View style={styles.modalHandle} />
-              <Pressable onPress={() => setLoanModalVisible(false)} style={styles.modalClose}>
-                <Icon name="close-outline" size={20} color={colors.textMid} />
-              </Pressable>
-              <ScrollView showsVerticalScrollIndicator={false}>
-                <LoanRequestForm onSubmit={submitLoan} submitting={submittingLoan} />
-              </ScrollView>
-            </View>
-          </View>
-        </Modal>
+        <SheetModal
+          visible={loanModalVisible}
+          onClose={() => setLoanModalVisible(false)}
+          title="Request a Loan"
+          subtitle="Submit a loan, advance, or fine request"
+          icon="cash-outline"
+          dismissible={!submittingLoan}>
+          <LoanRequestForm onSubmit={submitLoan} submitting={submittingLoan} />
+        </SheetModal>
       </>
     );
   }
@@ -1978,25 +2000,21 @@ export default function HomeScreen({onRootChange}: {onRootChange?: (isRoot: bool
   }
 
   const homeAvatarUrl = profilePhotoUrl(profile);
+  const currentHour = new Date().getHours();
+  const greetingPrefix = currentHour < 12 ? 'Good morning,' : currentHour < 17 ? 'Good afternoon,' : 'Good evening,';
+  const todayFormatted = new Date().toLocaleDateString(undefined, {weekday: 'short', day: 'numeric', month: 'short'});
 
   return (
     active === 'notifications' || active === 'helpdesk' || active === 'performance' ? (
       renderActiveModule()
     ) : active === 'overview' ? (
       <View className="flex-1 bg-background" style={styles.screen}>
-        <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-        <LinearGradient
-          pointerEvents="none"
-          colors={['#151147', '#25268A', '#4338CA']}
-          start={{x: 0, y: 0}}
-          end={{x: 1, y: 1}}
-          style={[styles.homeTopBackdrop, {height: insets.top + 215}]}
-        />
-        <View style={[styles.homeWelcomeHero, {paddingTop: insets.top + 8}]}>
+        <StatusBar barStyle="dark-content" backgroundColor={colors.surface} translucent={false} />
+        <View style={[styles.homeTopBar, {paddingTop: insets.top + 10}]}>
           <View style={styles.topBar}>
             <View style={styles.brandRow}>
               <View style={styles.brandIconShell}>
-                <Icon name="business-outline" size={16} color={colors.white} />
+                <Icon name="business-outline" size={17} color={colors.primary} />
               </View>
               <View>
                 <Text style={styles.appTitle}>HRMS</Text>
@@ -2004,12 +2022,12 @@ export default function HomeScreen({onRootChange}: {onRootChange?: (isRoot: bool
               </View>
             </View>
             <View style={styles.headerActions}>
-              <Pressable onPress={() => setActive('notifications')} style={({pressed}) => [styles.headerIconButton, pressed && styles.pressed]}>
-                <Icon name="notifications-outline" size={19} color={colors.white} />
-              </Pressable>
-              <Pressable onPress={() => setActive('helpdesk')} style={({pressed}) => [styles.headerIconButton, pressed && styles.pressed]}>
-                <Icon name="help-circle-outline" size={19} color={colors.white} />
-              </Pressable>
+              <ScalePressable onPress={() => setActive('notifications')} style={styles.headerIconButton} scaleTo={0.9}>
+                <Icon name="notifications-outline" size={19} color={colors.textMid} />
+              </ScalePressable>
+              <ScalePressable onPress={() => setActive('helpdesk')} style={styles.headerIconButton} scaleTo={0.9}>
+                <Icon name="help-circle-outline" size={19} color={colors.textMid} />
+              </ScalePressable>
             </View>
           </View>
         </View>
@@ -2019,28 +2037,49 @@ export default function HomeScreen({onRootChange}: {onRootChange?: (isRoot: bool
           contentInsetAdjustmentBehavior="never"
           automaticallyAdjustContentInsets={false}
           showsVerticalScrollIndicator={false}
-          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.white} />}>
-          <View style={styles.homeHeroInScroll}>
-            <View style={styles.welcomeBlock}>
-              <Text style={styles.welcomeLabel}>Welcome back,</Text>
-              <Text style={styles.welcomeName} numberOfLines={1}>{employeeName(profile)}</Text>
-              <View style={styles.companyBadge}>
-                <Icon name="business-outline" size={12} color="#C7D2FE" />
-                <Text style={styles.welcomeCompanyText} numberOfLines={1}>
-                  {profile?.companyName || user?.companyName || 'Prabha Technologies'}
-                </Text>
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />}>
+          <FadeInView delay={0}>
+            <View style={styles.homeGreetingHero}>
+              <LinearGradient
+                pointerEvents="none"
+                colors={['#0F172A', '#1E3A8A', '#2563EB']}
+                start={{x: 0, y: 0}}
+                end={{x: 1, y: 1}}
+                style={StyleSheet.absoluteFill}
+              />
+              <View style={styles.heroGlowOrb} pointerEvents="none" />
+              <View style={styles.homeGreetingTop}>
+                <View style={styles.welcomeBlock}>
+                  <Text style={styles.welcomeLabel}>{greetingPrefix}</Text>
+                  <Text style={styles.welcomeName} numberOfLines={1}>{employeeName(profile)}</Text>
+                  <Text style={styles.welcomeRole} numberOfLines={1}>
+                    {[profile?.jobPositionName || workInfo?.jobPositionName, profile?.departmentName || workInfo?.departmentName].filter(Boolean).join(' · ') || 'Employee'}
+                  </Text>
+                </View>
+                <View style={styles.avatarBlock}>
+                  <View style={styles.avatarCircle}>
+                    {homeAvatarUrl ? (
+                      <Image source={{uri: homeAvatarUrl}} style={styles.avatarImage} />
+                    ) : (
+                      <Text style={styles.avatarText}>{employeeName(profile).split(' ').map((part: string) => part[0]).join('').slice(0, 2).toUpperCase()}</Text>
+                    )}
+                  </View>
+                </View>
+              </View>
+              <View style={styles.homeGreetingFooter}>
+                <View style={styles.companyBadge}>
+                  <Icon name="business-outline" size={12} color="#BFDBFE" />
+                  <Text style={styles.welcomeCompanyText} numberOfLines={1}>
+                    {profile?.companyName || user?.companyName || 'GrechaHR Workspace'}
+                  </Text>
+                </View>
+                <View style={styles.heroDateChip}>
+                  <Icon name="calendar-outline" size={12} color="#DBEAFE" />
+                  <Text style={styles.heroDateText}>{todayFormatted}</Text>
+                </View>
               </View>
             </View>
-            <View style={styles.avatarBlock}>
-              <View style={styles.avatarCircle}>
-                {homeAvatarUrl ? (
-                  <Image source={{uri: homeAvatarUrl}} style={styles.avatarImage} />
-                ) : (
-                  <Text style={styles.avatarText}>{employeeName(profile).split(' ').map((part: string) => part[0]).join('').slice(0, 2).toUpperCase()}</Text>
-                )}
-              </View>
-            </View>
-          </View>
+          </FadeInView>
           {!online && <Text style={styles.offline}>Offline mode: reconnect to refresh HRMS data.</Text>}
 
           {renderOverview()}
@@ -2048,34 +2087,22 @@ export default function HomeScreen({onRootChange}: {onRootChange?: (isRoot: bool
       </View>
     ) : (
     <View className="flex-1 bg-background" style={styles.screen}>
-      <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-      <LinearGradient
-        pointerEvents="none"
-        colors={['#1E1B4B', '#3730A3', '#6366F1']}
-        start={{x: 0, y: 0}}
-        end={{x: 1, y: 0}}
-        style={[styles.moduleTopBackdrop, {height: insets.top + 118}]}
+      <PageHeader
+        active={active}
+        onBack={() => setActive(active === 'leaveRequest' ? 'leave' : 'overview')}
+        onApplyLeave={active === 'leave' ? () => setActive('leaveRequest') : undefined}
+        onApplyLoan={active === 'loans' ? () => setLoanModalVisible(true) : undefined}
       />
-      <LinearGradient
-        colors={['#1E1B4B', '#3730A3', '#6366F1']}
-        start={{x: 0, y: 0}}
-        end={{x: 1, y: 0}}
-        style={styles.moduleHeaderWrap}>
-        <PageHeader
-          active={active}
-          onBack={() => setActive(active === 'leaveRequest' ? 'leave' : 'overview')}
-          onApplyLeave={active === 'leave' ? () => setActive('leaveRequest') : undefined}
-          onApplyLoan={active === 'loans' ? () => setLoanModalVisible(true) : undefined}
-        />
-      </LinearGradient>
 
       <ScrollView
         style={styles.screen}
         contentContainerStyle={[styles.moduleContent, active === 'attendance' && styles.compactAttendanceContent]}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
-        {!online && <Text style={styles.offline}>Offline mode: reconnect to refresh HRMS data.</Text>}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />}>
+        <FadeInView key={active} distance={6} duration={180}>
+          {!online && <Text style={styles.offline}>Offline mode: reconnect to refresh HRMS data.</Text>}
 
-        {renderActiveModule()}
+          {renderActiveModule()}
+        </FadeInView>
       </ScrollView>
     </View>
     )
@@ -2084,21 +2111,73 @@ export default function HomeScreen({onRootChange}: {onRootChange?: (isRoot: bool
 
 const styles = StyleSheet.create({
   screen: {flex: 1, backgroundColor: colors.background},
-  content: {paddingHorizontal: 16, paddingTop: 10, paddingBottom: 32},
-  moduleContent: {paddingHorizontal: 16, paddingTop: 12, paddingBottom: 30},
-  compactAttendanceContent: {paddingHorizontal: 10},
-  moduleHeaderWrap: {width: '100%'},
-  moduleTopBackdrop: {position: 'absolute', top: 0, left: 0, right: 0},
-  homeTopBackdrop: {position: 'absolute', top: 0, left: 0, right: 0},
-  homeWelcomeHero: {alignSelf: 'stretch', width: '100%', paddingHorizontal: 16, paddingBottom: 10, zIndex: 1},
-  homeScroll: {flex: 1, backgroundColor: 'transparent'},
-  homeHeroContent: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 30},
-  homeHeroInScroll: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4, marginBottom: 18},
+  content: {paddingHorizontal: 16, paddingTop: 14, paddingBottom: 32},
+  moduleContent: {paddingHorizontal: 16, paddingTop: 14, paddingBottom: 30},
+  compactAttendanceContent: {paddingHorizontal: 12},
+  homeTopBar: {
+    backgroundColor: colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    paddingHorizontal: 16,
+    paddingBottom: 12,
+    shadowColor: colors.sidebar,
+    shadowOffset: {width: 0, height: 1},
+    shadowOpacity: 0.03,
+    shadowRadius: 4,
+    elevation: 1,
+  },
+  homeScroll: {flex: 1, backgroundColor: colors.background},
+  homeGreetingHero: {
+    borderRadius: 20,
+    padding: 18,
+    marginBottom: 16,
+    backgroundColor: '#0F172A',
+    overflow: 'hidden',
+    shadowColor: '#1E3A8A',
+    shadowOffset: {width: 0, height: 6},
+    shadowOpacity: 0.16,
+    shadowRadius: 14,
+    elevation: 4,
+  },
+  heroGlowOrb: {
+    position: 'absolute',
+    right: -28,
+    top: -34,
+    width: 140,
+    height: 140,
+    borderRadius: 70,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+  },
+  homeGreetingTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  homeGreetingFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginTop: 14,
+    paddingTop: 12,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.14)',
+  },
+  heroDateChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(255,255,255,0.12)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  heroDateText: {color: '#EFF6FF', fontSize: 11.5, fontFamily: fonts.medium, includeFontPadding: false},
   topBar: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
-  brandRow: {flexDirection: 'row', alignItems: 'center', gap: 9},
-  brandIconShell: {width: 32, height: 32, borderRadius: 10, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center'},
-  appTitle: {color: colors.white, fontSize: 18, fontFamily: fonts.bold, letterSpacing: 0.5},
-  appSubtitle: {color: '#C7D2FE', fontSize: 11, fontFamily: fonts.medium, marginTop: 1},
+  brandRow: {flexDirection: 'row', alignItems: 'center', gap: 10},
+  brandIconShell: {width: 36, height: 36, borderRadius: 11, backgroundColor: colors.primaryLight, borderWidth: 1, borderColor: colors.primaryMuted, alignItems: 'center', justifyContent: 'center'},
+  appTitle: {color: colors.text, fontSize: 17, lineHeight: 21, fontFamily: fonts.semibold, letterSpacing: -0.2, includeFontPadding: false},
+  appSubtitle: {color: colors.muted, fontSize: 11.5, lineHeight: 15, fontFamily: fonts.regular, marginTop: 1, includeFontPadding: false},
   headerActions: {flexDirection: 'row', gap: 8},
   headerIconButton: {
     width: 38,
@@ -2106,66 +2185,44 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: colors.surfaceAlt,
     borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
+    borderColor: colors.border,
   },
   welcomeBlock: {flex: 1, minWidth: 0, marginRight: 12},
-  welcomeLabel: {color: '#C7D2FE', fontSize: 14, fontFamily: fonts.medium},
-  welcomeName: {color: colors.white, fontSize: 24, lineHeight: 30, fontFamily: fonts.bold, marginTop: 2},
-  companyBadge: {flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 6, backgroundColor: 'rgba(255,255,255,0.12)', alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8},
-  welcomeCompanyText: {color: '#F1F3FF', fontSize: 12, fontFamily: fonts.medium},
-  welcomeCompany: {color: '#F1F3FF', fontSize: 15, fontFamily: fonts.medium, marginTop: 4},
+  welcomeLabel: {color: '#BFDBFE', fontSize: 12.5, fontFamily: fonts.medium, includeFontPadding: false},
+  welcomeName: {color: colors.white, fontSize: 21, lineHeight: 27, fontFamily: fonts.bold, letterSpacing: -0.25, marginTop: 2, includeFontPadding: false},
+  welcomeRole: {color: 'rgba(255,255,255,0.78)', fontSize: 12.5, fontFamily: fonts.regular, marginTop: 2, includeFontPadding: false},
+  companyBadge: {flexDirection: 'row', alignItems: 'center', gap: 5, backgroundColor: 'rgba(255,255,255,0.14)', paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999, flexShrink: 1},
+  welcomeCompanyText: {color: colors.white, fontSize: 11.5, fontFamily: fonts.medium, includeFontPadding: false},
+  welcomeCompany: {color: colors.muted, fontSize: 13.5, fontFamily: fonts.medium, marginTop: 4},
   avatarBlock: {alignItems: 'center', justifyContent: 'center', flexShrink: 0},
-  avatarCircle: {width: 58, height: 58, borderRadius: 29, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.95)', borderWidth: 2.5, borderColor: 'rgba(255,255,255,0.85)'},
+  avatarCircle: {width: 56, height: 56, borderRadius: 28, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.95)', borderWidth: 2.5, borderColor: 'rgba(255,255,255,0.55)'},
   avatarImage: {width: '100%', height: '100%', resizeMode: 'cover'},
-  avatarText: {color: colors.primary, fontSize: 20, fontFamily: fonts.bold},
-  offline: {color: colors.warning, backgroundColor: colors.warningLight, padding: 11, borderRadius: 12, marginBottom: 12, fontWeight: '800'},
+  avatarText: {color: colors.primaryDark, fontSize: 18, fontFamily: fonts.bold, includeFontPadding: false},
+  offline: {color: colors.warning, backgroundColor: colors.warningLight, padding: 11, borderRadius: 12, marginBottom: 12, fontSize: 12.5, fontFamily: fonts.semibold},
   modulesHead: {marginBottom: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
-  modulesTitle: {color: colors.text, fontSize: 18, fontFamily: fonts.bold},
+  modulesTitle: {color: colors.text, fontSize: 16, fontFamily: fonts.semibold, letterSpacing: -0.15},
   viewAllLink: {flexDirection: 'row', alignItems: 'center', gap: 3},
-  viewAllText: {color: colors.primary, fontSize: 13, fontFamily: fonts.semibold},
-  pageHeader: {
-    alignSelf: 'stretch',
-    width: '100%',
-    position: 'relative',
-    height: 166,
-    backgroundColor: 'transparent',
-    overflow: 'hidden',
-  },
-  backButton: {
-    position: 'absolute',
-    left: 20,
-    top: 76,
-    width: 48,
-    height: 48,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.16)',
-  },
-  pageTitleWrap: {position: 'absolute', left: 84, right: 132, top: 70},
-  pageTitleWrapFull: {right: 20},
-  pageTitle: {color: colors.white, fontSize: 24, lineHeight: 29, fontFamily: fonts.bold},
-  pageSubtitle: {color: '#E0E7FF', fontSize: 15, lineHeight: 20, fontFamily: fonts.medium, marginTop: 6},
-  applyLeaveHeaderButton: {position: 'absolute', right: 20, top: 80, width: 96, height: 40, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, borderRadius: 12, backgroundColor: colors.white, paddingHorizontal: 10},
-  applyLeaveHeaderText: {color: colors.primary, fontSize: 15, lineHeight: 18, fontFamily: fonts.bold},
-  certificatePicker: {minHeight: 48, borderWidth: 1, borderColor: '#C7D2FE', borderRadius: 12, borderStyle: 'dashed', flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, backgroundColor: '#F8FAFF'},
+  viewAllText: {color: colors.primary, fontSize: 12.5, fontFamily: fonts.semibold},
+  applyLeaveHeaderButton: {height: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, borderRadius: 10, backgroundColor: colors.primary, paddingHorizontal: 12},
+  applyLeaveHeaderText: {color: colors.white, fontSize: 13, lineHeight: 16, fontFamily: fonts.semibold, includeFontPadding: false},
+  certificatePicker: {minHeight: 48, borderWidth: 1, borderColor: colors.primaryMuted, borderRadius: 12, borderStyle: 'dashed', flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, backgroundColor: colors.primaryLight},
   certificatePickerText: {flex: 1, color: colors.text, fontSize: 13, fontFamily: fonts.medium},
   quickActionsCard: {
     backgroundColor: colors.white,
-    borderRadius: 20,
-    paddingVertical: 18,
+    borderRadius: 18,
+    paddingVertical: 16,
     paddingHorizontal: 6,
-    marginBottom: 20,
+    marginBottom: 16,
     borderWidth: 1,
     borderColor: colors.border,
-    shadowColor: '#1E1B4B',
-    shadowOffset: {width: 0, height: 4},
-    shadowOpacity: 0.05,
-    shadowRadius: 12,
-    elevation: 2,
-    gap: 16,
+    shadowColor: colors.sidebar,
+    shadowOffset: {width: 0, height: 2},
+    shadowOpacity: 0.03,
+    shadowRadius: 8,
+    elevation: 1,
+    gap: 14,
   },
   quickActionsRow: {
     flexDirection: 'row',
@@ -2180,47 +2237,34 @@ const styles = StyleSheet.create({
     paddingHorizontal: 2,
   },
   quickActionIconBox: {
-    width: 48,
-    height: 48,
-    borderRadius: 15,
+    width: 46,
+    height: 46,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: 7,
+    marginBottom: 6,
   },
   quickActionLabel: {
-    color: colors.text,
+    color: colors.textMid,
     fontSize: 11.5,
-    fontFamily: fonts.bold,
+    fontFamily: fonts.medium,
     textAlign: 'center',
+    includeFontPadding: false,
   },
   pressed: {opacity: 0.72},
   homeAttendanceCard: {
     backgroundColor: colors.white,
-    borderRadius: 20,
+    borderRadius: 18,
     padding: 16,
-    marginBottom: 20,
+    marginBottom: 16,
     borderWidth: 1,
     borderColor: colors.border,
-    shadowColor: '#1E1B4B',
-    shadowOffset: {width: 0, height: 4},
-    shadowOpacity: 0.07,
-    shadowRadius: 14,
-    elevation: 3,
+    shadowColor: colors.sidebar,
+    shadowOffset: {width: 0, height: 2},
+    shadowOpacity: 0.03,
+    shadowRadius: 8,
+    elevation: 1,
   },
-  homeAttendanceTop: {flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 14},
-  homeAttendanceHeading: {flexDirection: 'row', alignItems: 'center', flex: 1, gap: 10},
-  homeAttendanceIcon: {width: 38, height: 38, borderRadius: 12, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center'},
-  homeAttendanceTitle: {color: colors.text, fontSize: 16, fontFamily: fonts.bold},
-  homeAttendanceSub: {color: colors.muted, fontSize: 12, fontFamily: fonts.medium, marginTop: 2},
-  homeStatusPill: {flexShrink: 0, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999},
-  homeStatusPillOnline: {backgroundColor: '#ECFDF5'},
-  homeStatusPillOffline: {backgroundColor: '#FFF1F2'},
-  statusDot: {width: 7, height: 7, borderRadius: 3.5},
-  statusDotOnline: {backgroundColor: colors.success},
-  statusDotOffline: {backgroundColor: colors.danger},
-  homeStatusText: {fontSize: 12, fontFamily: fonts.bold},
-  homeStatusTextOnline: {color: colors.success},
-  homeStatusTextOffline: {color: colors.danger},
   homeAttendanceMetricsGrid: {gap: 9},
   homeMetricRow: {flexDirection: 'row', gap: 9},
   homeMetricTile: {
@@ -2229,47 +2273,47 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 9,
-    backgroundColor: '#F8FAFC',
+    backgroundColor: colors.background,
     borderRadius: 12,
     paddingHorizontal: 10,
     paddingVertical: 9,
     borderWidth: 1,
-    borderColor: '#F1F5F9',
+    borderColor: colors.surfaceAlt,
   },
   homeMetricIconWrap: {width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center'},
   homeMetricTextWrap: {flex: 1, minWidth: 0},
-  homeMetricLabel: {color: colors.muted, fontSize: 10, fontFamily: fonts.semibold, textTransform: 'uppercase', letterSpacing: 0.3},
-  homeMetricValue: {color: colors.text, fontSize: 13, fontFamily: fonts.bold, marginTop: 1},
+  homeMetricLabel: {color: colors.muted, fontSize: 10, fontFamily: fonts.medium, textTransform: 'uppercase', letterSpacing: 0.3},
+  homeMetricValue: {color: colors.text, fontSize: 13, fontFamily: fonts.semibold, marginTop: 1},
   homeAnnouncementCard: {
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 20,
+    borderRadius: 18,
     padding: 16,
-    marginBottom: 20,
-    shadowColor: '#1E1B4B',
-    shadowOffset: {width: 0, height: 3},
-    shadowOpacity: 0.04,
-    shadowRadius: 10,
-    elevation: 2,
+    marginBottom: 16,
+    shadowColor: colors.sidebar,
+    shadowOffset: {width: 0, height: 2},
+    shadowOpacity: 0.03,
+    shadowRadius: 8,
+    elevation: 1,
   },
   homeAnnouncementHead: {flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 12},
   homeAnnouncementIcon: {width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight},
   homeAnnouncementCopy: {flex: 1, minWidth: 0},
-  homeAnnouncementTitle: {color: colors.text, fontSize: 16, fontFamily: fonts.bold},
-  homeAnnouncementSub: {color: colors.muted, fontSize: 12, fontFamily: fonts.medium, marginTop: 1},
+  homeAnnouncementTitle: {color: colors.text, fontSize: 15.5, fontFamily: fonts.semibold},
+  homeAnnouncementSub: {color: colors.muted, fontSize: 12, fontFamily: fonts.regular, marginTop: 1},
   viewAllRow: {flexDirection: 'row', alignItems: 'center', gap: 2},
   homeAnnouncementBody: {backgroundColor: colors.primaryLight, borderRadius: 14, padding: 13},
   homeAnnouncementBodyTop: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6},
   announcementNewBadge: {backgroundColor: colors.primary, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6},
-  announcementNewBadgeText: {color: colors.white, fontSize: 9, fontFamily: fonts.bold, letterSpacing: 0.4},
+  announcementNewBadgeText: {color: colors.white, fontSize: 9.5, fontFamily: fonts.semibold, letterSpacing: 0.4},
   homeAnnouncementBodyDate: {color: colors.muted, fontSize: 11, fontFamily: fonts.medium},
-  homeAnnouncementBodyTitle: {color: colors.text, fontSize: 14, fontFamily: fonts.bold},
-  homeAnnouncementBodyText: {color: colors.muted, fontSize: 12, lineHeight: 17, fontFamily: fonts.regular, marginTop: 3},
-  homeAnnouncementEmpty: {flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#F8FAFC', borderRadius: 14, padding: 13},
-  homeAnnouncementEmptyIcon: {width: 36, height: 36, borderRadius: 11, backgroundColor: '#ECFDF5', alignItems: 'center', justifyContent: 'center'},
-  homeAnnouncementEmptyTitle: {color: colors.text, fontSize: 13, fontFamily: fonts.bold},
-  homeAnnouncementEmptyText: {color: colors.muted, fontSize: 11, fontFamily: fonts.regular, marginTop: 1},
+  homeAnnouncementBodyTitle: {color: colors.text, fontSize: 14, fontFamily: fonts.semibold},
+  homeAnnouncementBodyText: {color: colors.muted, fontSize: 12.5, lineHeight: 18, fontFamily: fonts.regular, marginTop: 3},
+  homeAnnouncementEmpty: {flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.background, borderRadius: 14, padding: 13},
+  homeAnnouncementEmptyIcon: {width: 36, height: 36, borderRadius: 11, backgroundColor: colors.successLight, alignItems: 'center', justifyContent: 'center'},
+  homeAnnouncementEmptyTitle: {color: colors.text, fontSize: 13, fontFamily: fonts.semibold},
+  homeAnnouncementEmptyText: {color: colors.muted, fontSize: 11.5, fontFamily: fonts.regular, marginTop: 1},
   metricsRow: {flexDirection: 'row', gap: 12, marginBottom: 12},
   metric: {flex: 1, minHeight: 116},
   metricIcon: {width: 38, height: 38, borderRadius: 13, alignItems: 'center', justifyContent: 'center', marginBottom: 10},
@@ -2288,15 +2332,15 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingHorizontal: 10,
     color: colors.text,
-    fontWeight: '800',
+    fontFamily: fonts.medium,
     backgroundColor: colors.white,
   },
   dateFilterButton: {
     height: 44,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 8,
-    paddingHorizontal: 6,
+    borderRadius: 10,
+    paddingHorizontal: 8,
     backgroundColor: colors.white,
     flexDirection: 'row',
     alignItems: 'center',
@@ -2307,95 +2351,90 @@ const styles = StyleSheet.create({
   dateFilterSearch: {width: 58, height: 58, flexShrink: 0, borderRadius: 29, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary},
   dateFilterActionColumn: {height: 68, flexShrink: 0, alignItems: 'center', justifyContent: 'flex-end'},
   dateFilterClearTextButton: {alignSelf: 'center', paddingHorizontal: 4, marginBottom: 4},
-  dateFilterClearText: {color: colors.primary, fontSize: 12, lineHeight: 20, fontWeight: '700'},
-  dateFilterApply: {height: 44, minHeight: 44, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary},
-  dateFilterApplyText: {color: '#FFFFFF', fontSize: 11, lineHeight: 14, fontWeight: '900', textAlign: 'center'},
+  dateFilterClearText: {color: colors.primary, fontSize: 12, lineHeight: 20, fontFamily: fonts.semibold},
+  dateFilterApply: {height: 44, minHeight: 44, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary},
+  dateFilterApplyText: {color: '#FFFFFF', fontSize: 12, lineHeight: 15, fontFamily: fonts.semibold, textAlign: 'center'},
   clearFilterButton: {minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, borderRadius: 12, backgroundColor: colors.primaryLight, paddingHorizontal: 14},
   clearFilterButtonDisabled: {opacity: 0.45},
-  clearFilterText: {color: colors.primary, fontSize: 12, fontWeight: '900'},
-  attendanceHistoryHead: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 22},
-  attendanceHistoryTitle: {color: colors.text, fontSize: 24, fontFamily: fonts.bold},
+  clearFilterText: {color: colors.primary, fontSize: 12.5, fontFamily: fonts.semibold},
+  attendanceHistoryHead: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 20},
+  attendanceHistoryTitle: {color: colors.text, fontSize: 20, fontFamily: fonts.semibold, letterSpacing: -0.2},
   attendanceHistoryMeta: {flexDirection: 'row', alignItems: 'center', justifyContent: 'flex-end', gap: 8, flexShrink: 1},
-  attendanceHistorySub: {color: colors.muted, fontSize: 12, fontFamily: fonts.semibold, textAlign: 'right'},
-  attendanceSection: {marginBottom: 26},
-  attendanceSectionTitle: {color: colors.text, fontSize: 17, fontFamily: fonts.bold, textTransform: 'uppercase', letterSpacing: 0.3, marginBottom: 11},
+  attendanceHistorySub: {color: colors.muted, fontSize: 12, fontFamily: fonts.medium, textAlign: 'right'},
+  attendanceSection: {marginBottom: 24},
+  attendanceSectionTitle: {color: colors.text, fontSize: 14, fontFamily: fonts.semibold, textTransform: 'uppercase', letterSpacing: 0.4, marginBottom: 10},
   attendanceList: {gap: 12},
-  attendanceEntry: {backgroundColor: colors.white, paddingHorizontal: 14, paddingVertical: 13, borderWidth: 1, borderLeftWidth: 5, borderColor: colors.border, borderRadius: 17},
+  attendanceEntry: {backgroundColor: colors.white, paddingHorizontal: 14, paddingVertical: 13, borderWidth: 1, borderLeftWidth: 4, borderColor: colors.border, borderRadius: 16},
   attendanceEntryHead: {flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10},
   attendanceHeadingGroup: {flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 10},
   attendanceDateIcon: {width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center'},
   attendanceDateWrap: {flex: 1},
-  attendanceDate: {color: colors.text, fontSize: 17, fontFamily: fonts.bold},
-  attendanceHours: {color: colors.muted, fontSize: 12, fontFamily: fonts.medium, marginTop: 3},
+  attendanceDate: {color: colors.text, fontSize: 15.5, fontFamily: fonts.semibold},
+  attendanceHours: {color: colors.muted, fontSize: 12, fontFamily: fonts.regular, marginTop: 2},
   attendanceTimes: {flexDirection: 'row', alignItems: 'stretch', marginTop: 11, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.border},
   attendanceTimeColumn: {flex: 1, minWidth: 0},
   attendanceMetricIcon: {width: 27, height: 27, borderRadius: 9, alignItems: 'center', justifyContent: 'center', marginBottom: 5},
   attendanceTimeDivider: {width: 1, backgroundColor: colors.border, marginHorizontal: 9},
-  attendanceTimeLabel: {color: colors.subtle, fontSize: 8, fontFamily: fonts.bold, letterSpacing: 0.35},
-  attendanceTimeValue: {color: colors.text, fontSize: 13, fontFamily: fonts.bold, marginTop: 3},
+  attendanceTimeLabel: {color: colors.subtle, fontSize: 9, fontFamily: fonts.semibold, letterSpacing: 0.35},
+  attendanceTimeValue: {color: colors.text, fontSize: 13, fontFamily: fonts.semibold, marginTop: 3},
   attendanceLocations: {flexDirection: 'row', gap: 8, marginTop: 11, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.border},
   attendanceLocationRow: {flex: 1, flexDirection: 'row', alignItems: 'flex-start', gap: 7},
   attendanceLocationIcon: {width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center'},
   attendanceLocationCopy: {flex: 1},
-  attendanceLocationLabel: {color: colors.subtle, fontSize: 9, fontWeight: '900', letterSpacing: 0.4},
-  attendanceLocationValue: {color: colors.textMid, fontSize: 12, fontWeight: '700', lineHeight: 16, marginTop: 1},
+  attendanceLocationLabel: {color: colors.subtle, fontSize: 9.5, fontFamily: fonts.semibold, letterSpacing: 0.4},
+  attendanceLocationValue: {color: colors.textMid, fontSize: 12, fontFamily: fonts.regular, lineHeight: 17, marginTop: 1},
   attendanceRegulariseLink: {alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, marginTop: 11, borderRadius: 11, backgroundColor: colors.warningLight, paddingVertical: 9},
-  attendanceRegulariseText: {color: colors.warning, fontSize: 12, fontWeight: '900'},
-  attendanceRequestState: {color: colors.warning, fontSize: 12, fontWeight: '800', marginTop: 12},
+  attendanceRegulariseText: {color: colors.warning, fontSize: 12.5, fontFamily: fonts.semibold},
+  attendanceRequestState: {color: colors.warning, fontSize: 12, fontFamily: fonts.medium, marginTop: 12},
   panel: {padding: 0, marginBottom: 12, overflow: 'hidden'},
   attendanceSummaryCard: {shadowOpacity: 0, shadowRadius: 0, elevation: 0, borderColor: colors.border},
   sectionHead: {flexDirection: 'row', alignItems: 'center', gap: 11, padding: 16, paddingBottom: 10},
   sectionIcon: {width: 38, height: 38, borderRadius: 13, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center'},
   sectionCopy: {flex: 1},
-  sectionTitle: {color: colors.text, fontSize: 16, fontFamily: fonts.bold},
-  sectionSub: {color: colors.muted, marginTop: 2, fontWeight: '600'},
+  sectionTitle: {color: colors.text, fontSize: 15.5, fontFamily: fonts.semibold},
+  sectionSub: {color: colors.muted, fontSize: 12.5, marginTop: 2, fontFamily: fonts.regular},
   emptyState: {alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24, paddingVertical: 28},
   emptyStatePage: {minHeight: 430, paddingTop: 48, paddingBottom: 80},
   emptyIcon: {
-    width: 62,
-    height: 62,
+    width: 60,
+    height: 60,
     borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primaryLight,
     marginBottom: 12,
   },
-  emptyTitle: {color: colors.text, fontSize: 16, fontWeight: '900', textAlign: 'center'},
-  emptyText: {color: colors.muted, fontSize: 13, lineHeight: 18, fontWeight: '700', textAlign: 'center', marginTop: 5},
+  emptyTitle: {color: colors.text, fontSize: 16, fontFamily: fonts.semibold, textAlign: 'center'},
+  emptyText: {color: colors.muted, fontSize: 13, lineHeight: 19, fontFamily: fonts.regular, textAlign: 'center', marginTop: 5},
   plainList: {marginTop: 4},
   holidayList: {paddingTop: 8},
-  holidayEmpty: {marginTop: 24, alignItems: 'center', paddingHorizontal: 28, paddingVertical: 34, borderRadius: 18, borderWidth: 1, borderColor: colors.glassBorder, backgroundColor: colors.white},
-  holidayEmptyIcon: {width: 58, height: 58, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight, marginBottom: 14},
-  holidayEmptyTitle: {color: colors.text, fontSize: 17, fontFamily: fonts.bold, textAlign: 'center'},
-  holidayEmptyText: {color: colors.muted, fontSize: 13, lineHeight: 19, fontFamily: fonts.medium, textAlign: 'center', marginTop: 6},
-  record: {marginHorizontal: 16, marginBottom: 10, padding: 13, shadowOpacity: 0.04, elevation: 1},
+  holidayEmpty: {marginTop: 24, alignItems: 'center', paddingHorizontal: 28, paddingVertical: 34, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white},
+  holidayEmptyIcon: {width: 56, height: 56, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight, marginBottom: 14},
+  holidayEmptyTitle: {color: colors.text, fontSize: 16, fontFamily: fonts.semibold, textAlign: 'center'},
+  holidayEmptyText: {color: colors.muted, fontSize: 13, lineHeight: 19, fontFamily: fonts.regular, textAlign: 'center', marginTop: 6},
+  record: {marginHorizontal: 16, marginBottom: 10, padding: 14},
   recordTop: {flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10},
   recordText: {flex: 1},
-  recordTitle: {color: colors.text, fontSize: 15, fontWeight: '900'},
-  recordSub: {color: colors.textMid, marginTop: 4, fontWeight: '700'},
-  recordMeta: {color: colors.muted, marginTop: 8, fontWeight: '600'},
+  recordTitle: {color: colors.text, fontSize: 14.5, fontFamily: fonts.semibold},
+  recordSub: {color: colors.textMid, fontSize: 13, marginTop: 4, fontFamily: fonts.regular},
+  recordMeta: {color: colors.muted, fontSize: 12, marginTop: 8, fontFamily: fonts.regular},
   regulariseButton: {alignSelf: 'stretch', minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, marginTop: 14, borderRadius: 12, backgroundColor: colors.warning, paddingHorizontal: 14, paddingVertical: 11},
   homeRegulariseButton: {minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, marginHorizontal: 16, marginTop: 10, marginBottom: 14, borderRadius: 12, backgroundColor: colors.warning, paddingHorizontal: 14, paddingVertical: 11},
-  regulariseButtonText: {color: colors.white, fontSize: 13, fontWeight: '900'},
-  regularisationStatusPill: {alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 10, borderRadius: 999, backgroundColor: colors.surfaceAlt, paddingHorizontal: 10, paddingVertical: 7},
-  regularisationStatusText: {fontSize: 12, fontWeight: '900'},
-  pill: {borderRadius: 999, paddingHorizontal: 9, paddingVertical: 5},
-  pillText: {fontSize: 11, fontWeight: '900', textTransform: 'uppercase'},
+  regulariseButtonText: {color: colors.white, fontSize: 13, fontFamily: fonts.semibold},
+  regularisationStatusPill: {alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: 10, borderRadius: 999, backgroundColor: colors.surfaceAlt, paddingHorizontal: 10, paddingVertical: 6},
+  regularisationStatusText: {fontSize: 12, fontFamily: fonts.semibold},
+  pill: {borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5},
+  pillText: {fontSize: 10.5, fontFamily: fonts.semibold, textTransform: 'uppercase', letterSpacing: 0.2},
   requestLeaveCta: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    // Use an explicit brand surface here. This shared Leave/Loan CTA must never
-    // inherit a pale background while retaining its white icon and labels.
-    backgroundColor: '#5B5BF7',
+    backgroundColor: colors.primary,
     borderWidth: 1,
-    borderColor: '#4F46E5',
+    borderColor: colors.primaryDark,
     borderRadius: 16,
     padding: 14,
     marginBottom: 12,
-    shadowOpacity: 0,
-    shadowRadius: 0,
-    elevation: 0,
   },
   requestLeaveCtaIcon: {
     width: 40,
@@ -2406,23 +2445,23 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   requestLeaveCtaCopy: {flex: 1},
-  requestLeaveCtaTitle: {color: colors.white, fontSize: 15, fontWeight: '900'},
-  requestLeaveCtaSub: {color: 'rgba(255,255,255,0.85)', fontSize: 12, fontWeight: '700', marginTop: 2},
+  requestLeaveCtaTitle: {color: colors.white, fontSize: 15, fontFamily: fonts.semibold},
+  requestLeaveCtaSub: {color: 'rgba(255,255,255,0.86)', fontSize: 12, fontFamily: fonts.regular, marginTop: 2},
   leaveBalanceList: {paddingHorizontal: 16, paddingBottom: 16, gap: 10},
   leaveBalanceItem: {backgroundColor: colors.surfaceAlt, borderRadius: 14, padding: 12, borderWidth: 1, borderColor: colors.border},
   leaveBalanceHead: {flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 10},
-  leaveBalanceName: {flex: 1, color: colors.text, fontSize: 14, fontWeight: '900'},
-  leaveBalanceAvailable: {color: colors.text, fontSize: 18, fontWeight: '900'},
-  leaveBalanceUnit: {color: colors.muted, fontSize: 11, fontWeight: '800'},
+  leaveBalanceName: {flex: 1, color: colors.text, fontSize: 14, fontFamily: fonts.semibold},
+  leaveBalanceAvailable: {color: colors.text, fontSize: 18, fontFamily: fonts.bold},
+  leaveBalanceUnit: {color: colors.muted, fontSize: 11, fontFamily: fonts.medium},
   leaveProgressTrack: {height: 6, borderRadius: 999, backgroundColor: colors.border, marginTop: 10, overflow: 'hidden'},
   leaveProgressFill: {height: 6, borderRadius: 999},
   leaveBalanceMetaRow: {flexDirection: 'row', justifyContent: 'space-between', marginTop: 8},
-  leaveBalanceMeta: {color: colors.muted, fontSize: 11, fontWeight: '800'},
+  leaveBalanceMeta: {color: colors.muted, fontSize: 11.5, fontFamily: fonts.medium},
   leaveFilterRow: {flexDirection: 'row', gap: 7, paddingTop: 4, paddingBottom: 14},
-  leaveFilterChip: {flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 999, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 6, paddingVertical: 10, backgroundColor: colors.white},
+  leaveFilterChip: {flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 999, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 6, paddingVertical: 9, backgroundColor: colors.white},
   leaveFilterChipActive: {backgroundColor: colors.primary, borderColor: colors.primary},
-  leaveFilterText: {color: colors.textMid, fontSize: 10, fontWeight: '900'},
-  leaveFilterTextActive: {color: colors.white},
+  leaveFilterText: {color: colors.textMid, fontSize: 11, fontFamily: fonts.medium},
+  leaveFilterTextActive: {color: colors.white, fontFamily: fonts.semibold},
   leaveListHead: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.border, paddingHorizontal: 12, paddingVertical: 13, marginHorizontal: -12},
   leaveListHeadLeft: {color: colors.muted, fontSize: 12, fontFamily: fonts.bold},
   leaveListHeadRight: {flexDirection: 'row', alignItems: 'center', gap: 12},
@@ -2454,33 +2493,34 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: colors.primaryLight,
   },
-  showMoreText: {color: colors.primary, fontSize: 12, fontWeight: '900'},
+  showMoreText: {color: colors.primary, fontSize: 12.5, fontFamily: fonts.semibold},
   formCard: {padding: 0, marginBottom: 12, overflow: 'hidden'},
-  inputLabel: {color: colors.textMid, fontWeight: '900', marginHorizontal: 16, marginBottom: 7},
+  inputLabel: {color: colors.textMid, fontSize: 12.5, fontFamily: fonts.medium, marginHorizontal: 16, marginBottom: 7},
   input: {
     minHeight: 48,
     marginHorizontal: 16,
     marginBottom: 12,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 13,
+    borderRadius: 12,
     paddingHorizontal: 12,
     color: colors.text,
-    fontWeight: '700',
+    fontSize: 14,
+    fontFamily: fonts.regular,
     backgroundColor: colors.surfaceAlt,
   },
   reasonInput: {minHeight: 82, paddingTop: 12, textAlignVertical: 'top'},
   leaveTypeRow: {gap: 8, paddingHorizontal: 16, paddingBottom: 12},
   leaveType: {borderRadius: 999, borderWidth: 1, borderColor: colors.border, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: colors.white},
   leaveTypeActive: {backgroundColor: colors.primary, borderColor: colors.primary},
-  leaveTypeText: {color: colors.textMid, fontWeight: '900'},
-  leaveTypeTextActive: {color: colors.white},
-  inlineHelp: {color: colors.muted, fontWeight: '700', marginHorizontal: 16, marginBottom: 12},
+  leaveTypeText: {color: colors.textMid, fontSize: 12.5, fontFamily: fonts.medium},
+  leaveTypeTextActive: {color: colors.white, fontFamily: fonts.semibold},
+  inlineHelp: {color: colors.muted, fontSize: 12.5, fontFamily: fonts.regular, marginHorizontal: 16, marginBottom: 12},
   documentAction: {paddingHorizontal: 16, paddingBottom: 12},
-  uploadPath: {color: colors.success, fontWeight: '800', marginHorizontal: 16, marginBottom: 12},
-  documentCard: {padding: 14, borderRadius: 12, marginBottom: 12},
+  uploadPath: {color: colors.success, fontSize: 12.5, fontFamily: fonts.medium, marginHorizontal: 16, marginBottom: 12},
+  documentCard: {padding: 14, borderRadius: 14, marginBottom: 12},
   documentHeader: {flexDirection: 'row', alignItems: 'center', gap: 11, marginBottom: 12},
-  documentHelp: {color: colors.muted, fontWeight: '700', lineHeight: 19, marginBottom: 12},
+  documentHelp: {color: colors.muted, fontSize: 13, fontFamily: fonts.regular, lineHeight: 19, marginBottom: 12},
   documentRow: {
     flexDirection: 'row',
     alignItems: 'flex-start',
@@ -2498,14 +2538,14 @@ const styles = StyleSheet.create({
     backgroundColor: colors.infoLight,
   },
   documentRowText: {flex: 1},
-  documentTitle: {color: colors.text, fontSize: 14, fontWeight: '900'},
-  documentSub: {color: colors.textMid, fontSize: 12, lineHeight: 17, fontWeight: '700', marginTop: 3},
-  documentDate: {color: colors.subtle, fontSize: 11, fontWeight: '800', marginTop: 5},
+  documentTitle: {color: colors.text, fontSize: 14, fontFamily: fonts.semibold},
+  documentSub: {color: colors.textMid, fontSize: 12.5, lineHeight: 18, fontFamily: fonts.regular, marginTop: 3},
+  documentDate: {color: colors.subtle, fontSize: 11.5, fontFamily: fonts.regular, marginTop: 5},
   regularisationTypeRow: {gap: 8, paddingHorizontal: 16, paddingBottom: 12},
-  regularisationChip: {borderRadius: 999, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, paddingHorizontal: 11, paddingVertical: 7},
+  regularisationChip: {borderRadius: 999, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, paddingHorizontal: 12, paddingVertical: 7},
   regularisationChipActive: {backgroundColor: colors.primary, borderColor: colors.primary},
-  regularisationChipText: {color: colors.textMid, fontSize: 12, fontWeight: '900'},
-  regularisationChipTextActive: {color: colors.white},
+  regularisationChipText: {color: colors.textMid, fontSize: 12, fontFamily: fonts.medium},
+  regularisationChipTextActive: {color: colors.white, fontFamily: fonts.semibold},
   regularisationActions: {gap: 10, paddingHorizontal: 16, paddingBottom: 16},
   payslipIntro: {flexDirection: 'row', gap: 11, alignItems: 'center', paddingHorizontal: 4, marginBottom: 16},
   payslipIntroIcon: {width: 42, height: 42, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight},
@@ -2558,9 +2598,9 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 10,
   },
-  datePickerValue: {flex: 1, color: colors.text, fontSize: 11, fontWeight: '800'},
+  datePickerValue: {flex: 1, color: colors.text, fontSize: 12.5, fontFamily: fonts.medium},
   datePickerPlaceholder: {color: colors.subtle},
-  modalOverlay: {flex: 1, backgroundColor: 'rgba(17,24,39,0.5)', justifyContent: 'flex-end'},
+  modalOverlay: {flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'flex-end'},
   modalSheet: {
     maxHeight: '88%',
     backgroundColor: colors.background,
@@ -2569,7 +2609,7 @@ const styles = StyleSheet.create({
     paddingTop: 10,
     paddingBottom: 24,
   },
-  modalHandle: {alignSelf: 'center', width: 40, height: 5, borderRadius: 999, backgroundColor: colors.border, marginBottom: 8},
+  modalHandle: {alignSelf: 'center', width: 40, height: 5, borderRadius: 999, backgroundColor: colors.borderDark, marginBottom: 8},
   modalClose: {
     position: 'absolute',
     top: 14,
@@ -2599,9 +2639,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.primaryLight,
   },
-  calendarTitle: {color: colors.text, fontSize: 17, fontWeight: '900'},
+  calendarTitle: {color: colors.text, fontSize: 16, fontFamily: fonts.semibold},
   calendarWeekRow: {flexDirection: 'row', marginBottom: 8},
-  calendarWeekText: {width: `${100 / 7}%`, color: colors.muted, fontSize: 11, fontWeight: '900', textAlign: 'center'},
+  calendarWeekText: {width: `${100 / 7}%`, color: colors.muted, fontSize: 11, fontFamily: fonts.semibold, textAlign: 'center'},
   calendarGrid: {flexDirection: 'row', flexWrap: 'wrap'},
   calendarDay: {
     width: `${100 / 7}%`,
@@ -2610,10 +2650,41 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderRadius: 12,
   },
+  flexOne: {flex: 1},
+  sheetForm: {gap: 2},
+  sheetInputLabel: {color: colors.textMid, fontSize: 12.5, fontFamily: fonts.medium, marginBottom: 6},
+  sheetInput: {
+    minHeight: 46,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    paddingHorizontal: 13,
+    color: colors.text,
+    fontSize: 14,
+    fontFamily: fonts.regular,
+    backgroundColor: colors.background,
+  },
+  sheetChipRow: {gap: 8, paddingBottom: 12},
+  sheetTwoCol: {flexDirection: 'row', gap: 10},
+  sheetInfoBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: colors.primaryLight,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 14,
+  },
+  sheetInfoText: {flex: 1, color: colors.primaryDark, fontSize: 12.5, lineHeight: 18, fontFamily: fonts.medium},
+  sheetActions: {gap: 10, marginTop: 4},
+  calendarDayToday: {borderWidth: 1.5, borderColor: colors.primaryMuted, backgroundColor: colors.primaryLight},
+  calendarDayTextToday: {color: colors.primaryDark, fontFamily: fonts.semibold},
   calendarDayDisabled: {opacity: 0.35},
   calendarDaySelected: {backgroundColor: colors.primary},
-  calendarDayText: {color: colors.textMid, fontSize: 14, fontWeight: '900'},
+  calendarDayText: {color: colors.textMid, fontSize: 14, fontFamily: fonts.medium},
   calendarDayTextDisabled: {color: colors.subtle},
-  calendarDayTextSelected: {color: colors.white},
+  calendarDayTextSelected: {color: colors.white, fontFamily: fonts.semibold},
   calendarActions: {flexDirection: 'row', gap: 10, marginTop: 16},
 });

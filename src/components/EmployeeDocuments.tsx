@@ -3,6 +3,7 @@ import {ActivityIndicator, Alert, Platform, StyleSheet, Text, TouchableOpacity, 
 import ReactNativeBlobUtil from 'react-native-blob-util';
 import {api, apiAuthHeaders, API_BASE_URL} from '../api/client';
 import {colors} from '../theme/colors';
+import {fonts} from '../theme/typography';
 import {dateText} from '../utils/format';
 import {documentFile, documentsForEmployee} from '../utils/employeeDocuments';
 import Icon from './Icon';
@@ -114,18 +115,18 @@ export default function EmployeeDocuments({employeeId, companyId}: {employeeId: 
 
 const styles = StyleSheet.create({
   header: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10},
-  heading: {color: colors.text, fontSize: 16, fontWeight: '800'},
+  heading: {color: colors.text, fontSize: 15.5, fontFamily: fonts.semibold},
   iconButton: {width: 44, height: 44, alignItems: 'center', justifyContent: 'center', flexShrink: 0},
   state: {paddingVertical: 32, alignItems: 'center', gap: 12},
-  stateText: {color: colors.muted, fontSize: 13, lineHeight: 19, textAlign: 'center'},
-  error: {color: colors.danger, fontSize: 12, lineHeight: 18, marginTop: 6},
-  retry: {color: colors.primary, fontSize: 13, fontWeight: '800'},
-  document: {backgroundColor: colors.white, borderRadius: 8, borderWidth: 1, borderColor: colors.border, padding: 12, marginBottom: 10},
+  stateText: {color: colors.muted, fontSize: 13, lineHeight: 19, fontFamily: fonts.regular, textAlign: 'center'},
+  error: {color: colors.danger, fontSize: 12.5, lineHeight: 18, fontFamily: fonts.medium, marginTop: 6},
+  retry: {color: colors.primary, fontSize: 13, fontFamily: fonts.semibold},
+  document: {backgroundColor: colors.white, borderRadius: 12, borderWidth: 1, borderColor: colors.border, padding: 13, marginBottom: 10},
   documentTop: {flexDirection: 'row', alignItems: 'center', gap: 10},
-  fileIcon: {width: 42, height: 42, borderRadius: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight},
+  fileIcon: {width: 42, height: 42, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight},
   copy: {flex: 1, minWidth: 0},
-  title: {color: colors.text, fontSize: 14, fontWeight: '800'},
-  status: {fontSize: 11, fontWeight: '800', marginTop: 4},
+  title: {color: colors.text, fontSize: 14, fontFamily: fonts.semibold},
+  status: {fontSize: 11, fontFamily: fonts.semibold, marginTop: 4},
   meta: {color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 4},
   dates: {flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 8, paddingTop: 6, borderTopWidth: 1, borderTopColor: colors.border},
 });

@@ -3,6 +3,7 @@ import {ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Text
 import {api} from '../api/client';
 import {useAuth} from '../context/AuthContext';
 import {colors} from '../theme/colors';
+import {fonts} from '../theme/typography';
 import {LeaveAttachment, leaveAttachmentCompany, leaveAttachmentItems, loadLeaveAttachmentMetadata} from '../utils/leaveAttachments';
 import {transferLeaveAttachment} from '../native/LeaveAttachmentFiles';
 import Icon from './Icon';
@@ -74,11 +75,11 @@ const styles = StyleSheet.create({
   loading: {flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 6},
   meta: {fontSize: 11, color: colors.muted}, retry: {fontSize: 12, color: colors.danger, paddingVertical: 8},
   indicator: {flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingVertical: 8, paddingHorizontal: 10, marginTop: 6, backgroundColor: colors.primaryLight, borderRadius: 10, minHeight: 44},
-  indicatorText: {fontSize: 12, color: colors.primaryDark, fontWeight: '700'},
+  indicatorText: {fontSize: 12, color: colors.primaryDark, fontFamily: fonts.semibold},
   list: {gap: 10, paddingVertical: 10}, file: {padding: 12, backgroundColor: colors.primaryLight, borderRadius: 12},
-  fileHeading: {flexDirection: 'row', alignItems: 'center', gap: 8}, name: {flex: 1, fontSize: 13, color: colors.text, fontWeight: '600'},
+  fileHeading: {flexDirection: 'row', alignItems: 'center', gap: 8}, name: {flex: 1, fontSize: 13, color: colors.text, fontFamily: fonts.medium},
   actions: {flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 6}, action: {flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44, paddingHorizontal: 6},
-  actionText: {fontSize: 13, fontWeight: '700', color: colors.primaryDark},
-  overlay: {flex: 1, backgroundColor: '#0008', justifyContent: 'center', padding: 20}, dialog: {backgroundColor: colors.white, borderRadius: 20, padding: 16, maxHeight: '80%'},
-  modalHeading: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'}, heading: {fontSize: 18, fontWeight: '800', color: colors.text},
+  actionText: {fontSize: 13, fontFamily: fonts.semibold, color: colors.primaryDark},
+  overlay: {flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'center', padding: 20}, dialog: {backgroundColor: colors.white, borderRadius: 20, padding: 16, maxHeight: '80%'},
+  modalHeading: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'}, heading: {fontSize: 17, fontFamily: fonts.semibold, color: colors.text},
 });

@@ -1,8 +1,10 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {ActivityIndicator, Alert, BackHandler, Modal, Pressable, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TextInput, View} from 'react-native';
+import {ActivityIndicator, Alert, BackHandler, Pressable, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TextInput, View} from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import LinearGradient from 'react-native-linear-gradient';
+import {SheetModal} from '../components/AnimatedModal';
+import {FadeInView, ScalePressable} from '../components/FadeInView';
 import Card from '../components/Card';
 import Icon from '../components/Icon';
 import PrimaryButton from '../components/PrimaryButton';
@@ -179,23 +181,38 @@ function PunchPill({
   loading?: boolean;
 }) {
   return (
-    <View style={[styles.punchButtonShell, {backgroundColor: isClockedIn ? colors.danger : colors.primary}]}>
-      <Pressable
-        onPress={onPress}
-        disabled={loading}
-        style={({pressed}) => [styles.punchPill, (pressed || loading) && styles.punchPillPressed]}>
+    <ScalePressable
+      onPress={onPress}
+      disabled={loading}
+      scaleTo={0.97}
+      style={[
+        styles.punchButtonShell,
+        isClockedIn ? styles.punchShadowOut : styles.punchShadowIn,
+        loading && styles.punchPillPressed,
+      ]}>
+      <LinearGradient
+        pointerEvents="none"
+        colors={isClockedIn ? ['#DC2626', '#EF4444'] : ['#1D4ED8', '#2563EB', '#0EA5E9']}
+        start={{x: 0, y: 0}}
+        end={{x: 1, y: 0}}
+        style={StyleSheet.absoluteFill}
+      />
+      <View style={styles.punchPill}>
         {loading ? (
           <View style={styles.punchPillContent}>
             <ActivityIndicator color={colors.white} size="small" />
+            <Text style={styles.punchPillText}>Updating…</Text>
           </View>
         ) : (
           <View style={styles.punchPillContent}>
-            <Icon name={isClockedIn ? 'log-out-outline' : 'log-in-outline'} size={16} color={colors.white} />
+            <View style={styles.punchIconBubble}>
+              <Icon name={isClockedIn ? 'log-out-outline' : 'finger-print-outline'} size={18} color={colors.white} />
+            </View>
             <Text style={styles.punchPillText}>{isClockedIn ? 'Check Out' : 'Check In'}</Text>
           </View>
         )}
-      </Pressable>
-    </View>
+      </View>
+    </ScalePressable>
   );
 }
 
@@ -489,81 +506,77 @@ export default function CheckInScreen({onRootChange}: {onRootChange?: (isRoot: b
 
   return (
     <View className="flex-1 bg-background" style={styles.screen}>
-      <StatusBar barStyle="light-content" backgroundColor="#17134D" />
-      <View style={[styles.stickyLocationHeader, {paddingTop: insets.top + 12}]}>
-        <LinearGradient pointerEvents="none" colors={['#17134D', '#2B2C91', '#4F46E5']} start={{x: 0, y: 0}} end={{x: 1, y: 0}} style={StyleSheet.absoluteFill} />
-        <View style={styles.heroLocationRow}>
-          <Icon name="location" size={13} color="rgba(255,255,255,0.85)" style={styles.heroLocationIcon} />
-          <Text style={styles.heroLocationText} numberOfLines={2}>{locationLabel}</Text>
+      <StatusBar barStyle="dark-content" backgroundColor={colors.surface} translucent={false} />
+      <View style={[styles.topHeader, {paddingTop: insets.top + 10}]}>
+        <View style={styles.topHeaderRow}>
+          <View style={styles.topHeaderCopy}>
+            <Text style={styles.heroEyebrow}>Attendance</Text>
+            <Text style={styles.heroWelcome} numberOfLines={1}>Welcome, {employeeName(profile)}</Text>
+          </View>
+          <View style={[styles.heroChip, isClockedIn ? styles.heroChipOn : styles.heroChipOff]}>
+            <View style={[styles.heroChipDot, isClockedIn ? styles.heroChipDotOn : styles.heroChipDotOff]} />
+            <Text style={[styles.heroChipText, isClockedIn ? styles.heroChipTextOn : styles.heroChipTextOff]}>
+              {isClockedIn ? 'Checked In' : clock?.attendanceRequired === false ? 'Exempt' : 'Not Checked In'}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.locationPill}>
+          <Icon name="location" size={14} color={colors.primary} style={styles.heroLocationIcon} />
+          <Text style={styles.heroLocationText} numberOfLines={1}>{locationLabel}</Text>
+          <View style={styles.shiftPill}>
+            <Text style={styles.shiftPillText} numberOfLines={1}>
+              {(workInfo?.shiftName || profile?.shiftName || 'General Shift')}
+            </Text>
+          </View>
         </View>
       </View>
       <ScrollView
         style={styles.scroller}
         contentContainerStyle={styles.content}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
-        <View style={styles.hero}>
-          <LinearGradient pointerEvents="none" colors={['#17134D', '#2B2C91', '#4F46E5']} start={{x: 0, y: 0}} end={{x: 1, y: 0}} style={StyleSheet.absoluteFill} />
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />}>
 
-          <Text style={styles.heroWelcome}>Welcome, {employeeName(profile)}</Text>
-
-          <View style={styles.heroChipRow}>
-            <View style={styles.heroChip}>
-              <Text style={styles.heroChipText}>{(workInfo?.shiftName || profile?.shiftName || 'General Shift').toUpperCase()}</Text>
-            </View>
-            <View style={[styles.heroChip, isClockedIn ? styles.heroChipOn : styles.heroChipOff]}>
-              <View style={[styles.heroChipDot, isClockedIn ? styles.heroChipDotOn : styles.heroChipDotOff]} />
-              <Text style={styles.heroChipText}>{isClockedIn ? 'Checked In' : clock?.attendanceRequired === false ? 'Attendance not required' : 'Not Checked In'}</Text>
-            </View>
-          </View>
-        </View>
-
-        <View style={styles.clockCard}>
-          <Text style={styles.clockCardTime} numberOfLines={1}>{wallClockLabel}</Text>
-          <Text style={styles.clockCardDate}>{wallDateLabel}</Text>
-        </View>
-        {clock?.attendanceRequired === false && !isClockedIn ? (
-          <Card><Text style={styles.cardSub}>You are exempt from daily attendance. No check-in or regularisation is needed. Your leave policy remains unchanged.</Text></Card>
-        ) : <PunchPill isClockedIn={isClockedIn} onPress={submit} loading={loading || locating} />}
-
-        <Card style={[styles.quickStatsCard, styles.flatCard]}>
-          <View style={styles.statsRow}>
-            <Stat label="Check In" value={displayTime(todayRecord?.checkIn, clock?.checkIn)} date={punchDate(todayRecord?.attendanceDate || todayKey(), todayRecord?.checkIn, clock?.checkIn)} icon="log-in-outline" tone="success" />
-            <View style={styles.statDivider} />
-            <Stat label="Check Out" value={displayTime(todayRecord?.checkOut, clock?.checkOut)} date={punchDate(todayRecord?.attendanceDate || todayKey(), todayRecord?.checkOut, clock?.checkOut)} icon="log-out-outline" tone="purple" />
-            <View style={styles.statDivider} />
-            <Stat label="Working Hrs" value={workedLabel} icon="timer-outline" tone="info" />
-          </View>
-        </Card>
-
-        <Card style={[styles.activityCard, styles.flatCard]}>
-          <View style={styles.activityHeader}>
-            <View>
-              <Text style={styles.cardTitle}>Today's punch history</Text>
-              <Text style={styles.cardSub}>Every mobile or biometric clock event</Text>
-            </View>
-            <View style={styles.activityCount}>
-              <Text style={styles.activityCountText}>{todayActivities.length} event{todayActivities.length === 1 ? '' : 's'}</Text>
-            </View>
-          </View>
-          {todayActivities.length ? todayActivities.map((activity, index) => (
-            <View key={String(activity.id || index)} style={styles.activityRow}>
-              <View style={[styles.activityDot, activity.clockOut ? styles.activityDotComplete : styles.activityDotOpen]} />
-              <View style={styles.activityTimes}>
-                <View style={styles.activityPunch}>
-                  <Text style={styles.activityTime}>In {displayTime(activity.clockIn, activity.inDatetime)}</Text>
-                  {!!(activity.clockIn || activity.inDatetime) && <Text style={styles.activityDate}>{punchDate(activity.attendanceDate || todayKey(), activity.clockIn, activity.inDatetime)}</Text>}
+        <FadeInView delay={0}>
+          <View style={styles.clockHeroCard}>
+            <View style={styles.clockHeroTop}>
+              <Text style={styles.clockHeroEyebrow}>LIVE TIME</Text>
+              {isClockedIn && (
+                <View style={styles.liveSessionPill}>
+                  <View style={styles.liveSessionDot} />
+                  <Text style={styles.liveSessionText}>On shift · {workedLabel}</Text>
                 </View>
-                <View style={styles.activityPunch}>
-                  <Text style={styles.activityTime}>Out {displayTime(activity.clockOut, activity.outDatetime)}</Text>
-                  {!!(activity.clockOut || activity.outDatetime) && <Text style={styles.activityDate}>{punchDate(activity.attendanceDate || todayKey(), activity.clockOut, activity.outDatetime)}</Text>}
-                </View>
-              </View>
-              <Text style={styles.activityStatus}>{activity.clockOut ? 'Completed' : 'Open'}</Text>
+              )}
             </View>
-          )) : (
-            <Text style={styles.activityEmpty}>No punches recorded yet today.</Text>
-          )}
-        </Card>
+            <Text style={styles.clockCardTime} numberOfLines={1}>{wallClockLabel}</Text>
+            <Text style={styles.clockCardDate}>{wallDateLabel}</Text>
+
+            <View style={styles.clockActionWrap}>
+              {clock?.attendanceRequired === false && !isClockedIn ? (
+                <View style={styles.exemptBanner}>
+                  <Icon name="shield-checkmark-outline" size={18} color={colors.primary} />
+                  <Text style={styles.exemptBannerText}>
+                    You are exempt from daily attendance. No check-in or regularisation is needed. Your leave policy remains unchanged.
+                  </Text>
+                </View>
+              ) : (
+                <PunchPill isClockedIn={isClockedIn} onPress={submit} loading={loading || locating} />
+              )}
+            </View>
+          </View>
+        </FadeInView>
+
+        <FadeInView delay={50}>
+          <Card style={[styles.quickStatsCard, styles.flatCard]}>
+            <View style={styles.statsRow}>
+              <Stat label="Check In" value={displayTime(todayRecord?.checkIn, clock?.checkIn)} date={punchDate(todayRecord?.attendanceDate || todayKey(), todayRecord?.checkIn, clock?.checkIn)} icon="log-in-outline" tone="success" />
+              <View style={styles.statDivider} />
+              <Stat label="Check Out" value={displayTime(todayRecord?.checkOut, clock?.checkOut)} date={punchDate(todayRecord?.attendanceDate || todayKey(), todayRecord?.checkOut, clock?.checkOut)} icon="log-out-outline" tone="purple" />
+              <View style={styles.statDivider} />
+              <Stat label="Working Hrs" value={workedLabel} icon="timer-outline" tone="info" />
+            </View>
+          </Card>
+        </FadeInView>
 
         {!!message && !isSuccessMessage && (
           <View style={[styles.messageBanner, isSuccessMessage ? styles.messageSuccess : styles.messageError]}>
@@ -572,117 +585,163 @@ export default function CheckInScreen({onRootChange}: {onRootChange?: (isRoot: b
           </View>
         )}
 
-        <Card style={[styles.monthCard, styles.flatCard]}>
-          <View style={styles.monthHead}>
-            <View style={styles.geoCopy}>
-              <Text style={styles.cardTitle}>Attendance This Month</Text>
-              <Text style={styles.cardSub}>Present, absent & late overview</Text>
+        <FadeInView delay={90}>
+          <Card style={[styles.activityCard, styles.flatCard]}>
+            <View style={styles.activityHeader}>
+              <View>
+                <Text style={styles.cardTitle}>Today's punch history</Text>
+                <Text style={styles.cardSub}>Every mobile or biometric clock event</Text>
+              </View>
+              <View style={styles.activityCount}>
+                <Text style={styles.activityCountText}>{todayActivities.length} event{todayActivities.length === 1 ? '' : 's'}</Text>
+              </View>
             </View>
-            <View style={styles.monthPicker}>
-              <Pressable onPress={() => shiftMonth(-1)} style={styles.monthArrow}>
-                <Icon name="chevron-back" size={14} color={colors.primary} />
-              </Pressable>
-              <Text style={styles.monthPickerText}>{monthLabel}</Text>
-              <Pressable onPress={() => canGoNextMonth && shiftMonth(1)} disabled={!canGoNextMonth} style={styles.monthArrow}>
-                <Icon name="chevron-forward" size={14} color={canGoNextMonth ? colors.primary : colors.subtle} />
-              </Pressable>
+            {todayActivities.length ? todayActivities.map((activity, index) => (
+              <View key={String(activity.id || index)} style={styles.activityRow}>
+                <View style={[styles.activityDot, activity.clockOut ? styles.activityDotComplete : styles.activityDotOpen]} />
+                <View style={styles.activityTimes}>
+                  <View style={styles.activityPunch}>
+                    <Text style={styles.activityTime}>In {displayTime(activity.clockIn, activity.inDatetime)}</Text>
+                    {!!(activity.clockIn || activity.inDatetime) && <Text style={styles.activityDate}>{punchDate(activity.attendanceDate || todayKey(), activity.clockIn, activity.inDatetime)}</Text>}
+                  </View>
+                  <View style={styles.activityPunch}>
+                    <Text style={styles.activityTime}>Out {displayTime(activity.clockOut, activity.outDatetime)}</Text>
+                    {!!(activity.clockOut || activity.outDatetime) && <Text style={styles.activityDate}>{punchDate(activity.attendanceDate || todayKey(), activity.clockOut, activity.outDatetime)}</Text>}
+                  </View>
+                </View>
+                <View style={[styles.activityStatusPill, activity.clockOut ? styles.activityStatusDone : styles.activityStatusActive]}>
+                  <Text style={[styles.activityStatusText, activity.clockOut ? styles.activityStatusDoneText : styles.activityStatusActiveText]}>
+                    {activity.clockOut ? 'Completed' : 'Open'}
+                  </Text>
+                </View>
+              </View>
+            )) : (
+              <View style={styles.activityEmptyBox}>
+                <Icon name="time-outline" size={20} color={colors.subtle} />
+                <Text style={styles.activityEmpty}>No punches recorded yet today.</Text>
+              </View>
+            )}
+          </Card>
+        </FadeInView>
+
+        <FadeInView delay={130}>
+          <Card style={[styles.monthCard, styles.flatCard]}>
+            <View style={styles.monthHead}>
+              <View style={styles.geoCopy}>
+                <Text style={styles.cardTitle}>Attendance This Month</Text>
+                <Text style={styles.cardSub}>Tap any card to view records</Text>
+              </View>
+              <View style={styles.monthPicker}>
+                <Pressable onPress={() => shiftMonth(-1)} hitSlop={8} style={styles.monthArrow}>
+                  <Icon name="chevron-back" size={14} color={colors.primary} />
+                </Pressable>
+                <Text style={styles.monthPickerText}>{monthLabel}</Text>
+                <Pressable onPress={() => canGoNextMonth && shiftMonth(1)} disabled={!canGoNextMonth} hitSlop={8} style={styles.monthArrow}>
+                  <Icon name="chevron-forward" size={14} color={canGoNextMonth ? colors.primary : colors.subtle} />
+                </Pressable>
+              </View>
             </View>
-          </View>
 
-          {loadingMonth ? (
-            <ActivityIndicator color={colors.primary} style={styles.monthLoading} />
-          ) : (
-            <View style={styles.monthStatsRow}>
-              <Pressable accessibilityRole="button" accessibilityLabel={`View ${monthSummary.present} present records for ${monthLabel}`} onPress={() => setRecordsCategory('present')} style={[styles.monthStatCard, {borderColor: 'rgba(16,185,129,0.24)'}]}>
-                <View style={[styles.monthStatAccent, {backgroundColor: colors.success}]} />
-                <Text style={[styles.monthStatValue, {color: colors.success}]}>{String(monthSummary.present).padStart(2, '0')}</Text>
-                <Text style={styles.monthStatLabel}>Present</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={`View ${monthSummary.absent} absent records for ${monthLabel}`} onPress={() => setRecordsCategory('absent')} style={[styles.monthStatCard, {borderColor: 'rgba(239,68,68,0.22)'}]}>
-                <View style={[styles.monthStatAccent, {backgroundColor: colors.danger}]} />
-                <Text style={[styles.monthStatValue, {color: colors.danger}]}>{String(monthSummary.absent).padStart(2, '0')}</Text>
-                <Text style={styles.monthStatLabel}>Absent</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel={`View ${monthSummary.late} late in records for ${monthLabel}`} onPress={() => setRecordsCategory('late')} style={[styles.monthStatCard, {borderColor: 'rgba(245,158,11,0.26)'}]}>
-                <View style={[styles.monthStatAccent, {backgroundColor: colors.warning}]} />
-                <Text style={[styles.monthStatValue, {color: colors.warning}]}>{String(monthSummary.late).padStart(2, '0')}</Text>
-                <Text style={styles.monthStatLabel}>Late In</Text>
-              </Pressable>
-            </View>
-          )}
+            {loadingMonth ? (
+              <ActivityIndicator color={colors.primary} style={styles.monthLoading} />
+            ) : (
+              <View style={styles.monthStatsRow}>
+                <ScalePressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`View ${monthSummary.present} present records for ${monthLabel}`}
+                  onPress={() => setRecordsCategory('present')}
+                  style={[styles.monthStatCard, {borderColor: 'rgba(5,150,105,0.22)', backgroundColor: '#F6FEFB'}]}
+                  scaleTo={0.95}>
+                  <View style={[styles.monthStatAccent, {backgroundColor: colors.success}]} />
+                  <Text style={[styles.monthStatValue, {color: colors.success}]}>{String(monthSummary.present).padStart(2, '0')}</Text>
+                  <Text style={styles.monthStatLabel}>Present</Text>
+                </ScalePressable>
+                <ScalePressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`View ${monthSummary.absent} absent records for ${monthLabel}`}
+                  onPress={() => setRecordsCategory('absent')}
+                  style={[styles.monthStatCard, {borderColor: 'rgba(220,38,38,0.2)', backgroundColor: '#FEF7F7'}]}
+                  scaleTo={0.95}>
+                  <View style={[styles.monthStatAccent, {backgroundColor: colors.danger}]} />
+                  <Text style={[styles.monthStatValue, {color: colors.danger}]}>{String(monthSummary.absent).padStart(2, '0')}</Text>
+                  <Text style={styles.monthStatLabel}>Absent</Text>
+                </ScalePressable>
+                <ScalePressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`View ${monthSummary.late} late in records for ${monthLabel}`}
+                  onPress={() => setRecordsCategory('late')}
+                  style={[styles.monthStatCard, {borderColor: 'rgba(217,119,6,0.24)', backgroundColor: '#FFFDF5'}]}
+                  scaleTo={0.95}>
+                  <View style={[styles.monthStatAccent, {backgroundColor: colors.warning}]} />
+                  <Text style={[styles.monthStatValue, {color: colors.warning}]}>{String(monthSummary.late).padStart(2, '0')}</Text>
+                  <Text style={styles.monthStatLabel}>Late In</Text>
+                </ScalePressable>
+              </View>
+            )}
 
-          {!!monthError && <Pressable accessibilityRole="button" onPress={() => loadMonthSummary(monthCursor)}><Text style={styles.messageTextError}>{monthError} Tap to retry.</Text></Pressable>}
+            {!!monthError && <Pressable accessibilityRole="button" onPress={() => loadMonthSummary(monthCursor)}><Text style={styles.messageTextError}>{monthError} Tap to retry.</Text></Pressable>}
 
-          <Pressable onPress={openRequest} style={styles.plusRequestButton}>
-            <Icon name="add" size={16} color={colors.primary} />
-            <Text style={styles.plusRequestText}>Request</Text>
-          </Pressable>
-        </Card>
+            <ScalePressable onPress={openRequest} style={styles.plusRequestButton} scaleTo={0.97}>
+              <Icon name="add-circle-outline" size={17} color={colors.primary} />
+              <Text style={styles.plusRequestText}>Request Regularisation</Text>
+            </ScalePressable>
+          </Card>
+        </FadeInView>
 
         {geofenceActive && (
-          <Card style={styles.geofenceCard}>
-            <View style={styles.cardHead}>
-              <View style={[styles.cardIcon, styles.geoIconActive]}>
-                <Icon name="location-outline" size={18} color={colors.success} />
+          <FadeInView delay={170}>
+            <Card style={styles.geofenceCard}>
+              <View style={styles.cardHead}>
+                <View style={[styles.cardIcon, styles.geoIconActive]}>
+                  <Icon name="location-outline" size={18} color={colors.success} />
+                </View>
+                <Text style={[styles.cardTitle, styles.geoCopy]}>Geofencing</Text>
+                <View style={[styles.chip, styles.chipActive]}>
+                  <Text style={[styles.chipText, styles.chipTextActive]}>{geofenceEnforced ? 'Enforced' : 'Tracking'}</Text>
+                </View>
               </View>
-              <Text style={[styles.cardTitle, styles.geoCopy]}>Geofencing</Text>
-              <View style={[styles.chip, styles.chipActive]}>
-                <Text style={[styles.chipText, styles.chipTextActive]}>{geofenceEnforced ? 'Enforced' : 'Tracking'}</Text>
+              <View style={styles.statsRow}>
+                <Stat label="Radius" value={`${geofence?.radiusInMeters || '-'}m`} icon="scan-circle-outline" tone="primary" />
+                <View style={styles.statDivider} />
+                <Stat
+                  label="Your Status"
+                  value={geofenceCheck ? (geofenceCheck.withinFence ? 'Inside office' : 'Outside office') : position ? 'Checking' : 'Need location'}
+                  icon={locationAllowed ? 'checkmark-circle-outline' : 'close-circle-outline'}
+                  tone={locationAllowed ? 'success' : 'danger'}
+                />
               </View>
-            </View>
-            <View style={styles.statsRow}>
-              <Stat label="Radius" value={`${geofence?.radiusInMeters || '-'}m`} icon="scan-circle-outline" tone="primary" />
-              <View style={styles.statDivider} />
-              <Stat
-                label="Your Status"
-                value={geofenceCheck ? (geofenceCheck.withinFence ? 'Inside office' : 'Outside office') : position ? 'Checking' : 'Need location'}
-                icon={locationAllowed ? 'checkmark-circle-outline' : 'close-circle-outline'}
-                tone={locationAllowed ? 'success' : 'danger'}
-              />
-            </View>
-            <Text style={[styles.geoStatusText, locationAllowed ? styles.geoStatusOk : styles.geoStatusBlocked]}>
-              {geofenceCheck?.distance != null
-                ? `${Math.round(Number(geofenceCheck.distance))}m from office boundary center`
-                : 'Location permission is mandatory before attendance can be submitted.'}
-            </Text>
-          </Card>
+              <Text style={[styles.geoStatusText, locationAllowed ? styles.geoStatusOk : styles.geoStatusBlocked]}>
+                {geofenceCheck?.distance != null
+                  ? `${Math.round(Number(geofenceCheck.distance))}m from office boundary center`
+                  : 'Location permission is mandatory before attendance can be submitted.'}
+              </Text>
+            </Card>
+          </FadeInView>
         )}
 
       </ScrollView>
 
-      <Modal visible={!!selectedRegularisation} animationType="slide" transparent onRequestClose={() => setSelectedRegularisation(null)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalSheet}>
-            <View style={styles.modalHandle} />
-            <Pressable onPress={() => setSelectedRegularisation(null)} style={styles.modalClose}>
-              <Icon name="close-outline" size={20} color={colors.textMid} />
-            </Pressable>
-            <ScrollView showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.modalContent}>
-              <View style={styles.cardHead}>
-                <View style={styles.cardIcon}>
-                  <Icon name="create-outline" size={18} color={colors.primary} />
-                </View>
-                <View>
-                  <Text style={styles.cardTitle}>Request Regularisation</Text>
-                  <Text style={styles.cardSub}>{dateText(selectedRegularisation?.attendanceDate)}</Text>
-                </View>
-              </View>
-              <TextInput
-                value={reason}
-                onChangeText={setReason}
-                placeholder="Reason for correction"
-                placeholderTextColor={colors.subtle}
-                multiline
-                style={styles.reasonInput}
-              />
-              <View style={styles.formActions}>
-                <PrimaryButton title="Submit Request" loading={submittingRegularisation} onPress={submitRegularisation} />
-                <PrimaryButton title="Cancel" variant="outline" onPress={() => setSelectedRegularisation(null)} />
-              </View>
-            </ScrollView>
-          </View>
+      <SheetModal
+        visible={!!selectedRegularisation}
+        onClose={() => setSelectedRegularisation(null)}
+        title="Request Regularisation"
+        subtitle={dateText(selectedRegularisation?.attendanceDate)}
+        icon="create-outline"
+        dismissible={!submittingRegularisation}>
+        <Text style={styles.sheetLabel}>Reason for correction</Text>
+        <TextInput
+          value={reason}
+          onChangeText={setReason}
+          placeholder="Explain why this attendance entry needs correction"
+          placeholderTextColor={colors.subtle}
+          multiline
+          style={styles.reasonInput}
+        />
+        <View style={styles.formActions}>
+          <PrimaryButton title="Submit Request" loading={submittingRegularisation} onPress={submitRegularisation} />
+          <PrimaryButton title="Cancel" variant="outline" disabled={submittingRegularisation} onPress={() => setSelectedRegularisation(null)} />
         </View>
-      </Modal>
+      </SheetModal>
 
     </View>
   );
@@ -695,61 +754,98 @@ const styles = StyleSheet.create<Record<string, any>>({
   screen: {flex: 1, backgroundColor: colors.background},
   scroller: {flex: 1},
   content: {paddingBottom: 30},
-  hero: {
-    backgroundColor: '#17134D',
-    paddingHorizontal: 20,
-    paddingTop: 18,
-    paddingBottom: 28,
+  topHeader: {
+    backgroundColor: colors.surface,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    paddingHorizontal: 16,
+    paddingBottom: 13,
+    gap: 10,
+    shadowColor: colors.sidebar,
+    shadowOffset: {width: 0, height: 1},
+    shadowOpacity: 0.03,
+    shadowRadius: 4,
+    elevation: 1,
   },
-  stickyLocationHeader: {
-    backgroundColor: '#17134D',
-    paddingHorizontal: 20,
-    paddingBottom: 10,
+  topHeaderRow: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10},
+  topHeaderCopy: {flex: 1, minWidth: 0},
+  heroEyebrow: {color: colors.primary, fontSize: 10.5, fontFamily: fonts.semibold, letterSpacing: 0.6, textTransform: 'uppercase', includeFontPadding: false},
+  heroWelcome: {color: colors.text, fontSize: 18.5, lineHeight: 24, fontFamily: fonts.semibold, letterSpacing: -0.2, marginTop: 2, includeFontPadding: false},
+  locationPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.background,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
   },
-  heroLocationRow: {flexDirection: 'row', alignItems: 'flex-start', gap: 6},
-  heroLocationIcon: {marginTop: 2},
-  heroLocationText: {flex: 1, color: 'rgba(255,255,255,0.85)', fontSize: 12, fontFamily: fonts.medium, lineHeight: 16},
-  heroWelcome: {color: colors.white, fontSize: 20, fontFamily: fonts.bold, marginTop: 10},
-  heroChipRow: {flexDirection: 'row', gap: 8, marginTop: 14},
+  heroLocationIcon: {flexShrink: 0},
+  heroLocationText: {flex: 1, color: colors.muted, fontSize: 12, fontFamily: fonts.regular, lineHeight: 16, includeFontPadding: false},
+  shiftPill: {backgroundColor: colors.primaryLight, borderRadius: 999, paddingHorizontal: 9, paddingVertical: 3, maxWidth: '42%'},
+  shiftPillText: {color: colors.primaryDark, fontSize: 10.5, fontFamily: fonts.semibold, includeFontPadding: false},
   heroChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    backgroundColor: 'rgba(255,255,255,0.16)',
     borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    flexShrink: 0,
   },
-  heroChipOn: {backgroundColor: 'rgba(16,185,129,0.25)'},
-  heroChipOff: {backgroundColor: 'rgba(255,255,255,0.16)'},
-  heroChipDot: {width: 6, height: 6, borderRadius: 3},
+  heroChipOn: {backgroundColor: colors.successLight},
+  heroChipOff: {backgroundColor: colors.surfaceAlt},
+  heroChipDot: {width: 7, height: 7, borderRadius: 3.5},
   heroChipDotOn: {backgroundColor: colors.success},
-  heroChipDotOff: {backgroundColor: 'rgba(255,255,255,0.6)'},
-  heroChipText: {color: colors.white, fontSize: 11, fontFamily: fonts.semibold, letterSpacing: 0.2},
+  heroChipDotOff: {backgroundColor: colors.subtle},
+  heroChipText: {fontSize: 11.5, fontFamily: fonts.semibold, includeFontPadding: false},
+  heroChipTextOn: {color: colors.success},
+  heroChipTextOff: {color: colors.muted},
 
-  clockCard: {
+  clockHeroCard: {
     backgroundColor: colors.white,
-    borderRadius: 16,
+    borderRadius: 20,
     marginHorizontal: 16,
     marginTop: 14,
-    paddingVertical: 18,
-    paddingHorizontal: 18,
+    padding: 18,
     borderWidth: 1,
     borderColor: colors.border,
-    shadowOpacity: 0,
-    shadowRadius: 0,
-    elevation: 0,
+    shadowColor: colors.sidebar,
+    shadowOffset: {width: 0, height: 3},
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  clockHeroTop: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6},
+  clockHeroEyebrow: {color: colors.subtle, fontSize: 10.5, fontFamily: fonts.semibold, letterSpacing: 0.7, includeFontPadding: false},
+  liveSessionPill: {flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.successLight, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4},
+  liveSessionDot: {width: 6.5, height: 6.5, borderRadius: 3.5, backgroundColor: colors.success},
+  liveSessionText: {color: colors.success, fontSize: 11.5, fontFamily: fonts.semibold, fontVariant: ['tabular-nums'], includeFontPadding: false},
+  clockCardTime: {color: colors.text, fontSize: 32, lineHeight: 38, fontFamily: fonts.bold, letterSpacing: -0.6, fontVariant: ['tabular-nums'], includeFontPadding: false},
+  clockCardDate: {color: colors.muted, fontSize: 13, fontFamily: fonts.medium, marginTop: 2, includeFontPadding: false},
+  clockActionWrap: {marginTop: 16},
+  exemptBanner: {flexDirection: 'row', alignItems: 'flex-start', gap: 10, backgroundColor: colors.primaryLight, borderRadius: 12, padding: 12},
+  exemptBannerText: {flex: 1, color: colors.primaryDark, fontSize: 12.5, lineHeight: 18, fontFamily: fonts.medium},
+  punchButtonShell: {
+    height: 54,
+    borderRadius: 15,
     overflow: 'hidden',
   },
-  clockCardTime: {color: colors.text, fontSize: 22, lineHeight: 30, fontFamily: fonts.bold, fontVariant: ['tabular-nums']},
-  clockCardDate: {color: colors.muted, fontSize: 12, fontFamily: fonts.medium, marginTop: 3},
-  punchButtonShell: {
-    height: 52,
-    marginHorizontal: 16,
-    marginTop: 12,
-    marginBottom: 0,
-    borderRadius: 16,
-    overflow: 'hidden',
+  punchShadowIn: {
+    shadowColor: colors.primaryDark,
+    shadowOffset: {width: 0, height: 5},
+    shadowOpacity: 0.22,
+    shadowRadius: 10,
+    elevation: 4,
+  },
+  punchShadowOut: {
+    shadowColor: colors.danger,
+    shadowOffset: {width: 0, height: 5},
+    shadowOpacity: 0.22,
+    shadowRadius: 10,
+    elevation: 4,
   },
   punchPill: {
     flex: 1,
@@ -757,15 +853,22 @@ const styles = StyleSheet.create<Record<string, any>>({
     justifyContent: 'center',
     paddingHorizontal: 18,
   },
-  punchPillPressed: {opacity: 0.85},
+  punchPillPressed: {opacity: 0.8},
   punchPillContent: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    marginTop: 15,
+    gap: 10,
   },
-  punchPillText: {color: colors.white, fontSize: 15, fontFamily: fonts.semibold, textAlign: 'center'},
+  punchIconBubble: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  punchPillText: {color: colors.white, fontSize: 15.5, fontFamily: fonts.semibold, letterSpacing: 0.1, textAlign: 'center', includeFontPadding: false},
 
   messageBanner: {
     flexDirection: 'row',
@@ -775,12 +878,12 @@ const styles = StyleSheet.create<Record<string, any>>({
     paddingHorizontal: 14,
     paddingVertical: 12,
     marginHorizontal: 16,
-    marginTop: 16,
+    marginTop: 14,
     borderWidth: 1,
   },
   messageSuccess: {backgroundColor: colors.successLight, borderColor: colors.successLight},
   messageError: {backgroundColor: colors.dangerLight, borderColor: colors.dangerLight},
-  messageText: {flex: 1, fontSize: 13, fontWeight: '800'},
+  messageText: {flex: 1, fontSize: 13, fontFamily: fonts.semibold},
   messageTextSuccess: {color: colors.success},
   messageTextError: {color: colors.danger},
 
@@ -798,8 +901,14 @@ const styles = StyleSheet.create<Record<string, any>>({
   activityPunch: {flex: 1},
   activityDate: {color: colors.muted, fontSize: 10, fontFamily: fonts.medium, marginTop: 3},
   activityTime: {color: colors.text, fontSize: 12, fontFamily: fonts.semibold},
-  activityStatus: {color: colors.muted, fontSize: 11, fontFamily: fonts.medium},
-  activityEmpty: {color: colors.muted, fontSize: 12, paddingTop: 2},
+  activityStatusPill: {borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4},
+  activityStatusDone: {backgroundColor: colors.successLight},
+  activityStatusActive: {backgroundColor: colors.warningLight},
+  activityStatusText: {fontSize: 11, fontFamily: fonts.semibold, includeFontPadding: false},
+  activityStatusDoneText: {color: colors.success},
+  activityStatusActiveText: {color: colors.warning},
+  activityEmptyBox: {flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.background, borderRadius: 12, padding: 12, marginTop: 4},
+  activityEmpty: {color: colors.muted, fontSize: 12.5, fontFamily: fonts.regular},
   cardHead: {flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 14},
   cardIcon: {width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight},
   cardTitle: {color: colors.text, fontSize: 16, fontFamily: fonts.bold},
@@ -838,26 +947,28 @@ const styles = StyleSheet.create<Record<string, any>>({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
-    alignSelf: 'center',
-    marginTop: 16,
-    borderRadius: 999,
+    gap: 7,
+    alignSelf: 'stretch',
+    marginTop: 14,
+    borderRadius: 12,
     borderWidth: 1,
-    borderColor: colors.primary,
-    paddingHorizontal: 20,
-    paddingVertical: 10,
+    borderColor: colors.primaryMuted,
+    backgroundColor: colors.primaryLight,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
   },
-  plusRequestText: {color: colors.primary, fontSize: 13, fontFamily: fonts.semibold},
+  plusRequestText: {color: colors.primaryDark, fontSize: 13.5, fontFamily: fonts.semibold, includeFontPadding: false},
+  sheetLabel: {color: colors.textMid, fontSize: 12.5, fontFamily: fonts.medium, marginBottom: 6},
 
   geofenceCard: {padding: 14, borderRadius: 16, marginHorizontal: 16, marginTop: 16},
   geoIconActive: {backgroundColor: colors.successLight},
-  geoStatusText: {fontSize: 12, lineHeight: 17, fontWeight: '800', marginTop: 12},
+  geoStatusText: {fontSize: 12, lineHeight: 17, fontFamily: fonts.semibold, marginTop: 12},
   geoStatusOk: {color: colors.success},
   geoStatusBlocked: {color: colors.danger},
 
   chip: {borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5},
   chipActive: {backgroundColor: colors.successLight},
-  chipText: {fontSize: 11, fontWeight: '900'},
+  chipText: {fontSize: 11, fontFamily: fonts.semibold},
   chipTextActive: {color: colors.success},
 
   formCard: {padding: 14, borderRadius: 16, marginHorizontal: 16, marginTop: 16},
@@ -865,11 +976,12 @@ const styles = StyleSheet.create<Record<string, any>>({
     minHeight: 84,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 10,
+    borderRadius: 12,
     paddingHorizontal: 12,
     paddingTop: 12,
     color: colors.text,
-    fontWeight: '700',
+    fontSize: 14,
+    fontFamily: fonts.regular,
     backgroundColor: colors.surfaceAlt,
     textAlignVertical: 'top',
     marginBottom: 12,

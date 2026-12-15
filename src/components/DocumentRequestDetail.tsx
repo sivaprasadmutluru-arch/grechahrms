@@ -2,6 +2,7 @@ import React, {useEffect, useState} from 'react';
 import {ActivityIndicator, StyleSheet, Text, TouchableOpacity, View} from 'react-native';
 import {api} from '../api/client';
 import {colors} from '../theme/colors';
+import {fonts} from '../theme/typography';
 import {allocationItems} from '../utils/leaveAllocations';
 import {dateText} from '../utils/format';
 import Icon from './Icon';
@@ -52,19 +53,19 @@ export default function DocumentRequestDetail({request, companyId}: {request: an
 
 const styles = StyleSheet.create({
   request: {paddingVertical: 12, marginBottom: 14},
-  title: {color: colors.text, fontSize: 17, lineHeight: 23, fontWeight: '800'},
-  company: {color: colors.primary, fontSize: 13, lineHeight: 19, marginTop: 6, fontWeight: '700'},
-  meta: {color: colors.muted, fontSize: 12, lineHeight: 18, marginTop: 5},
-  description: {color: colors.textMid, fontSize: 13, lineHeight: 20, marginTop: 12},
+  title: {color: colors.text, fontSize: 17, lineHeight: 23, fontFamily: fonts.semibold},
+  company: {color: colors.primary, fontSize: 13, lineHeight: 19, marginTop: 6, fontFamily: fonts.medium},
+  meta: {color: colors.muted, fontSize: 12, lineHeight: 18, fontFamily: fonts.regular, marginTop: 5},
+  description: {color: colors.textMid, fontSize: 13.5, lineHeight: 20, fontFamily: fonts.regular, marginTop: 12},
   header: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8},
-  heading: {flex: 1, color: colors.text, fontSize: 15, fontWeight: '800'},
+  heading: {flex: 1, color: colors.text, fontSize: 15, fontFamily: fonts.semibold},
   iconButton: {width: 44, height: 44, alignItems: 'center', justifyContent: 'center'},
   state: {paddingVertical: 24, alignItems: 'center', gap: 12},
-  stateText: {fontSize: 13, lineHeight: 19, color: colors.muted},
-  retry: {color: colors.primary, fontSize: 13, fontWeight: '800'},
-  error: {color: colors.danger, fontSize: 12, lineHeight: 18, marginTop: 6},
-  submission: {padding: 12, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, borderRadius: 8, marginBottom: 8},
+  stateText: {fontSize: 13, lineHeight: 19, fontFamily: fonts.regular, color: colors.muted},
+  retry: {color: colors.primary, fontSize: 13, fontFamily: fonts.semibold},
+  error: {color: colors.danger, fontSize: 12.5, lineHeight: 18, fontFamily: fonts.medium, marginTop: 6},
+  submission: {padding: 13, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border, borderRadius: 12, marginBottom: 8},
   top: {flexDirection: 'row', alignItems: 'center', gap: 10},
-  employeeName: {flex: 1, fontSize: 14, lineHeight: 20, color: colors.text, fontWeight: '700'},
-  status: {fontSize: 11, fontWeight: '800'},
+  employeeName: {flex: 1, fontSize: 14, lineHeight: 20, color: colors.text, fontFamily: fonts.semibold},
+  status: {fontSize: 11, fontFamily: fonts.semibold},
 });

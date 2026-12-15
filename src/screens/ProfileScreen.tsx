@@ -1,12 +1,14 @@
 import React, {useCallback, useEffect, useState} from 'react';
-import {ActivityIndicator, Alert, Image, Modal, Pressable, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TextInput, View} from 'react-native';
+import {ActivityIndicator, Alert, Image, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import {launchImageLibrary} from 'react-native-image-picker';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import LinearGradient from 'react-native-linear-gradient';
+import {CenterModal, SheetModal} from '../components/AnimatedModal';
+import {FadeInView, ScalePressable} from '../components/FadeInView';
 import Card from '../components/Card';
 import Icon from '../components/Icon';
 import PrimaryButton from '../components/PrimaryButton';
+import ScreenHeader from '../components/ScreenHeader';
 import {API_BASE_URL, API_MEDIA_BASE_URL, api} from '../api/client';
 import {useAuth} from '../context/AuthContext';
 import {colors} from '../theme/colors';
@@ -129,7 +131,17 @@ function Section({
   );
 }
 
-function MiniStat({label, value, tone = 'primary'}: {label: string; value?: string | number | null; tone?: 'primary' | 'success' | 'info'}) {
+function MiniStat({
+  label,
+  value,
+  tone = 'primary',
+  grid = false,
+}: {
+  label: string;
+  value?: string | number | null;
+  tone?: 'primary' | 'success' | 'info';
+  grid?: boolean;
+}) {
   const palette = {
     primary: [colors.primaryLight, colors.primary],
     success: [colors.successLight, colors.success],
@@ -137,12 +149,14 @@ function MiniStat({label, value, tone = 'primary'}: {label: string; value?: stri
   }[tone];
 
   return (
-    <View style={styles.miniStat}>
-      <View style={[styles.miniIcon, {backgroundColor: palette[0]}]}>
-        <Icon name="ellipse" size={8} color={palette[1]} />
+    <View style={[styles.miniStat, grid && styles.miniStatGrid, tone === 'success' && grid && styles.miniStatHighlight]}>
+      <View style={styles.miniHeadRow}>
+        <View style={[styles.miniDot, {backgroundColor: palette[1]}]} />
+        <Text style={styles.miniLabel} numberOfLines={1}>{label}</Text>
       </View>
-      <Text style={styles.miniLabel}>{label}</Text>
-      <Text style={styles.miniValue} numberOfLines={2}>{value || '-'}</Text>
+      <Text style={[styles.miniValue, tone === 'success' && grid && styles.miniValueSuccess]} numberOfLines={2}>
+        {value || '-'}
+      </Text>
     </View>
   );
 }
@@ -185,7 +199,6 @@ function EditableField({
 }
 
 export default function ProfileScreen() {
-  const insets = useSafeAreaInsets();
   const {user, profile, signOut, refreshProfile} = useAuth();
   const [workInfo, setWorkInfo] = useState<any>(null);
   const [bank, setBank] = useState<any>(null);
@@ -200,6 +213,7 @@ export default function ProfileScreen() {
   const [biometricLoading, setBiometricLoading] = useState(false);
   const [biometricModalOpen, setBiometricModalOpen] = useState(false);
   const [biometricPassword, setBiometricPassword] = useState('');
+  const [showBiometricPassword, setShowBiometricPassword] = useState(false);
   const [signOutModalOpen, setSignOutModalOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
   const currency = profile?.currencySymbol || '';
@@ -386,241 +400,315 @@ export default function ProfileScreen() {
 
   return (
     <View className="flex-1 bg-background" style={styles.screen}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.sidebar} />
-      <View style={[styles.fixedHeader, {paddingTop: insets.top + 12}]}>
-        <LinearGradient pointerEvents="none" colors={['#1E1B4B', '#3730A3', '#6366F1']} start={{x: 0, y: 0}} end={{x: 1, y: 0}} style={StyleSheet.absoluteFill} />
-        <View style={styles.headerCopy}>
-          <Text style={styles.headerTitle}>Profile</Text>
-          <Text style={styles.headerSubtitle}>Your employee workspace</Text>
-        </View>
-        <Pressable accessibilityRole="button" accessibilityLabel={editing ? 'Cancel profile editing' : 'Edit profile'} onPress={editing ? () => setEditing(false) : startEdit} style={styles.editButton}>
-          <Icon name={editing ? 'close-outline' : 'create-outline'} size={16} color={colors.white} />
-          <Text style={styles.editButtonText}>{editing ? 'Cancel' : 'Edit'}</Text>
-        </Pressable>
-      </View>
+      <ScreenHeader
+        title="Profile"
+        subtitle="Your employee workspace"
+        right={
+          <ScalePressable
+            accessibilityRole="button"
+            accessibilityLabel={editing ? 'Cancel profile editing' : 'Edit profile'}
+            onPress={editing ? () => setEditing(false) : startEdit}
+            scaleTo={0.94}
+            style={styles.editButton}>
+            <Icon name={editing ? 'close-outline' : 'create-outline'} size={15} color={colors.primary} />
+            <Text style={styles.editButtonText}>{editing ? 'Cancel' : 'Edit'}</Text>
+          </ScalePressable>
+        }
+      />
 
       <ScrollView
         style={styles.scroller}
         contentContainerStyle={styles.content}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}>
-        <View style={styles.hero}>
-          <LinearGradient pointerEvents="none" colors={['#24205E', '#4F46E5']} start={{x: 0, y: 0}} end={{x: 1, y: 1}} style={StyleSheet.absoluteFill} />
-          <View style={styles.heroIdentity}>
-            <Pressable accessibilityRole="button" accessibilityLabel="Change profile photo" onPress={changeProfilePhoto} disabled={uploadingPhoto} style={[styles.avatarWrap, uploadingPhoto && styles.pressed]}>
-              <View style={styles.avatar}>
-                {uploadingPhoto ? (
-                  <ActivityIndicator color={colors.primary} />
-                ) : avatarSource ? (
-                  <Image source={{uri: avatarSource}} style={styles.avatarImage} />
+        showsVerticalScrollIndicator={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />}>
+        <FadeInView delay={0}>
+          <View style={styles.hero}>
+            <LinearGradient
+              pointerEvents="none"
+              colors={['#EFF6FF', '#FFFFFF']}
+              start={{x: 0, y: 0}}
+              end={{x: 0, y: 1}}
+              style={styles.heroTopTint}
+            />
+            <View style={styles.heroIdentity}>
+              <ScalePressable
+                accessibilityRole="button"
+                accessibilityLabel="Change profile photo"
+                onPress={changeProfilePhoto}
+                disabled={uploadingPhoto}
+                scaleTo={0.94}
+                style={[styles.avatarWrap, uploadingPhoto && styles.pressed]}>
+                <View style={styles.avatar}>
+                  {uploadingPhoto ? (
+                    <ActivityIndicator color={colors.primary} />
+                  ) : avatarSource ? (
+                    <Image source={{uri: avatarSource}} style={styles.avatarImage} />
+                  ) : (
+                    <Text style={styles.avatarText}>{initials(profile)}</Text>
+                  )}
+                </View>
+                <View style={styles.avatarBadge}>
+                  <Icon name="camera-outline" size={13} color={colors.white} />
+                </View>
+              </ScalePressable>
+              <View style={styles.heroCopy}>
+                <View style={styles.statusChipRow}>
+                  <View style={[styles.statusBadge, profile?.isActive === false ? styles.statusBadgeOff : styles.statusBadgeOn]}>
+                    <View style={[styles.statusDot, {backgroundColor: profile?.isActive === false ? colors.danger : colors.success}]} />
+                    <Text style={[styles.statusBadgeText, {color: profile?.isActive === false ? colors.danger : colors.success}]}>
+                      {profile?.isActive === false ? 'Inactive' : 'Active'}
+                    </Text>
+                  </View>
+                  {!!(profile?.badgeId || profile?.id) && (
+                    <Text style={styles.empIdPill}>#{profile?.badgeId || profile?.id}</Text>
+                  )}
+                </View>
+                <Text style={styles.name} numberOfLines={1}>{employeeName(profile)}</Text>
+                <Text style={styles.role} numberOfLines={1}>{profile?.jobPositionName || workInfo?.jobPositionName || 'Employee'}</Text>
+                <Text style={styles.company} numberOfLines={1}>{profile?.companyName || user?.companyName || 'HRMS'}</Text>
+              </View>
+            </View>
+
+            <View style={styles.heroStats}>
+              <MiniStat label="Employee ID" value={profile?.badgeId || profile?.id} />
+              <MiniStat label="Department" value={profile?.departmentName || workInfo?.departmentName} tone="info" />
+              <MiniStat label="Status" value={profile?.isActive === false ? 'Inactive' : 'Active'} tone="success" />
+            </View>
+          </View>
+        </FadeInView>
+
+        <FadeInView delay={40}>
+          <Card style={styles.organizationCard}>
+            <View style={styles.organizationHead}>
+              <View style={styles.orgLogo}>
+                {orgLogo ? (
+                  <Image source={{uri: orgLogo}} style={styles.orgLogoImage} />
                 ) : (
-                  <Text style={styles.avatarText}>{initials(profile)}</Text>
+                  <Text style={styles.orgLogoText}>{orgName.slice(0, 2).toUpperCase()}</Text>
                 )}
               </View>
-              <View style={styles.avatarBadge}>
-                <Icon name="camera-outline" size={13} color={colors.white} />
+              <View style={styles.orgCopy}>
+                <Text style={styles.orgLabel}>Organization</Text>
+                <Text style={styles.orgName} numberOfLines={1}>{orgName}</Text>
+                <Text style={styles.orgSub} numberOfLines={1}>
+                  {companyInfo?.companyType || companyInfo?.type || profile?.branchName || 'Employee workplace'}
+                </Text>
               </View>
-            </Pressable>
-            <View style={styles.heroCopy}>
-              <Text style={styles.heroLabel}>Employee Profile</Text>
-              <Text style={styles.name}>{employeeName(profile)}</Text>
-              <Text style={styles.role}>{profile?.jobPositionName || workInfo?.jobPositionName || 'Employee'}</Text>
-              <Text style={styles.company}>{profile?.companyName || user?.companyName || 'HRMS'}</Text>
             </View>
-          </View>
+            <View style={styles.orgDetails}>
+              <MiniStat label="Branch" value={profile?.branchName || companyInfo?.branchName || companyInfo?.parentName || 'Head Office'} tone="info" />
+              <MiniStat label="Department" value={profile?.departmentName || workInfo?.departmentName} />
+              <MiniStat label="Location" value={orgLocation || companyInfo?.address || '-'} tone="success" />
+            </View>
+            {(companyInfo?.email || companyInfo?.phone || companyInfo?.website) && (
+              <View style={styles.orgContact}>
+                {!!companyInfo?.email && (
+                  <View style={styles.orgContactRow}>
+                    <Icon name="mail-outline" size={13} color={colors.muted} />
+                    <Text style={styles.orgContactText} numberOfLines={1}>{companyInfo.email}</Text>
+                  </View>
+                )}
+                {!!companyInfo?.phone && (
+                  <View style={styles.orgContactRow}>
+                    <Icon name="call-outline" size={13} color={colors.muted} />
+                    <Text style={styles.orgContactText} numberOfLines={1}>{companyInfo.phone}</Text>
+                  </View>
+                )}
+                {!!companyInfo?.website && (
+                  <View style={styles.orgContactRow}>
+                    <Icon name="globe-outline" size={13} color={colors.muted} />
+                    <Text style={styles.orgContactText} numberOfLines={1}>{companyInfo.website}</Text>
+                  </View>
+                )}
+              </View>
+            )}
+          </Card>
+        </FadeInView>
 
-          <View style={styles.heroStats}>
-            <MiniStat label="Employee ID" value={profile?.badgeId || profile?.id} />
-            <MiniStat label="Department" value={profile?.departmentName || workInfo?.departmentName} tone="info" />
-            <MiniStat label="Status" value={profile?.isActive === false ? 'Inactive' : 'Active'} tone="success" />
-          </View>
-        </View>
-
-        <Card style={styles.organizationCard}>
-          <View style={styles.organizationHead}>
-            <View style={styles.orgLogo}>
-              {orgLogo ? (
-                <Image source={{uri: orgLogo}} style={styles.orgLogoImage} />
-              ) : (
-                <Text style={styles.orgLogoText}>{orgName.slice(0, 2).toUpperCase()}</Text>
-              )}
-            </View>
-            <View style={styles.orgCopy}>
-              <Text style={styles.orgLabel}>Organization</Text>
-              <Text style={styles.orgName} numberOfLines={1}>{orgName}</Text>
-              <Text style={styles.orgSub} numberOfLines={1}>
-                {companyInfo?.companyType || companyInfo?.type || profile?.branchName || 'Employee workplace'}
-              </Text>
-            </View>
-          </View>
-          <View style={styles.orgDetails}>
-            <MiniStat label="Branch" value={profile?.branchName || companyInfo?.branchName || companyInfo?.parentName || 'Head Office'} tone="info" />
-            <MiniStat label="Department" value={profile?.departmentName || workInfo?.departmentName} />
-            <MiniStat label="Location" value={orgLocation || companyInfo?.address || '-'} tone="success" />
-          </View>
-          {(companyInfo?.email || companyInfo?.phone || companyInfo?.website) && (
-            <View style={styles.orgContact}>
-              {!!companyInfo?.email && <Text style={styles.orgContactText} numberOfLines={1}>{companyInfo.email}</Text>}
-              {!!companyInfo?.phone && <Text style={styles.orgContactText} numberOfLines={1}>{companyInfo.phone}</Text>}
-              {!!companyInfo?.website && <Text style={styles.orgContactText} numberOfLines={1}>{companyInfo.website}</Text>}
-            </View>
-          )}
-        </Card>
-
-        {editing ? (
-          <Section title="Edit Details" subtitle="Update personal and emergency information" icon="create-outline">
-          <EditableField label="Phone" value={form.phone} onChangeText={value => updateField('phone', value)} />
-          <EditableField label="Date of Birth" value={form.dateOfBirth} onChangeText={value => updateField('dateOfBirth', value)} placeholder="YYYY-MM-DD" />
-          <EditableField label="Current Address" value={form.currentAddress} onChangeText={value => updateField('currentAddress', value)} multiline />
-          <EditableField label="Permanent Address" value={form.permanentAddress} onChangeText={value => updateField('permanentAddress', value)} multiline />
-          <View style={styles.twoCol}>
-            <View style={styles.col}>
-              <EditableField label="City" value={form.city} onChangeText={value => updateField('city', value)} />
-            </View>
-            <View style={styles.col}>
-              <EditableField label="State" value={form.state} onChangeText={value => updateField('state', value)} />
-            </View>
-          </View>
-          <View style={styles.twoCol}>
-            <View style={styles.col}>
-              <EditableField label="Country" value={form.country} onChangeText={value => updateField('country', value)} />
-            </View>
-            <View style={styles.col}>
-              <EditableField label="ZIP" value={form.zip} onChangeText={value => updateField('zip', value)} />
-            </View>
-          </View>
-          <EditableField label="Emergency Contact Name" value={form.emergencyContactName} onChangeText={value => updateField('emergencyContactName', value)} />
-          <EditableField label="Emergency Contact" value={form.emergencyContact} onChangeText={value => updateField('emergencyContact', value)} />
-          <EditableField label="Relation" value={form.emergencyContactRelation} onChangeText={value => updateField('emergencyContactRelation', value)} />
-          <View style={styles.saveAction}>
-            <PrimaryButton title="Save Changes" loading={saving} onPress={saveProfile} />
-          </View>
-          </Section>
-        ) : (
+        <FadeInView delay={80}>
           <Section title="Contact & Personal" subtitle="Employee personal details" icon="person-circle-outline">
-          <InfoRow label="Email" value={profile?.email || user?.email} />
-          <InfoRow label="Work Email" value={profile?.workEmail || workInfo?.workEmail} />
-          <InfoRow label="Phone" value={profile?.phone} />
-          <InfoRow label="Work Phone" value={profile?.workPhone || workInfo?.workMobile} />
-          <InfoRow label="Gender" value={profile?.gender} />
-          <InfoRow label="Date of Birth" value={dateText(profile?.dateOfBirth)} />
-          <InfoRow label="Nationality" value={profile?.nationality} />
-          <InfoRow label="Current Address" value={profile?.currentAddress} />
-          <InfoRow label="Permanent Address" value={profile?.permanentAddress} />
-          <InfoRow label="Emergency Contact" value={[profile?.emergencyContactName, profile?.emergencyContact].filter(Boolean).join(' - ')} />
+            <InfoRow label="Email" value={profile?.email || user?.email} />
+            <InfoRow label="Work Email" value={profile?.workEmail || workInfo?.workEmail} />
+            <InfoRow label="Phone" value={profile?.phone} />
+            <InfoRow label="Work Phone" value={profile?.workPhone || workInfo?.workMobile} />
+            <InfoRow label="Gender" value={profile?.gender} />
+            <InfoRow label="Date of Birth" value={dateText(profile?.dateOfBirth)} />
+            <InfoRow label="Nationality" value={profile?.nationality} />
+            <InfoRow label="Current Address" value={profile?.currentAddress} />
+            <InfoRow label="Permanent Address" value={profile?.permanentAddress} />
+            <InfoRow label="Emergency Contact" value={[profile?.emergencyContactName, profile?.emergencyContact].filter(Boolean).join(' - ')} />
           </Section>
-        )}
+        </FadeInView>
 
-        <Section title="Work & Shift" subtitle="Current HR assignment" icon="briefcase-outline">
-        <InfoRow label="Department" value={profile?.departmentName || workInfo?.departmentName} />
-        <InfoRow label="Job Role" value={profile?.jobRoleName || workInfo?.jobRoleName} />
-        <InfoRow label="Job Position" value={profile?.jobPositionName || workInfo?.jobPositionName} />
-        <InfoRow label="Shift" value={profile?.shiftName || workInfo?.shiftName} />
-        <InfoRow label="Work Type" value={profile?.workTypeName || workInfo?.workTypeName} />
-        <InfoRow label="Reporting Manager" value={profile?.reportingManagerName || workInfo?.reportingManagerName} />
-        <InfoRow label="Date Joining" value={dateText(profile?.dateJoining || workInfo?.dateJoining)} />
-        </Section>
+        <FadeInView delay={110}>
+          <Section title="Work & Shift" subtitle="Current HR assignment" icon="briefcase-outline">
+            <InfoRow label="Department" value={profile?.departmentName || workInfo?.departmentName} />
+            <InfoRow label="Job Role" value={profile?.jobRoleName || workInfo?.jobRoleName} />
+            <InfoRow label="Job Position" value={profile?.jobPositionName || workInfo?.jobPositionName} />
+            <InfoRow label="Shift" value={profile?.shiftName || workInfo?.shiftName} />
+            <InfoRow label="Work Type" value={profile?.workTypeName || workInfo?.workTypeName} />
+            <InfoRow label="Reporting Manager" value={profile?.reportingManagerName || workInfo?.reportingManagerName} />
+            <InfoRow label="Date Joining" value={dateText(profile?.dateJoining || workInfo?.dateJoining)} />
+          </Section>
+        </FadeInView>
 
-        <Section title="Compensation" subtitle="Salary structure summary" icon="wallet-outline">
-        <View style={styles.payGrid}>
-          <MiniStat label="Basic" value={money(profile?.basicPay || workInfo?.basicSalary, currency)} />
-          <MiniStat label="Housing" value={money(profile?.housingAllowance || workInfo?.housingAllowance, currency)} />
-          <MiniStat label="Transport" value={money(profile?.transportAllowance || workInfo?.transportAllowance, currency)} />
-          <MiniStat label="Total" value={money(profile?.totalSalary || workInfo?.totalSalary, currency)} tone="success" />
-        </View>
-        </Section>
-
-        <Section title="Bank Details" subtitle="Payroll bank account" icon="business-outline">
-        {bank ? (
-          <>
-            <InfoRow label="Bank Name" value={bank.bankName} />
-            <InfoRow label="Account Number" value={bank.accountNumber} />
-            <InfoRow label="Branch" value={bank.branch} />
-            <InfoRow label="IFSC Code" value={bank.ifscCode} />
-            <InfoRow label="SWIFT Code" value={bank.swiftCode} />
-            <InfoRow label="Bank Address" value={bank.address || [bank.city, bank.state, bank.country].filter(Boolean).join(', ')} />
-          </>
-        ) : (
-          <Text style={styles.emptyText}>No bank details are available for this employee.</Text>
-        )}
-        </Section>
-
-        <Section title="Sign-in security" subtitle="Use this device to sign in faster" icon="finger-print-outline">
-          <View style={styles.securityRow}>
-            <View style={styles.securityCopy}>
-              <Text style={styles.securityTitle}>Biometric login · {biometricEnabled ? 'Enabled' : 'Not enabled'}</Text>
-              <Text style={styles.securityText}>
-                {biometricEnabled ? 'Fingerprint or Face ID is enabled on this device.' : 'Enable fingerprint or Face ID after confirming your password.'}
-              </Text>
+        <FadeInView delay={140}>
+          <Section title="Compensation" subtitle="Salary structure summary" icon="wallet-outline">
+            <View style={styles.payGrid}>
+              <MiniStat grid label="Basic" value={money(profile?.basicPay || workInfo?.basicSalary, currency)} />
+              <MiniStat grid label="Housing" value={money(profile?.housingAllowance || workInfo?.housingAllowance, currency)} />
+              <MiniStat grid label="Transport" value={money(profile?.transportAllowance || workInfo?.transportAllowance, currency)} />
+              <MiniStat grid label="Total" value={money(profile?.totalSalary || workInfo?.totalSalary, currency)} tone="success" />
             </View>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={biometricEnabled ? 'Turn off biometric login' : 'Enable biometric login'}
-              disabled={biometricLoading}
-              onPress={biometricEnabled ? turnOffBiometricLogin : requestBiometricEnable}
-              style={[styles.securityButton, biometricEnabled && styles.securityButtonEnabled, biometricLoading && styles.pressed]}>
-              {biometricLoading ? <ActivityIndicator size="small" color={colors.white} /> : <Text style={styles.securityButtonText}>{biometricEnabled ? 'Turn off' : 'Enable'}</Text>}
-            </Pressable>
-          </View>
-        </Section>
+          </Section>
+        </FadeInView>
+
+        <FadeInView delay={170}>
+          <Section title="Bank Details" subtitle="Payroll bank account" icon="business-outline">
+            {bank ? (
+              <>
+                <InfoRow label="Bank Name" value={bank.bankName} />
+                <InfoRow label="Account Number" value={bank.accountNumber} />
+                <InfoRow label="Branch" value={bank.branch} />
+                <InfoRow label="IFSC Code" value={bank.ifscCode} />
+                <InfoRow label="SWIFT Code" value={bank.swiftCode} />
+                <InfoRow label="Bank Address" value={bank.address || [bank.city, bank.state, bank.country].filter(Boolean).join(', ')} />
+              </>
+            ) : (
+              <Text style={styles.emptyText}>No bank details are available for this employee.</Text>
+            )}
+          </Section>
+        </FadeInView>
+
+        <FadeInView delay={200}>
+          <Section title="Sign-in security" subtitle="Use this device to sign in faster" icon="finger-print-outline">
+            <View style={styles.securityRow}>
+              <View style={styles.securityCopy}>
+                <Text style={styles.securityTitle}>Biometric login · {biometricEnabled ? 'Enabled' : 'Not enabled'}</Text>
+                <Text style={styles.securityText}>
+                  {biometricEnabled ? 'Fingerprint or Face ID is enabled on this device.' : 'Enable fingerprint or Face ID after confirming your password.'}
+                </Text>
+              </View>
+              <ScalePressable
+                accessibilityRole="button"
+                accessibilityLabel={biometricEnabled ? 'Turn off biometric login' : 'Enable biometric login'}
+                disabled={biometricLoading}
+                onPress={biometricEnabled ? turnOffBiometricLogin : requestBiometricEnable}
+                scaleTo={0.94}
+                style={[styles.securityButton, biometricEnabled && styles.securityButtonEnabled, biometricLoading && styles.pressed]}>
+                {biometricLoading ? <ActivityIndicator size="small" color={colors.white} /> : <Text style={styles.securityButtonText}>{biometricEnabled ? 'Turn off' : 'Enable'}</Text>}
+              </ScalePressable>
+            </View>
+          </Section>
+        </FadeInView>
 
         <View style={styles.logout}>
           <PrimaryButton title="Sign Out" variant="danger" onPress={() => setSignOutModalOpen(true)} />
         </View>
       </ScrollView>
 
-      <Modal visible={biometricModalOpen} transparent animationType="fade" onRequestClose={() => setBiometricModalOpen(false)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalCard}>
-            <Text style={styles.modalTitle}>Enable biometric login</Text>
-            <Text style={styles.modalText}>Confirm your current password once. It will be encrypted in your device’s secure storage and protected by fingerprint or Face ID.</Text>
-            <TextInput
-              value={biometricPassword}
-              onChangeText={setBiometricPassword}
-              secureTextEntry
-              autoCapitalize="none"
-              placeholder="Current password"
-              placeholderTextColor={colors.subtle}
-              style={styles.modalInput}
-            />
-            <View style={styles.modalActions}>
-              <Pressable onPress={() => setBiometricModalOpen(false)} disabled={biometricLoading} style={styles.modalCancel}>
-                <Text style={styles.modalCancelText}>Cancel</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel="Confirm enable biometric login" onPress={confirmBiometricEnable} disabled={biometricLoading} style={styles.modalConfirm}>
-                {biometricLoading ? <ActivityIndicator size="small" color={colors.white} /> : <Text style={styles.modalConfirmText}>Enable</Text>}
-              </Pressable>
-            </View>
-          </View>
-        </View>
-      </Modal>
+      <SheetModal
+        visible={editing}
+        onClose={() => setEditing(false)}
+        title="Edit Profile Details"
+        subtitle="Update personal, address, and emergency information"
+        icon="create-outline"
+        dismissible={!saving}>
+        <Text style={styles.sheetGroupLabel}>Personal</Text>
+        <EditableField label="Phone" value={form.phone} onChangeText={value => updateField('phone', value)} />
+        <EditableField label="Date of Birth" value={form.dateOfBirth} onChangeText={value => updateField('dateOfBirth', value)} placeholder="YYYY-MM-DD" />
 
-      <Modal visible={signOutModalOpen} transparent animationType="fade" onRequestClose={() => !signingOut && setSignOutModalOpen(false)}>
-        <View style={styles.modalOverlay}>
-          <View style={styles.signOutModalCard}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Close sign-out dialog"
-              disabled={signingOut}
-              onPress={() => setSignOutModalOpen(false)}
-              style={[styles.signOutModalClose, signingOut && styles.pressed]}>
-              <Icon name="close" size={22} color={colors.textMid} />
-            </Pressable>
-            <View style={styles.signOutModalIcon}>
-              <Icon name="log-out-outline" size={25} color={colors.danger} />
-            </View>
-            <Text style={styles.signOutModalTitle}>Sign out?</Text>
-            <Text style={styles.signOutModalText}>You will need to enter your credentials again to access your employee workspace.</Text>
-            <View style={styles.signOutModalActions}>
-              <Pressable accessibilityRole="button" disabled={signingOut} onPress={() => setSignOutModalOpen(false)} style={[styles.signOutCancel, signingOut && styles.pressed]}>
-                <Text style={styles.signOutCancelText}>Stay signed in</Text>
-              </Pressable>
-              <Pressable accessibilityRole="button" accessibilityLabel="Sign out" disabled={signingOut} onPress={confirmSignOut} style={[styles.signOutConfirm, signingOut && styles.pressed]}>
-                {signingOut ? <ActivityIndicator size="small" color={colors.white} /> : <Text style={styles.signOutConfirmText}>Sign out</Text>}
-              </Pressable>
-            </View>
+        <Text style={styles.sheetGroupLabel}>Address</Text>
+        <EditableField label="Current Address" value={form.currentAddress} onChangeText={value => updateField('currentAddress', value)} multiline />
+        <EditableField label="Permanent Address" value={form.permanentAddress} onChangeText={value => updateField('permanentAddress', value)} multiline />
+        <View style={styles.twoCol}>
+          <View style={styles.col}>
+            <EditableField label="City" value={form.city} onChangeText={value => updateField('city', value)} />
+          </View>
+          <View style={styles.col}>
+            <EditableField label="State" value={form.state} onChangeText={value => updateField('state', value)} />
           </View>
         </View>
-      </Modal>
+        <View style={styles.twoCol}>
+          <View style={styles.col}>
+            <EditableField label="Country" value={form.country} onChangeText={value => updateField('country', value)} />
+          </View>
+          <View style={styles.col}>
+            <EditableField label="ZIP" value={form.zip} onChangeText={value => updateField('zip', value)} />
+          </View>
+        </View>
+
+        <Text style={styles.sheetGroupLabel}>Emergency Contact</Text>
+        <EditableField label="Emergency Contact Name" value={form.emergencyContactName} onChangeText={value => updateField('emergencyContactName', value)} />
+        <EditableField label="Emergency Contact" value={form.emergencyContact} onChangeText={value => updateField('emergencyContact', value)} />
+        <EditableField label="Relation" value={form.emergencyContactRelation} onChangeText={value => updateField('emergencyContactRelation', value)} />
+
+        <View style={styles.saveAction}>
+          <PrimaryButton title="Save Changes" loading={saving} onPress={saveProfile} />
+          <PrimaryButton title="Cancel" variant="outline" disabled={saving} onPress={() => setEditing(false)} />
+        </View>
+      </SheetModal>
+
+      <CenterModal
+        visible={biometricModalOpen}
+        onClose={() => {
+          setBiometricModalOpen(false);
+          setShowBiometricPassword(false);
+        }}
+        dismissible={!biometricLoading}
+        closeAccessibilityLabel="Close biometric login dialog">
+        <View style={styles.modalIconPrimary}>
+          <Icon name="finger-print-outline" size={26} color={colors.primary} />
+        </View>
+        <Text style={styles.modalTitle}>Enable biometric login</Text>
+        <Text style={styles.modalText}>
+          Confirm your current password once. It will be encrypted in your device’s secure storage and protected by fingerprint or Face ID.
+        </Text>
+        <View style={styles.modalInputWrap}>
+          <Icon name="lock-closed-outline" size={17} color={colors.muted} />
+          <TextInput
+            value={biometricPassword}
+            onChangeText={setBiometricPassword}
+            secureTextEntry={!showBiometricPassword}
+            autoCapitalize="none"
+            placeholder="Current password"
+            placeholderTextColor={colors.subtle}
+            style={styles.modalInputField}
+          />
+          <Pressable onPress={() => setShowBiometricPassword(v => !v)} hitSlop={8}>
+            <Icon name={showBiometricPassword ? 'eye-outline' : 'eye-off-outline'} size={18} color={colors.muted} />
+          </Pressable>
+        </View>
+        <View style={styles.modalActions}>
+          <Pressable onPress={() => setBiometricModalOpen(false)} disabled={biometricLoading} style={styles.modalCancel}>
+            <Text style={styles.modalCancelText}>Cancel</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Confirm enable biometric login" onPress={confirmBiometricEnable} disabled={biometricLoading} style={styles.modalConfirm}>
+            {biometricLoading ? <ActivityIndicator size="small" color={colors.white} /> : <Text style={styles.modalConfirmText}>Enable</Text>}
+          </Pressable>
+        </View>
+      </CenterModal>
+
+      <CenterModal
+        visible={signOutModalOpen}
+        onClose={() => !signingOut && setSignOutModalOpen(false)}
+        dismissible={!signingOut}
+        closeAccessibilityLabel="Close sign-out dialog"
+        cardStyle={styles.signOutCardAlign}>
+        <View style={styles.signOutModalIcon}>
+          <Icon name="log-out-outline" size={26} color={colors.danger} />
+        </View>
+        <Text style={styles.signOutModalTitle}>Sign out?</Text>
+        <Text style={styles.signOutModalText}>You will need to enter your credentials again to access your employee workspace.</Text>
+        <View style={styles.signOutModalActions}>
+          <Pressable accessibilityRole="button" disabled={signingOut} onPress={() => setSignOutModalOpen(false)} style={[styles.signOutCancel, signingOut && styles.pressed]}>
+            <Text style={styles.signOutCancelText}>Stay signed in</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" accessibilityLabel="Sign out" disabled={signingOut} onPress={confirmSignOut} style={[styles.signOutConfirm, signingOut && styles.pressed]}>
+            {signingOut ? <ActivityIndicator size="small" color={colors.white} /> : <Text style={styles.signOutConfirmText}>Sign out</Text>}
+          </Pressable>
+        </View>
+      </CenterModal>
     </View>
   );
 }
@@ -628,183 +716,236 @@ export default function ProfileScreen() {
 const styles = StyleSheet.create({
   screen: {flex: 1, backgroundColor: colors.background},
   scroller: {flex: 1},
-  content: {padding: 14, paddingTop: 12, paddingBottom: 28},
-  fixedHeader: {
-    backgroundColor: colors.sidebar,
-    paddingBottom: 14,
-    paddingHorizontal: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  headerCopy: {flex: 1, paddingRight: 12},
-  headerTitle: {color: colors.white, fontSize: 22, lineHeight: 28, fontFamily: fonts.bold},
-  headerSubtitle: {color: '#C7D2FE', fontSize: 12, fontFamily: fonts.medium, marginTop: 2},
+  content: {padding: 16, paddingTop: 14, paddingBottom: 28},
   hero: {
-    borderRadius: 18,
+    borderRadius: 20,
     padding: 16,
     marginBottom: 12,
-    backgroundColor: '#24205E',
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
     overflow: 'hidden',
+    shadowColor: colors.sidebar,
+    shadowOffset: {width: 0, height: 3},
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    elevation: 2,
   },
-  heroIdentity: {flexDirection: 'row', alignItems: 'center', gap: 12},
-  heroCopy: {flex: 1},
+  heroTopTint: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 76,
+  },
+  heroIdentity: {flexDirection: 'row', alignItems: 'center', gap: 14},
+  heroCopy: {flex: 1, minWidth: 0},
+  statusChipRow: {flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4},
+  statusBadge: {flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 3},
+  statusBadgeOn: {backgroundColor: colors.successLight},
+  statusBadgeOff: {backgroundColor: colors.dangerLight},
+  statusDot: {width: 6, height: 6, borderRadius: 3},
+  statusBadgeText: {fontSize: 10.5, fontFamily: fonts.semibold, includeFontPadding: false},
+  empIdPill: {color: colors.muted, fontSize: 11, fontFamily: fonts.medium, includeFontPadding: false},
   avatarWrap: {position: 'relative'},
   avatar: {
-    width: 58,
-    height: 58,
-    borderRadius: 16,
-    backgroundColor: colors.surface,
+    width: 66,
+    height: 66,
+    borderRadius: 20,
+    backgroundColor: colors.primaryLight,
+    borderWidth: 2,
+    borderColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
+    shadowColor: colors.primaryDark,
+    shadowOffset: {width: 0, height: 3},
+    shadowOpacity: 0.1,
+    shadowRadius: 6,
+    elevation: 2,
   },
   avatarImage: {width: '100%', height: '100%'},
   avatarBadge: {
     position: 'absolute',
     right: -4,
     bottom: -4,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primary,
     borderWidth: 2,
-    borderColor: colors.sidebar,
+    borderColor: colors.surface,
   },
-  avatarText: {color: colors.primaryDark, fontSize: 20, fontWeight: '900'},
+  avatarText: {color: colors.primaryDark, fontSize: 21, fontFamily: fonts.bold},
   editButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    borderRadius: 999,
+    gap: 5,
+    borderRadius: 10,
     paddingHorizontal: 12,
     paddingVertical: 8,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: colors.primaryLight,
+    borderWidth: 1,
+    borderColor: colors.primaryMuted,
   },
-  editButtonText: {color: colors.white, fontSize: 12, fontWeight: '900'},
+  editButtonText: {color: colors.primaryDark, fontSize: 12.5, fontFamily: fonts.semibold, includeFontPadding: false},
   pressed: {opacity: 0.72},
-  heroLabel: {color: '#C7D2FE', fontSize: 10, fontWeight: '900', textTransform: 'uppercase'},
-  name: {color: colors.surface, fontSize: 20, lineHeight: 27, fontFamily: fonts.bold, marginTop: 4},
-  role: {color: '#E0E7FF', fontSize: 13, fontWeight: '800', marginTop: 2},
-  company: {color: '#C7D2FE', fontSize: 13, fontWeight: '700', marginTop: 2},
-  heroStats: {flexDirection: 'row', alignItems: 'stretch', gap: 8, marginTop: 18},
-  organizationCard: {padding: 13, marginBottom: 10, borderRadius: 12},
+  name: {color: colors.text, fontSize: 19.5, lineHeight: 25, fontFamily: fonts.bold, letterSpacing: -0.2},
+  role: {color: colors.primaryDark, fontSize: 13, fontFamily: fonts.medium, marginTop: 2},
+  company: {color: colors.muted, fontSize: 12.5, fontFamily: fonts.regular, marginTop: 1},
+  heroStats: {flexDirection: 'row', alignItems: 'stretch', gap: 8, marginTop: 16},
+  organizationCard: {padding: 15, marginBottom: 12, borderRadius: 18},
   organizationHead: {flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 12},
   orgLogo: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
+    width: 52,
+    height: 52,
+    borderRadius: 14,
     backgroundColor: colors.primaryLight,
+    borderWidth: 1,
+    borderColor: colors.primaryMuted,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',
   },
   orgLogoImage: {width: '100%', height: '100%'},
-  orgLogoText: {color: colors.primary, fontSize: 17, fontWeight: '900'},
+  orgLogoText: {color: colors.primary, fontSize: 16, fontFamily: fonts.bold},
   orgCopy: {flex: 1},
-  orgLabel: {color: colors.muted, fontSize: 10, fontWeight: '900', textTransform: 'uppercase'},
-  orgName: {color: colors.text, fontSize: 18, lineHeight: 23, fontFamily: fonts.bold, marginTop: 2},
-  orgSub: {color: colors.textMid, fontSize: 12, fontWeight: '800', marginTop: 2},
+  orgLabel: {color: colors.muted, fontSize: 10, fontFamily: fonts.semibold, letterSpacing: 0.5, textTransform: 'uppercase'},
+  orgName: {color: colors.text, fontSize: 16.5, lineHeight: 22, fontFamily: fonts.semibold, marginTop: 2},
+  orgSub: {color: colors.muted, fontSize: 12, fontFamily: fonts.regular, marginTop: 2},
   orgDetails: {flexDirection: 'row', gap: 8},
   orgContact: {
     borderTopWidth: 1,
     borderTopColor: colors.border,
     marginTop: 12,
     paddingTop: 10,
-    gap: 4,
+    gap: 6,
   },
-  orgContactText: {color: colors.muted, fontSize: 12, fontWeight: '800'},
+  orgContactRow: {flexDirection: 'row', alignItems: 'center', gap: 7},
+  orgContactText: {flex: 1, color: colors.textMid, fontSize: 12.5, fontFamily: fonts.regular},
   miniStat: {
     flex: 1,
     minHeight: 58,
-    backgroundColor: colors.surface,
-    borderRadius: 10,
+    backgroundColor: colors.background,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: colors.border,
-    padding: 9,
+    padding: 10,
     justifyContent: 'center',
   },
-  miniIcon: {width: 16, height: 16, borderRadius: 6, alignItems: 'center', justifyContent: 'center', marginBottom: 5},
-  miniLabel: {color: colors.muted, fontSize: 9, fontWeight: '900', textTransform: 'uppercase'},
-  miniValue: {color: colors.text, fontSize: 12, lineHeight: 16, fontWeight: '900', marginTop: 3},
-  section: {marginBottom: 10, padding: 0, overflow: 'hidden', borderRadius: 12},
+  miniStatGrid: {
+    flex: 0,
+    width: '48%',
+    minHeight: 68,
+  },
+  miniStatHighlight: {
+    backgroundColor: colors.successLight,
+    borderColor: 'rgba(5, 150, 105, 0.22)',
+  },
+  miniHeadRow: {flexDirection: 'row', alignItems: 'center', gap: 5},
+  miniDot: {width: 6, height: 6, borderRadius: 3},
+  miniLabel: {color: colors.muted, fontSize: 9.5, fontFamily: fonts.semibold, textTransform: 'uppercase', letterSpacing: 0.35},
+  miniValue: {color: colors.text, fontSize: 13, lineHeight: 18, fontFamily: fonts.semibold, marginTop: 4},
+  miniValueSuccess: {color: colors.success, fontSize: 14, fontFamily: fonts.bold},
+  section: {marginBottom: 12, padding: 0, overflow: 'hidden', borderRadius: 18},
   sectionHead: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 9,
-    paddingHorizontal: 14,
-    paddingTop: 13,
-    paddingBottom: 9,
+    gap: 10,
+    paddingHorizontal: 15,
+    paddingTop: 15,
+    paddingBottom: 11,
   },
   sectionIcon: {
-    width: 30,
-    height: 30,
-    borderRadius: 10,
+    width: 34,
+    height: 34,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primaryLight,
   },
   sectionCopy: {flex: 1},
-  sectionTitle: {color: colors.text, fontSize: 16, fontFamily: fonts.semibold},
-  sectionSub: {color: colors.muted, fontSize: 11, fontWeight: '700', marginTop: 1},
-  payGrid: {flexDirection: 'row', flexWrap: 'wrap', gap: 10, paddingHorizontal: 16, paddingBottom: 16},
-  emptyText: {color: colors.muted, fontWeight: '700', paddingHorizontal: 16, paddingBottom: 16},
+  sectionTitle: {color: colors.text, fontSize: 15.5, fontFamily: fonts.semibold},
+  sectionSub: {color: colors.muted, fontSize: 12, fontFamily: fonts.regular, marginTop: 1},
+  payGrid: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10, paddingHorizontal: 15, paddingBottom: 16},
+  emptyText: {color: colors.muted, fontSize: 13, fontFamily: fonts.regular, paddingHorizontal: 16, paddingBottom: 16},
   infoRow: {
     minHeight: 46,
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'space-between',
     gap: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
+    paddingVertical: 11,
+    paddingHorizontal: 15,
     borderTopWidth: 1,
     borderTopColor: colors.border,
   },
-  infoLabel: {width: 112, color: colors.muted, fontSize: 11, fontWeight: '900', textTransform: 'uppercase'},
-  infoValue: {flex: 1, color: colors.text, fontSize: 14, lineHeight: 19, fontWeight: '800'},
-  editField: {paddingHorizontal: 16, marginBottom: 12},
-  inputLabel: {color: colors.textMid, fontSize: 12, fontWeight: '900', marginBottom: 7},
+  infoLabel: {width: 118, color: colors.muted, fontSize: 12, fontFamily: fonts.medium},
+  infoValue: {flex: 1, color: colors.text, fontSize: 13.5, lineHeight: 19, fontFamily: fonts.medium, textAlign: 'right'},
+  sheetGroupLabel: {
+    color: colors.primary,
+    fontSize: 11,
+    fontFamily: fonts.semibold,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    marginTop: 4,
+    marginBottom: 10,
+  },
+  editField: {marginBottom: 12},
+  inputLabel: {color: colors.textMid, fontSize: 12.5, fontFamily: fonts.medium, marginBottom: 6},
   input: {
     minHeight: 46,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 10,
-    paddingHorizontal: 12,
+    borderRadius: 12,
+    paddingHorizontal: 13,
     color: colors.text,
-    fontWeight: '700',
-    backgroundColor: colors.surfaceAlt,
+    fontSize: 14,
+    fontFamily: fonts.regular,
+    backgroundColor: colors.background,
   },
-  multilineInput: {minHeight: 82, paddingTop: 12, textAlignVertical: 'top'},
-  twoCol: {flexDirection: 'row', gap: 10, paddingHorizontal: 16},
+  multilineInput: {minHeight: 80, paddingTop: 12, textAlignVertical: 'top'},
+  twoCol: {flexDirection: 'row', gap: 10},
   col: {flex: 1},
-  saveAction: {paddingHorizontal: 16, paddingBottom: 16},
+  saveAction: {gap: 10, marginTop: 6, paddingBottom: 8},
   logout: {marginTop: 4},
-  securityRow: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingBottom: 14},
+  securityRow: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 15, paddingBottom: 15},
   securityCopy: {flex: 1},
   securityTitle: {color: colors.text, fontSize: 14, fontFamily: fonts.semibold},
-  securityText: {color: colors.muted, fontSize: 12, lineHeight: 17, marginTop: 3},
-  securityButton: {minWidth: 78, minHeight: 44, flexShrink: 0, borderRadius: 9, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, paddingVertical: 10},
+  securityText: {color: colors.muted, fontSize: 12, lineHeight: 18, fontFamily: fonts.regular, marginTop: 3},
+  securityButton: {minWidth: 82, minHeight: 42, flexShrink: 0, borderRadius: 11, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 10},
   securityButtonEnabled: {backgroundColor: colors.danger},
-  securityButtonText: {color: colors.white, fontSize: 12, fontFamily: fonts.semibold},
-  modalOverlay: {flex: 1, backgroundColor: 'rgba(17,24,39,0.48)', justifyContent: 'center', padding: 22},
-  modalCard: {backgroundColor: colors.white, borderRadius: 18, padding: 20},
-  modalTitle: {color: colors.text, fontSize: 18, fontFamily: fonts.bold},
-  modalText: {color: colors.muted, fontSize: 13, lineHeight: 19, marginTop: 8},
-  modalInput: {borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceAlt, color: colors.text, borderRadius: 10, height: 48, marginTop: 18, paddingHorizontal: 12},
-  modalActions: {flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 18},
-  modalCancel: {height: 42, justifyContent: 'center', paddingHorizontal: 14},
-  modalCancelText: {color: colors.textMid, fontSize: 13, fontFamily: fonts.semibold},
-  modalConfirm: {height: 42, minWidth: 82, borderRadius: 9, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14},
-  modalConfirmText: {color: colors.white, fontSize: 13, fontFamily: fonts.semibold},
-  signOutModalCard: {backgroundColor: colors.white, borderRadius: 20, padding: 22, alignItems: 'center'},
-  signOutModalClose: {position: 'absolute', top: 10, right: 10, width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceAlt, zIndex: 1},
-  signOutModalIcon: {width: 54, height: 54, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.dangerLight},
-  signOutModalTitle: {color: colors.text, fontSize: 20, fontFamily: fonts.bold, marginTop: 14},
-  signOutModalText: {color: colors.muted, fontSize: 13, lineHeight: 19, textAlign: 'center', marginTop: 7},
-  signOutModalActions: {flexDirection: 'row', gap: 10, alignSelf: 'stretch', marginTop: 21},
+  securityButtonText: {color: colors.white, fontSize: 12.5, fontFamily: fonts.semibold},
+  modalIconPrimary: {width: 52, height: 52, borderRadius: 16, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center', marginBottom: 12},
+  modalTitle: {color: colors.text, fontSize: 18, fontFamily: fonts.semibold, paddingRight: 28},
+  modalText: {color: colors.muted, fontSize: 13, lineHeight: 20, fontFamily: fonts.regular, marginTop: 6},
+  modalInputWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderWidth: 1,
+    borderColor: colors.borderDark,
+    backgroundColor: colors.background,
+    borderRadius: 12,
+    height: 48,
+    marginTop: 16,
+    paddingHorizontal: 12,
+  },
+  modalInputField: {flex: 1, color: colors.text, fontSize: 14, fontFamily: fonts.regular},
+  modalActions: {flexDirection: 'row', gap: 10, marginTop: 18},
+  modalCancel: {flex: 1, height: 46, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center'},
+  modalCancelText: {color: colors.textMid, fontSize: 13.5, fontFamily: fonts.semibold},
+  modalConfirm: {flex: 1, height: 46, borderRadius: 12, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center'},
+  modalConfirmText: {color: colors.white, fontSize: 13.5, fontFamily: fonts.semibold},
+  signOutCardAlign: {alignItems: 'center'},
+  signOutModalIcon: {width: 56, height: 56, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.dangerLight},
+  signOutModalTitle: {color: colors.text, fontSize: 19, fontFamily: fonts.semibold, marginTop: 14},
+  signOutModalText: {color: colors.muted, fontSize: 13, lineHeight: 20, fontFamily: fonts.regular, textAlign: 'center', marginTop: 6},
+  signOutModalActions: {flexDirection: 'row', gap: 10, alignSelf: 'stretch', marginTop: 20},
   signOutCancel: {flex: 1, minHeight: 46, borderRadius: 12, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceAlt},
-  signOutCancelText: {color: colors.textMid, fontSize: 13, fontFamily: fonts.semibold},
+  signOutCancelText: {color: colors.textMid, fontSize: 13.5, fontFamily: fonts.semibold},
   signOutConfirm: {flex: 1, minHeight: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.danger},
-  signOutConfirmText: {color: colors.white, fontSize: 13, fontFamily: fonts.semibold},
+  signOutConfirmText: {color: colors.white, fontSize: 13.5, fontFamily: fonts.semibold},
 });

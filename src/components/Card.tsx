@@ -4,7 +4,7 @@ import {colors} from '../theme/colors';
 
 export default function Card({children, style}: {children: React.ReactNode; style?: StyleProp<ViewStyle>}) {
   return (
-    <View className="rounded-[20px] border border-glassBorder bg-white/90 p-4" style={[styles.card, style]}>
+    <View style={[styles.card, style]}>
       {children}
     </View>
   );
@@ -12,12 +12,15 @@ export default function Card({children, style}: {children: React.ReactNode; styl
 
 const styles = StyleSheet.create({
   card: {
-    // Cards are separated by a subtle border; strong shadows made long pages
-    // look layered and caused visible shadow artefacts while scrolling.
+    backgroundColor: colors.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 16,
     shadowColor: colors.sidebar,
-    shadowOffset: {width: 0, height: 2},
-    shadowOpacity: 0.035,
-    shadowRadius: 5,
+    shadowOffset: {width: 0, height: 1},
+    shadowOpacity: 0.03,
+    shadowRadius: 6,
     elevation: 1,
   },
 });

@@ -1,7 +1,9 @@
-import React from 'react';
-import {Pressable, StyleSheet, Text, View} from 'react-native';
+import React, {useRef} from 'react';
+import {Animated, Pressable, StyleSheet, Text, View} from 'react-native';
 import Icon from './Icon';
+import {useSafeInsets} from './ScreenHeader';
 import {colors} from '../theme/colors';
+import {fonts} from '../theme/typography';
 
 export type TabKey = 'home' | 'checkin' | 'profile';
 
@@ -14,7 +16,54 @@ const baseTabs: Array<{key: AvailableTabKey; label: string; icon: string; active
 ];
 
 const adminTab = {key: 'admin' as AvailableTabKey, label: 'Admin', icon: 'shield-outline', activeIcon: 'shield-checkmark'};
-const teamTab = {key: 'team' as AvailableTabKey, label: 'My Team', icon: 'people-outline', activeIcon: 'people-outline'};
+const teamTab = {key: 'team' as AvailableTabKey, label: 'My Team', icon: 'people-outline', activeIcon: 'people'};
+
+function TabItem({
+  tab,
+  selected,
+  onPress,
+}: {
+  tab: {key: AvailableTabKey; label: string; icon: string; activeIcon: string};
+  selected: boolean;
+  onPress: () => void;
+}) {
+  const scale = useRef(new Animated.Value(1)).current;
+
+  function animateTo(value: number) {
+    Animated.spring(scale, {
+      toValue: value,
+      useNativeDriver: true,
+      speed: 36,
+      bounciness: 6,
+    }).start();
+  }
+
+  return (
+    <Pressable
+      accessibilityRole="tab"
+      accessibilityState={{selected}}
+      accessibilityLabel={tab.label}
+      onPress={onPress}
+      onPressIn={() => animateTo(0.92)}
+      onPressOut={() => animateTo(1)}
+      style={styles.item}>
+      <Animated.View style={[styles.itemInner, {transform: [{scale}]}]}>
+        <View style={[styles.iconPill, selected && styles.iconPillActive]}>
+          <Icon
+            name={(selected ? tab.activeIcon : tab.icon) as any}
+            size={21}
+            color={selected ? colors.primary : colors.muted}
+          />
+        </View>
+        <Text
+          numberOfLines={1}
+          style={[styles.label, selected && styles.labelActive]}>
+          {tab.label}
+        </Text>
+      </Animated.View>
+    </Pressable>
+  );
+}
 
 export default function BottomTabs({
   active,
@@ -27,58 +76,76 @@ export default function BottomTabs({
   showAdmin?: boolean;
   showTeam?: boolean;
 }) {
+  const insets = useSafeInsets();
   const tabs = [baseTabs[0], ...(showAdmin ? [adminTab] : []), ...(showTeam ? [teamTab] : []), baseTabs[1], baseTabs[2]];
+  const bottomPad = Math.max(insets.bottom, 10);
 
   return (
-    <View className="h-[88px] flex-row items-center justify-around border-t border-glassBorder bg-white/95 px-2.5 pb-4 pt-2" style={styles.wrap}>
-      {tabs.map(tab => {
-        const selected = active === tab.key;
-        return (
-          <Pressable key={tab.key} onPress={() => onChange(tab.key)} className="flex-1 items-center justify-center" style={styles.item}>
-            <View style={[styles.iconShell, selected && styles.iconShellActive]}>
-              <Icon name={(selected ? tab.activeIcon : tab.icon) as any} size={22} color={selected ? colors.surface : colors.muted} />
-            </View>
-            <Text className={`text-xs ${selected ? 'font-semibold text-primaryDark' : 'font-medium text-textMuted'}`} style={styles.label}>{tab.label}</Text>
-          </Pressable>
-        );
-      })}
+    <View style={[styles.wrap, {paddingBottom: bottomPad}]}>
+      <View style={styles.bar}>
+        {tabs.map(tab => (
+          <TabItem
+            key={tab.key}
+            tab={tab}
+            selected={active === tab.key}
+            onPress={() => onChange(tab.key)}
+          />
+        ))}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   wrap: {
+    backgroundColor: colors.surface,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+    paddingTop: 8,
+    paddingHorizontal: 8,
     shadowColor: colors.sidebar,
-    shadowOffset: {width: 0, height: -1},
-    shadowOpacity: 0.04,
-    shadowRadius: 4,
-    elevation: 2,
+    shadowOffset: {width: 0, height: -3},
+    shadowOpacity: 0.045,
+    shadowRadius: 10,
+    elevation: 6,
+  },
+  bar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
   },
   item: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 3,
+    minHeight: 52,
   },
-  iconShell: {
-    width: 42,
-    height: 34,
-    borderRadius: 17,
+  itemInner: {
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 4,
   },
-  iconShellActive: {
-    backgroundColor: colors.primary,
-    width: 42,
-    height: 34,
-    borderRadius: 17,
-    marginTop: 0,
-    borderWidth: 0,
-    borderColor: colors.surface,
+  iconPill: {
+    width: 50,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'transparent',
+  },
+  iconPillActive: {
+    backgroundColor: colors.primaryLight,
   },
   label: {
-    lineHeight: 16,
+    fontFamily: fonts.medium,
+    fontSize: 11,
+    lineHeight: 14,
+    letterSpacing: 0.1,
+    color: colors.muted,
+    includeFontPadding: false,
   },
   labelActive: {
+    fontFamily: fonts.semibold,
+    color: colors.primaryDark,
   },
 });

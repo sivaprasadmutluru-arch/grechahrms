@@ -1,8 +1,9 @@
-import React, {useEffect, useState} from 'react';
+import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {
   ActivityIndicator,
   Alert,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -22,10 +23,12 @@ import Feather from 'react-native-vector-icons/Feather';
 import Icon from '../components/Icon';
 import {api} from '../api/client';
 import {useAuth} from '../context/AuthContext';
+import {colors} from '../theme/colors';
+import {fonts} from '../theme/typography';
 import {biometricCredentials, isBiometricLoginEnabled, supportedBiometry} from '../utils/biometrics';
 
 export default function LoginScreen() {
-  const {signIn} = useAuth();
+  const {signIn, sessionNotice, clearSessionNotice} = useAuth();
   const insets = useSafeAreaInsets();
   const {width} = useWindowDimensions();
   const isTablet = width >= 768;
@@ -40,6 +43,34 @@ export default function LoginScreen() {
   const [resetting, setResetting] = useState(false);
   const [biometricReady, setBiometricReady] = useState(false);
   const [biometricLoading, setBiometricLoading] = useState(false);
+  const scrollRef = useRef<ScrollView>(null);
+  const passwordRef = useRef<TextInput>(null);
+  const formTop = useRef(0);
+  const fieldTops = useRef({username: 0, password: 0});
+  const focusedField = useRef<'username' | 'password' | null>(null);
+  const keyboardVisible = useRef(false);
+
+  const revealFocusedField = useCallback(() => {
+    if (!focusedField.current) return;
+    // Layout positions belong to the scroll content, not the keyboard-resized window.
+    // Leave space for the status bar so the input never scrolls behind it.
+    const y = Math.max(0, formTop.current + fieldTops.current[focusedField.current] - insets.top - 16);
+    scrollRef.current?.scrollTo({y, animated: true});
+  }, [insets.top]);
+
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => {
+      keyboardVisible.current = true;
+      revealFocusedField();
+    });
+    const hide = Keyboard.addListener('keyboardDidHide', () => {keyboardVisible.current = false;});
+    return () => {show.remove(); hide.remove();};
+  }, [revealFocusedField]);
+
+  function focusField(field: 'username' | 'password') {
+    focusedField.current = field;
+    revealFocusedField();
+  }
 
   useEffect(() => {
     isBiometricLoginEnabled()
@@ -53,6 +84,7 @@ export default function LoginScreen() {
       return;
     }
     setError('');
+    clearSessionNotice?.();
     setLoading(true);
     try {
       const network = await NetInfo.fetch();
@@ -111,12 +143,19 @@ export default function LoginScreen() {
   }
 
   return (
-    <View className="flex-1 bg-background">
-      <StatusBar barStyle="light-content" backgroundColor="#312E81" />
-      <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
+    <View className="flex-1 bg-background" style={styles.fill}>
+      <StatusBar barStyle="light-content" backgroundColor="#0F172A" />
+      <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <ScrollView
+          ref={scrollRef}
+          testID="login-scroll"
+          style={styles.fill}
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          onLayout={() => {if (keyboardVisible.current) revealFocusedField();}}>
           <View style={[styles.hero, {paddingTop: insets.top + 24}, isTablet && styles.heroTablet]}>
-            <LinearGradient pointerEvents="none" colors={['#312E81', '#6366F1', '#8B5CF6']} start={{x: 0, y: 0}} end={{x: 1, y: 1}} style={StyleSheet.absoluteFill} />
+            <LinearGradient pointerEvents="none" colors={['#0F172A', '#1E3A8A', '#2563EB']} start={{x: 0, y: 0}} end={{x: 1, y: 1}} style={StyleSheet.absoluteFill} />
             <View style={[styles.heroInner, isTablet && styles.heroInnerTablet]}>
               <View className="h-12 flex-row items-center self-start rounded-xl bg-white px-3">
                 <Image
@@ -139,11 +178,20 @@ export default function LoginScreen() {
             </View>
           </View>
 
-          <View style={[styles.formPanel, {paddingBottom: insets.bottom + 16}, isTablet && styles.formPanelTablet]}>
+          <View testID="login-form" onLayout={event => {
+            formTop.current = event.nativeEvent.layout.y;
+            if (keyboardVisible.current) revealFocusedField();
+          }} style={[styles.formPanel, {paddingBottom: insets.bottom + 16}, isTablet && styles.formPanelTablet]}>
             <Text className="text-center font-bold text-2xl text-textPrimary">Welcome Back</Text>
             <Text className="mt-2 text-center font-regular text-sm text-textSecondary">
               Sign in to access your employee workspace
             </Text>
+
+            {!!sessionNotice && !error && (
+              <View className="mt-5 rounded-xl bg-primaryLight px-4 py-3">
+                <Text className="font-medium text-sm text-primaryDark">{sessionNotice}</Text>
+              </View>
+            )}
 
             {!!error && (
               <View className="mt-5 rounded-xl bg-dangerBg px-4 py-3">
@@ -151,8 +199,9 @@ export default function LoginScreen() {
               </View>
             )}
 
-            <View className="mt-6 h-14 flex-row items-center rounded-2xl bg-inputBg px-4">
-              <Feather name="user" size={18} color="#4F46E5" />
+            <View testID="login-username-row" onLayout={event => {fieldTops.current.username = event.nativeEvent.layout.y;}}
+              className="mt-6 h-14 flex-row items-center rounded-2xl bg-inputBg px-4">
+              <Feather name="user" size={18} color={colors.primary} />
               <TextInput
                 className="ml-3 flex-1 font-regular text-base text-textPrimary"
                 value={usernameOrEmail}
@@ -160,23 +209,39 @@ export default function LoginScreen() {
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="email-address"
-                placeholder="Email or username"
-                placeholderTextColor="#9CA3AF"
+                accessibilityLabel="Email address"
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => passwordRef.current?.focus()}
+                onFocus={() => focusField('username')}
+                onBlur={() => {if (focusedField.current === 'username') focusedField.current = null;}}
+                placeholder="Email address"
+                placeholderTextColor={colors.subtle}
               />
             </View>
 
-            <View className="mt-4 h-14 flex-row items-center rounded-2xl bg-inputBg px-4">
-              <Feather name="lock" size={18} color="#4F46E5" />
+            <View testID="login-password-row" onLayout={event => {fieldTops.current.password = event.nativeEvent.layout.y;}}
+              className="mt-4 h-14 flex-row items-center rounded-2xl bg-inputBg px-4">
+              <Feather name="lock" size={18} color={colors.primary} />
               <TextInput
+                ref={passwordRef}
                 className="ml-3 flex-1 font-regular text-base text-textPrimary"
                 value={password}
                 onChangeText={setPassword}
                 secureTextEntry={!showPassword}
+                accessibilityLabel="Password"
+                autoCapitalize="none"
+                autoCorrect={false}
+                returnKeyType="go"
+                onSubmitEditing={() => {if (!loading) submit();}}
+                onFocus={() => focusField('password')}
+                onBlur={() => {if (focusedField.current === 'password') focusedField.current = null;}}
                 placeholder="Password"
-                placeholderTextColor="#9CA3AF"
+                placeholderTextColor={colors.subtle}
               />
-              <Pressable onPress={() => setShowPassword(value => !value)} hitSlop={10}>
-                <Feather name={showPassword ? 'eye' : 'eye-off'} size={18} color="#9CA3AF" />
+              <Pressable accessibilityRole="button" accessibilityLabel={showPassword ? 'Hide password' : 'Show password'}
+                onPress={() => setShowPassword(value => !value)} hitSlop={10}>
+                <Feather name={showPassword ? 'eye' : 'eye-off'} size={18} color={colors.subtle} />
               </Pressable>
             </View>
 
@@ -206,7 +271,7 @@ export default function LoginScreen() {
               onPress={submit}
               disabled={loading}>
               <View style={styles.primaryButtonFill}>
-                <LinearGradient pointerEvents="none" colors={['#4F46E5', '#6366F1', '#8B5CF6']} start={{x: 0, y: 0}} end={{x: 1, y: 0}} style={StyleSheet.absoluteFill} />
+                <LinearGradient pointerEvents="none" colors={['#1D4ED8', '#2563EB', '#0EA5E9']} start={{x: 0, y: 0}} end={{x: 1, y: 0}} style={StyleSheet.absoluteFill} />
                 {loading ? (
                   <ActivityIndicator color="#FFFFFF" />
                 ) : (
@@ -225,10 +290,10 @@ export default function LoginScreen() {
                 onPress={signInWithBiometrics}
                 disabled={biometricLoading}>
                 {biometricLoading ? (
-                  <ActivityIndicator color="#4F46E5" />
+                  <ActivityIndicator color={colors.primary} />
                 ) : (
                   <>
-                    <Icon name="finger-print-outline" size={21} color="#4F46E5" />
+                    <Icon name="finger-print-outline" size={21} color={colors.primary} />
                     <Text style={styles.secondaryButtonText}>{biometricReady ? 'Sign in with biometric' : 'Enable biometric sign-in'}</Text>
                   </>
                 )}
@@ -252,7 +317,7 @@ export default function LoginScreen() {
               Enter your registered email. We will send a secure link that expires in 15 minutes.
             </Text>
             <View className="mt-5 h-14 flex-row items-center rounded-2xl bg-inputBg px-4">
-              <Feather name="mail" size={18} color="#4F46E5" />
+              <Feather name="mail" size={18} color={colors.primary} />
               <TextInput
                 className="ml-3 flex-1 font-regular text-base text-textPrimary"
                 value={resetEmail}
@@ -261,7 +326,7 @@ export default function LoginScreen() {
                 autoCorrect={false}
                 keyboardType="email-address"
                 placeholder="Registered email"
-                placeholderTextColor="#9CA3AF"
+                placeholderTextColor={colors.subtle}
               />
             </View>
             <View className="mt-5 flex-row justify-end gap-3">
@@ -280,11 +345,12 @@ export default function LoginScreen() {
 }
 
 const styles = StyleSheet.create({
+  fill: {flex: 1},
   scrollContent: {
     flexGrow: 1,
   },
   hero: {
-    backgroundColor: '#312E81',
+    backgroundColor: '#0F172A',
     paddingBottom: 88,
     paddingHorizontal: 24,
     paddingTop: 72,
@@ -306,7 +372,8 @@ const styles = StyleSheet.create({
     backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 32,
     borderTopRightRadius: 32,
-    flex: 1,
+    flexGrow: 1,
+    flexShrink: 0,
     marginTop: -40,
     paddingHorizontal: 24,
     paddingTop: 32,
@@ -324,20 +391,20 @@ const styles = StyleSheet.create({
   },
   primaryButton: {
     alignSelf: 'stretch',
-    backgroundColor: '#6366F1',
-    height: 56,
+    backgroundColor: colors.primary,
+    height: 54,
     marginTop: 24,
     overflow: 'hidden',
-    borderRadius: 16,
-    shadowColor: '#4F46E5',
-    shadowOffset: {width: 0, height: 10},
-    shadowOpacity: 0.22,
-    shadowRadius: 18,
-    elevation: 4,
+    borderRadius: 14,
+    shadowColor: colors.primaryDark,
+    shadowOffset: {width: 0, height: 6},
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    elevation: 3,
   },
   primaryButtonFill: {
     alignItems: 'center',
-    borderRadius: 16,
+    borderRadius: 14,
     flex: 1,
     justifyContent: 'center',
   },
@@ -348,26 +415,28 @@ const styles = StyleSheet.create({
   },
   primaryButtonText: {
     color: '#FFFFFF',
-    fontSize: 16,
-    fontWeight: '700',
+    fontFamily: fonts.semibold,
+    fontSize: 15.5,
     marginRight: 8,
+    includeFontPadding: false,
   },
   secondaryButton: {
     alignSelf: 'stretch',
     alignItems: 'center',
     backgroundColor: '#FFFFFF',
-    borderColor: '#6366F1',
-    borderRadius: 16,
-    borderWidth: 1.5,
+    borderColor: colors.borderDark,
+    borderRadius: 14,
+    borderWidth: 1.25,
     flexDirection: 'row',
-    height: 52,
+    height: 50,
     justifyContent: 'center',
     marginTop: 14,
   },
   secondaryButtonText: {
-    color: '#4338CA',
-    fontSize: 15,
-    fontWeight: '700',
+    color: colors.primaryDark,
+    fontFamily: fonts.semibold,
+    fontSize: 14.5,
     marginLeft: 10,
+    includeFontPadding: false,
   },
 });

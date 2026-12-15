@@ -1,7 +1,8 @@
 import React, {useMemo, useState} from 'react';
-import {ActivityIndicator, FlatList, Modal, Pressable, StatusBar, StyleSheet, Text, View} from 'react-native';
+import {ActivityIndicator, FlatList, Modal, Pressable, StyleSheet, Text, View} from 'react-native';
 import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import Icon from '../components/Icon';
+import ScreenHeader from '../components/ScreenHeader';
 import {colors} from '../theme/colors';
 import {fonts} from '../theme/typography';
 import {dateText, timeText} from '../utils/format';
@@ -33,19 +34,23 @@ export default function AttendanceRecordsScreen({category, month, records, loadi
   const label = attendanceCategories.find(item => item.key === category)!.label;
   return (
     <View style={styles.screen}>
-      <StatusBar barStyle="light-content" backgroundColor={colors.sidebar} />
-      <View style={[styles.header, {paddingTop: insets.top + 12}]}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Back to Check In" onPress={onBack} style={styles.back}>
-          <Icon name="chevron-back" size={22} color={colors.white} />
-        </Pressable>
-        <View style={styles.headerCopy}>
-          <Text style={styles.title}>{label} Records</Text>
-          <Text style={styles.subtitle}>{month}</Text>
-        </View>
-        {!!onMonthChange && <Pressable accessibilityRole="button" accessibilityLabel="Change attendance month" onPress={() => {setPickerYear((monthCursor || now).getFullYear()); setMonthPickerOpen(true);}} style={styles.back}>
-          <Icon name="calendar-outline" size={21} color={colors.white} />
-        </Pressable>}
-      </View>
+      <ScreenHeader
+        title={`${label} Records`}
+        subtitle={month}
+        onBack={onBack}
+        backAccessibilityLabel="Back to Check In"
+        right={
+          !!onMonthChange ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Change attendance month"
+              onPress={() => {setPickerYear((monthCursor || now).getFullYear()); setMonthPickerOpen(true);}}
+              style={({pressed}) => [styles.monthIconButton, pressed && styles.monthIconButtonPressed]}>
+              <Icon name="calendar-outline" size={19} color={colors.primary} />
+            </Pressable>
+          ) : undefined
+        }
+      />
       <View style={styles.tabs}>
         {attendanceCategories.map(item => (
           <Pressable key={item.key} accessibilityRole="tab" accessibilityState={{selected: category === item.key}} onPress={() => onCategoryChange(item.key)} style={[styles.tab, category === item.key && styles.selectedTab]}>
@@ -113,40 +118,37 @@ export default function AttendanceRecordsScreen({category, month, records, loadi
 
 const styles = StyleSheet.create({
   screen: {flex: 1, backgroundColor: colors.background},
-  header: {backgroundColor: colors.sidebar, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 20, gap: 12},
-  back: {width: 44, height: 44, borderRadius: 14, backgroundColor: '#37316A', alignItems: 'center', justifyContent: 'center'},
-  headerCopy: {flex: 1},
-  title: {color: colors.white, fontFamily: fonts.semibold, fontSize: 21},
-  subtitle: {color: '#C7D2FE', fontSize: 13, marginTop: 3},
+  monthIconButton: {width: 40, height: 40, borderRadius: 12, backgroundColor: colors.primaryLight, borderWidth: 1, borderColor: colors.primaryMuted, alignItems: 'center', justifyContent: 'center'},
+  monthIconButtonPressed: {opacity: 0.78},
   tabs: {flexDirection: 'row', gap: 10, padding: 16},
   tab: {flex: 1, alignItems: 'center', paddingVertical: 12, borderRadius: 14, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border},
   selectedTab: {borderColor: colors.primary, backgroundColor: colors.primaryLight},
-  count: {fontSize: 24, fontFamily: fonts.semibold},
-  tabLabel: {fontSize: 12, fontFamily: fonts.medium, color: colors.textMid, marginTop: 3},
+  count: {fontSize: 22, fontFamily: fonts.semibold, includeFontPadding: false},
+  tabLabel: {fontSize: 12, fontFamily: fonts.medium, color: colors.textMid, marginTop: 3, includeFontPadding: false},
   list: {paddingHorizontal: 16, paddingBottom: 24, flexGrow: 1},
-  summary: {fontSize: 12, color: colors.muted, marginBottom: 12},
+  summary: {fontSize: 12.5, fontFamily: fonts.regular, color: colors.muted, marginBottom: 12},
   record: {backgroundColor: colors.white, borderRadius: 16, borderWidth: 1, borderColor: colors.border, borderLeftWidth: 4, padding: 16, marginBottom: 12},
-  recordDate: {fontSize: 16, fontFamily: fonts.semibold, color: colors.text},
-  recordStatus: {fontSize: 10, fontFamily: fonts.medium, color: colors.muted, marginTop: 4},
+  recordDate: {fontSize: 15.5, fontFamily: fonts.semibold, color: colors.text},
+  recordStatus: {fontSize: 10.5, fontFamily: fonts.medium, color: colors.muted, marginTop: 4, letterSpacing: 0.3},
   punches: {flexDirection: 'row', borderTopWidth: 1, borderTopColor: colors.border, marginTop: 12, paddingTop: 12, gap: 12},
   punch: {flex: 1},
-  punchLabel: {fontSize: 10, color: colors.muted, fontFamily: fonts.medium},
-  punchTime: {fontSize: 15, color: colors.text, fontFamily: fonts.semibold, marginTop: 4},
-  regularise: {flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 44, borderRadius: 12, backgroundColor: colors.primaryLight, marginTop: 14},
+  punchLabel: {fontSize: 10, color: colors.muted, fontFamily: fonts.medium, letterSpacing: 0.4},
+  punchTime: {fontSize: 14.5, color: colors.text, fontFamily: fonts.semibold, marginTop: 4},
+  regularise: {flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, minHeight: 42, borderRadius: 12, backgroundColor: colors.primaryLight, marginTop: 14},
   regulariseText: {color: colors.primary, fontFamily: fonts.semibold, fontSize: 13},
-  requestStatus: {color: colors.muted, fontSize: 12, marginTop: 12},
+  requestStatus: {color: colors.muted, fontFamily: fonts.regular, fontSize: 12, marginTop: 12},
   empty: {alignItems: 'center', paddingVertical: 48, paddingHorizontal: 16},
-  emptyTitle: {fontSize: 17, fontFamily: fonts.semibold, color: colors.text, marginTop: 12, textAlign: 'center'},
-  emptyText: {fontSize: 13, color: colors.muted, textAlign: 'center', marginTop: 6},
+  emptyTitle: {fontSize: 16, fontFamily: fonts.semibold, color: colors.text, marginTop: 12, textAlign: 'center'},
+  emptyText: {fontSize: 13, fontFamily: fonts.regular, color: colors.muted, textAlign: 'center', marginTop: 6},
   retry: {paddingHorizontal: 20, paddingVertical: 12, backgroundColor: colors.primary, borderRadius: 12, marginTop: 18},
-  retryText: {color: colors.white, fontFamily: fonts.semibold},
-  pickerOverlay: {flex: 1, backgroundColor: 'rgba(17,24,39,0.5)', justifyContent: 'center', padding: 22},
+  retryText: {color: colors.white, fontFamily: fonts.semibold, fontSize: 14},
+  pickerOverlay: {flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'center', padding: 22},
   pickerCard: {backgroundColor: colors.white, borderRadius: 20, padding: 16},
   pickerHeading: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between'},
-  pickerTitle: {color: colors.text, fontFamily: fonts.semibold, fontSize: 18},
-  pickerButton: {width: 44, height: 44, borderRadius: 14, backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center'},
+  pickerTitle: {color: colors.text, fontFamily: fonts.semibold, fontSize: 17},
+  pickerButton: {width: 42, height: 42, borderRadius: 12, backgroundColor: colors.surfaceAlt, alignItems: 'center', justifyContent: 'center'},
   yearRow: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginVertical: 16},
   monthGrid: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10},
-  monthOption: {width: '31%', minHeight: 48, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceAlt},
+  monthOption: {width: '31%', minHeight: 46, alignItems: 'center', justifyContent: 'center', borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surfaceAlt},
   disabledMonth: {opacity: 0.35},
 });

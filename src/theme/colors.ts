@@ -1,59 +1,60 @@
 export const colors = {
-  // Brand
-  primary: '#6366F1',
-  primaryDark: '#4F46E5',
-  primaryLight: '#EEF2FF',
-  accent: '#8B5CF6',
-  sidebar: '#1E1B4B',
-  sidebarMid: '#2D2A5E',
+  // Brand — GrechaHR Executive Blue & Slate
+  primary: '#2563EB',
+  primaryDark: '#1D4ED8',
+  primaryLight: '#EFF6FF',
+  primaryMuted: '#DBEAFE',
+  accent: '#0EA5E9',
+  sidebar: '#0F172A',
+  sidebarMid: '#1E293B',
 
   // Semantic
-  success: '#10B981',
-  successLight: '#DCFCE7',
-  warning: '#F59E0B',
-  warningLight: '#FEF3C7',
-  danger: '#EF4444',
-  dangerLight: '#FEE2E2',
-  info: '#3B82F6',
+  success: '#059669',
+  successLight: '#ECFDF5',
+  warning: '#D97706',
+  warningLight: '#FFFBEB',
+  danger: '#DC2626',
+  dangerLight: '#FEF2F2',
+  info: '#2563EB',
   infoLight: '#EFF6FF',
-  purple: '#8B5CF6',
-  purpleLight: '#F3E8FF',
+  purple: '#7C3AED',
+  purpleLight: '#F5F3FF',
 
   // Surfaces
-  bg: '#F5F5FF',
+  bg: '#F8FAFC',
   surface: '#FFFFFF',
   card: '#FFFFFF',
-  glass: 'rgba(255, 255, 255, 0.90)',
-  glassStrong: 'rgba(255, 255, 255, 0.96)',
-  glassBorder: 'rgba(99, 102, 241, 0.16)',
-  glow: 'rgba(139, 92, 246, 0.12)',
+  glass: 'rgba(255, 255, 255, 0.94)',
+  glassStrong: 'rgba(255, 255, 255, 0.98)',
+  glassBorder: '#E2E8F0',
+  glow: 'rgba(37, 99, 235, 0.08)',
 
-  // Text
-  text: '#111827',
-  textMid: '#374151',
-  muted: '#6B7280',
-  subtle: '#9CA3AF',
+  // Text — Crisp Slate Hierarchy
+  text: '#0F172A',
+  textMid: '#334155',
+  muted: '#64748B',
+  subtle: '#94A3B8',
 
   // Borders
-  border: '#E5E7EB',
-  borderDark: '#D1D5DB',
+  border: '#E2E8F0',
+  borderDark: '#CBD5E1',
 
   // Base
   white: '#FFFFFF',
   black: '#000000',
 
-  // Compatibility aliases used across the app.
-  background: '#F5F5FF',
-  surfaceAlt: '#F9FAFB',
-  ink: '#111827',
-  inkSoft: '#374151',
-  line: '#E5E7EB',
-  primarySoft: '#EEF2FF',
-  blue: '#3B82F6',
+  // Compatibility aliases used across the app
+  background: '#F8FAFC',
+  surfaceAlt: '#F1F5F9',
+  ink: '#0F172A',
+  inkSoft: '#334155',
+  line: '#E2E8F0',
+  primarySoft: '#EFF6FF',
+  blue: '#2563EB',
   blueSoft: '#EFF6FF',
-  teal: '#10B981',
-  tealSoft: '#DCFCE7',
-  successSoft: '#DCFCE7',
-  warningSoft: '#FEF3C7',
-  dangerSoft: '#FEE2E2',
-}
+  teal: '#0D9488',
+  tealSoft: '#F0FDFA',
+  successSoft: '#ECFDF5',
+  warningSoft: '#FFFBEB',
+  dangerSoft: '#FEF2F2',
+};

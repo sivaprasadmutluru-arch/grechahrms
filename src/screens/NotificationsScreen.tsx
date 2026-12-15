@@ -1,10 +1,11 @@
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View} from 'react-native';
-import {SafeAreaView} from 'react-native-safe-area-context';
 import Card from '../components/Card';
 import Icon from '../components/Icon';
+import ScreenHeader from '../components/ScreenHeader';
 import {api} from '../api/client';
 import {colors} from '../theme/colors';
+import {fonts} from '../theme/typography';
 import {dateText} from '../utils/format';
 import {PerformanceTarget, performanceNotificationTarget} from '../utils/performance';
 
@@ -138,16 +139,12 @@ export default function NotificationsScreen({onBack, onOpenPerformance}: {onBack
   }
 
   return (
-    <SafeAreaView style={styles.screen}>
-      <View style={styles.pageHeader}>
-        <Pressable onPress={onBack} style={styles.backButton}>
-          <Icon name="chevron-back-outline" size={22} color={colors.primary} />
-        </Pressable>
-        <View style={styles.titleWrap}>
-          <Text style={styles.title}>Notifications</Text>
-          <Text style={styles.subtitle}>Recent alerts and HR updates</Text>
-        </View>
-      </View>
+    <View style={styles.screen}>
+      <ScreenHeader
+        title="Notifications"
+        subtitle="Recent alerts and HR updates"
+        onBack={onBack}
+      />
 
       <ScrollView
         style={styles.scroller}
@@ -188,7 +185,7 @@ export default function NotificationsScreen({onBack, onOpenPerformance}: {onBack
         </Card>
       )}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -196,63 +193,48 @@ const styles = StyleSheet.create({
   screen: {flex: 1, backgroundColor: colors.background},
   scroller: {flex: 1},
   content: {padding: 16, paddingTop: 14, paddingBottom: 30},
-  pageHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 12,
-    backgroundColor: colors.background,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  backButton: {width: 40, height: 40, borderRadius: 12, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center'},
-  titleWrap: {flex: 1},
-  title: {color: colors.text, fontSize: 22, fontWeight: '900'},
-  subtitle: {color: colors.muted, fontSize: 13, fontWeight: '700', marginTop: 2},
   summaryBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    marginBottom: 10,
+    marginBottom: 12,
     minHeight: 32,
   },
   unreadSummary: {flexDirection: 'row', alignItems: 'center', gap: 6},
-  unreadSummaryText: {color: colors.textMid, fontSize: 13, fontWeight: '900'},
-  summaryActions: {flexDirection: 'row', alignItems: 'center', gap: 7},
-  summaryButton: {borderRadius: 999, backgroundColor: colors.primaryLight, paddingHorizontal: 10, paddingVertical: 6},
-  summaryButtonText: {color: colors.primary, fontSize: 12, fontWeight: '900'},
-  summaryButtonDanger: {borderRadius: 999, backgroundColor: colors.dangerLight, paddingHorizontal: 10, paddingVertical: 6},
-  summaryButtonDangerText: {color: colors.danger, fontSize: 12, fontWeight: '900'},
+  unreadSummaryText: {color: colors.textMid, fontSize: 13, fontFamily: fonts.semibold},
+  summaryActions: {flexDirection: 'row', alignItems: 'center', gap: 8},
+  summaryButton: {borderRadius: 999, backgroundColor: colors.primaryLight, paddingHorizontal: 11, paddingVertical: 6},
+  summaryButtonText: {color: colors.primary, fontSize: 12, fontFamily: fonts.semibold},
+  summaryButtonDanger: {borderRadius: 999, backgroundColor: colors.dangerLight, paddingHorizontal: 11, paddingVertical: 6},
+  summaryButtonDangerText: {color: colors.danger, fontSize: 12, fontFamily: fonts.semibold},
   disabledAction: {opacity: 0.45},
   toolbar: {marginBottom: 12},
-  filters: {height: 38, flexDirection: 'row', backgroundColor: colors.white, borderRadius: 12, borderWidth: 1, borderColor: colors.border, padding: 3},
+  filters: {height: 40, flexDirection: 'row', backgroundColor: colors.white, borderRadius: 12, borderWidth: 1, borderColor: colors.border, padding: 3},
   filter: {flex: 1, borderRadius: 9, alignItems: 'center', justifyContent: 'center'},
   filterActive: {backgroundColor: colors.primary, borderColor: colors.primary},
-  filterText: {color: colors.textMid, fontSize: 12, fontWeight: '900', textTransform: 'capitalize'},
-  filterTextActive: {color: colors.white},
-  notificationCard: {marginBottom: 10, padding: 12, borderRadius: 12, shadowOpacity: 0.04},
-  unreadCard: {backgroundColor: colors.white, borderColor: colors.primaryLight},
+  filterText: {color: colors.muted, fontSize: 12.5, fontFamily: fonts.medium, textTransform: 'capitalize'},
+  filterTextActive: {color: colors.white, fontFamily: fonts.semibold},
+  notificationCard: {marginBottom: 10, padding: 14, borderRadius: 14},
+  unreadCard: {backgroundColor: colors.white, borderColor: colors.primaryMuted},
   notificationTop: {flexDirection: 'row', gap: 10},
-  notificationIcon: {width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center'},
+  notificationIcon: {width: 36, height: 36, borderRadius: 11, alignItems: 'center', justifyContent: 'center'},
   unreadIcon: {backgroundColor: colors.primaryLight},
   readIcon: {backgroundColor: colors.surfaceAlt},
   notificationText: {flex: 1},
   notificationTitleRow: {flexDirection: 'row', alignItems: 'center', gap: 8},
-  notificationTitle: {color: colors.textMid, fontSize: 14, fontWeight: '800', flex: 1, lineHeight: 19},
-  unreadTitle: {color: colors.text, fontWeight: '900'},
+  notificationTitle: {color: colors.textMid, fontSize: 14, fontFamily: fonts.medium, flex: 1, lineHeight: 20},
+  unreadTitle: {color: colors.text, fontFamily: fonts.semibold},
   unreadDot: {width: 7, height: 7, borderRadius: 4, backgroundColor: colors.primary},
-  notificationMessage: {color: colors.muted, fontSize: 13, lineHeight: 18, fontWeight: '600', marginTop: 4},
-  notificationDate: {color: colors.subtle, fontSize: 12, fontWeight: '700', marginTop: 7},
+  notificationMessage: {color: colors.muted, fontSize: 13, lineHeight: 19, fontFamily: fonts.regular, marginTop: 4},
+  notificationDate: {color: colors.subtle, fontSize: 11.5, fontFamily: fonts.regular, marginTop: 7},
   notificationActions: {flexDirection: 'row', justifyContent: 'flex-end', gap: 8, marginTop: 10},
-  smallAction: {flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: colors.primaryLight},
-  smallActionText: {color: colors.primary, fontSize: 12, fontWeight: '900'},
+  smallAction: {flexDirection: 'row', alignItems: 'center', gap: 4, borderRadius: 999, paddingHorizontal: 11, paddingVertical: 6, backgroundColor: colors.primaryLight},
+  smallActionText: {color: colors.primary, fontSize: 12, fontFamily: fonts.semibold},
   deleteAction: {backgroundColor: colors.dangerLight},
   deleteText: {color: colors.danger},
   readPill: {borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, backgroundColor: colors.successLight},
-  readPillText: {color: colors.success, fontSize: 12, fontWeight: '900'},
-  emptyCard: {alignItems: 'center', padding: 24},
-  emptyTitle: {color: colors.text, fontSize: 18, fontWeight: '900', marginTop: 10},
-  emptyText: {color: colors.muted, fontWeight: '700', marginTop: 4},
+  readPillText: {color: colors.success, fontSize: 12, fontFamily: fonts.medium},
+  emptyCard: {alignItems: 'center', padding: 28},
+  emptyTitle: {color: colors.text, fontSize: 16, fontFamily: fonts.semibold, marginTop: 10},
+  emptyText: {color: colors.muted, fontSize: 13, fontFamily: fonts.regular, marginTop: 4},
 });

@@ -1,13 +1,13 @@
 import React, {useCallback, useEffect, useRef, useState} from 'react';
 import {ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
 import {api} from '../api/client';
 import {useAuth} from '../context/AuthContext';
 import Icon from '../components/Icon';
 import LeaveAttachments from '../components/LeaveAttachments';
+import ScreenHeader from '../components/ScreenHeader';
 import TeamDateField from '../components/TeamDateField';
 import {colors} from '../theme/colors';
+import {fonts} from '../theme/typography';
 import {dateText, timeText} from '../utils/format';
 import {pendingReview, teamRecords, validTeamRange} from '../utils/myTeam';
 
@@ -18,7 +18,6 @@ const localDate = (date: Date) => `${date.getFullYear()}-${String(date.getMonth(
 
 export default function MyTeamScreen() {
   const {user, profile} = useAuth();
-  const insets = useSafeAreaInsets();
   const companyId = profile?.companyId || user?.companyId;
   const companyName = profile?.companyName || user?.companyName || 'Your company';
   const today = new Date();
@@ -113,11 +112,19 @@ export default function MyTeamScreen() {
   );
 
   return <View style={styles.screen}>
-    <LinearGradient colors={[colors.sidebar, colors.primaryDark]} style={[styles.header, {paddingTop: insets.top + 14}]}>
-      <View style={styles.row}><Icon name="people-outline" size={27} color="white" /><Text style={styles.headerTitle}>My Team</Text></View>
-      <Text style={styles.headerText}>{companyName}</Text>
-      <Text style={styles.headerText}>{loading ? 'Loading your team...' : `${members.length} direct reports`} · Only your assigned employees</Text>
-    </LinearGradient>
+    <ScreenHeader
+      title="My Team"
+      subtitle={companyName}
+      leftIcon="people-outline"
+      bottom={
+        <View style={styles.headerPill}>
+          <Icon name="shield-checkmark-outline" size={13} color={colors.primary} />
+          <Text style={styles.headerPillText} numberOfLines={1}>
+            {loading ? 'Loading your team...' : `${members.length} direct reports`} · Only your assigned employees
+          </Text>
+        </View>
+      }
+    />
     <ScrollView contentContainerStyle={styles.content} refreshControl={<RefreshControl refreshing={loading} onRefresh={load} />}>
       <View style={styles.row}>
         <Pressable accessibilityLabel="Pending team leave" style={styles.summary} onPress={() => {setSection('Leave'); setStatus('PENDING'); setEmployeeId('');}}>
@@ -211,16 +218,32 @@ export default function MyTeamScreen() {
 
 const styles = StyleSheet.create({
   screen: {flex: 1, backgroundColor: colors.background},
-  header: {paddingHorizontal: 18, paddingBottom: 18, gap: 6}, headerTitle: {fontSize: 26, fontWeight: '700', color: 'white'}, headerText: {fontSize: 13, color: 'white'},
+  headerPill: {flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', backgroundColor: colors.primaryLight, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5},
+  headerPillText: {fontSize: 11.5, fontFamily: fonts.medium, color: colors.primaryDark, includeFontPadding: false},
   content: {padding: 16, gap: 12, paddingBottom: 28}, row: {flexDirection: 'row', gap: 10, alignItems: 'center'}, flex: {flex: 1},
-  summary: {flex: 1, borderRadius: 16, backgroundColor: 'white', borderWidth: 1, borderColor: colors.border, padding: 14, minHeight: 90}, count: {fontSize: 26, fontWeight: '700', color: colors.primary},
-  title: {fontSize: 17, fontWeight: '700', color: colors.text}, label: {fontSize: 13, fontWeight: '600', color: colors.textMid}, body: {fontSize: 14, lineHeight: 21, color: colors.text}, hint: {fontSize: 13, lineHeight: 19, color: colors.muted}, error: {fontSize: 13, color: colors.danger, lineHeight: 20},
-  card: {backgroundColor: 'white', borderRadius: 16, padding: 15, borderWidth: 1, borderColor: colors.border, gap: 9},
-  sectionGrid: {flexDirection: 'row', flexWrap: 'wrap', gap: 8}, sectionButton: {width: '48%', paddingVertical: 12, alignItems: 'center', borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: 'white'}, selected: {backgroundColor: colors.primary, borderColor: colors.primary},
-  input: {backgroundColor: 'white', borderWidth: 1, borderColor: colors.border, borderRadius: 11, paddingHorizontal: 12, paddingVertical: 10, color: colors.text, fontSize: 14},
-  filter: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 13, backgroundColor: 'white', borderRadius: 11, borderWidth: 1, borderColor: colors.border},
-  button: {flex: 1, borderRadius: 10, minHeight: 44, padding: 11, alignItems: 'center', justifyContent: 'center'}, primary: {backgroundColor: colors.primary}, danger: {backgroundColor: colors.danger}, buttonText: {color: 'white', fontSize: 12, fontWeight: '700', textAlign: 'center'},
-  statuses: {gap: 8}, chip: {borderRadius: 20, backgroundColor: 'white', paddingHorizontal: 14, paddingVertical: 10, borderWidth: 1, borderColor: colors.border},
-  actions: {flexDirection: 'row', gap: 10, borderTopWidth: 1, borderColor: colors.border, paddingTop: 12}, badge: {fontSize: 12, color: colors.primaryDark, fontWeight: '700'}, metrics: {flexDirection: 'row', flexWrap: 'wrap', gap: 14, backgroundColor: colors.surfaceAlt, padding: 12, borderRadius: 10},
-  overlay: {flex: 1, justifyContent: 'center', padding: 22, backgroundColor: 'rgba(0,0,0,.45)'}, dialog: {maxHeight: '85%', backgroundColor: 'white', borderRadius: 20, padding: 20, gap: 14}, option: {paddingVertical: 15, borderBottomWidth: 1, borderColor: colors.border},
+  summary: {flex: 1, borderRadius: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, padding: 14, minHeight: 88},
+  count: {fontSize: 25, fontFamily: fonts.bold, color: colors.primary, includeFontPadding: false},
+  title: {fontSize: 15.5, fontFamily: fonts.semibold, color: colors.text},
+  label: {fontSize: 13, fontFamily: fonts.medium, color: colors.textMid},
+  body: {fontSize: 13.5, lineHeight: 20, fontFamily: fonts.regular, color: colors.textMid},
+  hint: {fontSize: 12.5, lineHeight: 18, fontFamily: fonts.regular, color: colors.muted},
+  error: {fontSize: 13, fontFamily: fonts.medium, color: colors.danger, lineHeight: 19},
+  card: {backgroundColor: colors.surface, borderRadius: 16, padding: 15, borderWidth: 1, borderColor: colors.border, gap: 9},
+  sectionGrid: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
+  sectionButton: {width: '48%', paddingVertical: 11, alignItems: 'center', borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface},
+  selected: {backgroundColor: colors.primary, borderColor: colors.primary},
+  input: {backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10, color: colors.text, fontSize: 14, fontFamily: fonts.regular},
+  filter: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 13, backgroundColor: colors.surface, borderRadius: 12, borderWidth: 1, borderColor: colors.border},
+  button: {flex: 1, borderRadius: 11, minHeight: 42, padding: 10, alignItems: 'center', justifyContent: 'center'},
+  primary: {backgroundColor: colors.primary},
+  danger: {backgroundColor: colors.danger},
+  buttonText: {color: colors.white, fontSize: 12.5, fontFamily: fonts.semibold, textAlign: 'center'},
+  statuses: {gap: 8},
+  chip: {borderRadius: 20, backgroundColor: colors.surface, paddingHorizontal: 14, paddingVertical: 9, borderWidth: 1, borderColor: colors.border},
+  actions: {flexDirection: 'row', gap: 10, borderTopWidth: 1, borderColor: colors.border, paddingTop: 12},
+  badge: {fontSize: 11.5, color: colors.primaryDark, fontFamily: fonts.semibold},
+  metrics: {flexDirection: 'row', flexWrap: 'wrap', gap: 14, backgroundColor: colors.surfaceAlt, padding: 12, borderRadius: 10},
+  overlay: {flex: 1, justifyContent: 'center', padding: 22, backgroundColor: 'rgba(15,23,42,0.45)'},
+  dialog: {maxHeight: '85%', backgroundColor: colors.surface, borderRadius: 20, padding: 20, gap: 14},
+  option: {paddingVertical: 14, borderBottomWidth: 1, borderColor: colors.border},
 });

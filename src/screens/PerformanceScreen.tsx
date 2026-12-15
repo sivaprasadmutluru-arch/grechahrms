@@ -4,6 +4,8 @@ import {SafeAreaView} from 'react-native-safe-area-context';
 import {api} from '../api/client';
 import {useAuth} from '../context/AuthContext';
 import {colors} from '../theme/colors';
+import {fonts} from '../theme/typography';
+import ScreenHeader from '../components/ScreenHeader';
 import {downloadPerformanceKpis} from '../native/PerformanceExport';
 import TeamDateField from '../components/TeamDateField';
 import {canEditKpis, currentProgress, PerformanceTarget, publishedVersions, validKpiSchedule} from '../utils/performance';
@@ -39,7 +41,14 @@ export default function PerformanceScreen({onBack, target}: {onBack: () => void;
   }, [defaultId, target?.companyId]);
   // Company context changes remount the workspace: no previous employee or pending action survives.
   return <SafeAreaView style={s.screen}>
-    <View style={s.header}><Action label="Back" disabled={busy} onPress={onBack} /><Text style={s.title}>Performance</Text></View>
+    <ScreenHeader
+      title="Performance"
+      subtitle="Job descriptions, KPIs & progress"
+      onBack={onBack}
+      backAccessibilityLabel="Back"
+      backDisabled={busy}
+      safeTop={false}
+    />
     <View style={s.company}><Text style={s.small}>Selected company</Text>
       <Action label={companies.find(c => String(c.id) === companyId)?.name || 'Select company'} disabled={busy} onPress={() => setPicking(true)} /></View>
     {companyError ? <View style={s.card}><Text style={s.error}>{companyError}</Text></View> : companyId ?
@@ -258,16 +267,25 @@ function KpiDates({item, period}: {item: any; period: any}) {
 }
 
 const s = StyleSheet.create({
-  screen: {flex: 1, backgroundColor: colors.background}, header: {padding: 12, flexDirection: 'row', alignItems: 'center', gap: 12},
-  company: {paddingHorizontal: 16}, title: {fontSize: 22, fontWeight: '700', color: colors.text},
-  heading: {fontSize: 16, fontWeight: '700', color: colors.text}, body: {fontSize: 15, lineHeight: 23, color: colors.textMid, marginVertical: 5},
-  small: {fontSize: 13, lineHeight: 20, color: colors.muted}, badge: {color: colors.primaryDark, fontSize: 13, fontWeight: '600', marginVertical: 6},
-  tabs: {flexDirection: 'row', flexWrap: 'wrap', gap: 6, padding: 8}, content: {padding: 16, paddingTop: 4, paddingBottom: 40, gap: 12},
+  screen: {flex: 1, backgroundColor: colors.background},
+  company: {paddingHorizontal: 16, paddingTop: 12},
+  title: {fontSize: 19, fontFamily: fonts.semibold, color: colors.text, letterSpacing: -0.2},
+  heading: {fontSize: 15.5, fontFamily: fonts.semibold, color: colors.text},
+  body: {fontSize: 14, lineHeight: 21, fontFamily: fonts.regular, color: colors.textMid, marginVertical: 4},
+  small: {fontSize: 12.5, lineHeight: 18, fontFamily: fonts.regular, color: colors.muted},
+  badge: {color: colors.primaryDark, fontSize: 12.5, fontFamily: fonts.semibold, marginVertical: 5},
+  tabs: {flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingHorizontal: 16, paddingVertical: 10},
+  content: {padding: 16, paddingTop: 4, paddingBottom: 40, gap: 12},
   card: {padding: 16, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, gap: 8},
   row: {borderTopWidth: 1, borderColor: colors.border, paddingTop: 12, marginTop: 4, gap: 6},
-  button: {minHeight: 44, justifyContent: 'center', paddingHorizontal: 13, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, marginVertical: 3},
-  buttonText: {fontSize: 14, fontWeight: '600', color: colors.primaryDark}, selected: {backgroundColor: colors.primary}, selectedText: {color: colors.white}, disabled: {opacity: 0.45},
-  input: {minHeight: 46, borderRadius: 10, borderWidth: 1, borderColor: colors.borderDark, padding: 12, fontSize: 15, color: colors.text, backgroundColor: colors.white},
-  error: {color: colors.danger, fontSize: 14, lineHeight: 21}, message: {padding: 20, color: colors.muted},
-  overlay: {flex: 1, backgroundColor: '#00000066', justifyContent: 'center', padding: 20}, sheet: {backgroundColor: colors.white, borderRadius: 18, padding: 20, maxHeight: '85%', gap: 12},
+  button: {minHeight: 42, justifyContent: 'center', paddingHorizontal: 14, paddingVertical: 9, borderRadius: 11, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, marginVertical: 3},
+  buttonText: {fontSize: 13.5, fontFamily: fonts.semibold, color: colors.primaryDark},
+  selected: {backgroundColor: colors.primary, borderColor: colors.primary},
+  selectedText: {color: colors.white},
+  disabled: {opacity: 0.45},
+  input: {minHeight: 46, borderRadius: 12, borderWidth: 1, borderColor: colors.borderDark, padding: 12, fontSize: 14, fontFamily: fonts.regular, color: colors.text, backgroundColor: colors.white},
+  error: {color: colors.danger, fontSize: 13.5, fontFamily: fonts.medium, lineHeight: 20},
+  message: {padding: 20, fontSize: 13.5, fontFamily: fonts.regular, color: colors.muted},
+  overlay: {flex: 1, backgroundColor: 'rgba(15,23,42,0.45)', justifyContent: 'center', padding: 20},
+  sheet: {backgroundColor: colors.white, borderRadius: 20, padding: 20, maxHeight: '85%', gap: 12},
 });

@@ -1,6 +1,7 @@
 import React from 'react';
 import {ActivityIndicator, Pressable, StyleSheet, Text} from 'react-native';
 import {colors} from '../theme/colors';
+import {fonts} from '../theme/typography';
 
 type Props = {
   title: string;
@@ -20,9 +21,9 @@ export default function PrimaryButton({title, onPress, loading, disabled, varian
         styles.button,
         outline && styles.outline,
         variant === 'danger' && styles.danger,
-        (pressed || disabled || loading) && styles.dim,
-      ]}
-      className="min-h-[52px] items-center justify-center rounded-2xl bg-primary px-[18px]">
+        pressed && !disabled && !loading && styles.pressed,
+        (disabled || loading) && styles.dim,
+      ]}>
       {loading ? (
         <ActivityIndicator color={outline ? colors.primary : colors.surface} />
       ) : (
@@ -34,28 +35,42 @@ export default function PrimaryButton({title, onPress, loading, disabled, varian
 
 const styles = StyleSheet.create({
   button: {
+    minHeight: 50,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 14,
+    backgroundColor: colors.primary,
+    paddingHorizontal: 18,
     shadowColor: colors.primaryDark,
-    shadowOffset: {width: 0, height: 3},
-    shadowOpacity: 0.1,
-    shadowRadius: 5,
+    shadowOffset: {width: 0, height: 2},
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
     elevation: 2,
   },
   outline: {
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.borderDark,
+    shadowOpacity: 0,
+    elevation: 0,
   },
   danger: {
     backgroundColor: colors.danger,
+    shadowColor: colors.danger,
+  },
+  pressed: {
+    opacity: 0.88,
+    transform: [{scale: 0.99}],
   },
   dim: {
-    opacity: 0.68,
+    opacity: 0.55,
   },
   text: {
     color: colors.surface,
+    fontFamily: fonts.semibold,
     fontSize: 15,
-    fontWeight: '800',
     lineHeight: 20,
+    letterSpacing: 0.1,
     textAlign: 'center',
     includeFontPadding: false,
   },

@@ -1,6 +1,7 @@
 import React from 'react';
 import {StyleSheet, Text, View} from 'react-native';
 import {colors} from '../theme/colors';
+import {fonts} from '../theme/typography';
 
 export default function FieldRow({label, value}: {label: string; value?: string | number | null}) {
   return (
@@ -20,14 +21,19 @@ const styles = StyleSheet.create({
   },
   label: {
     color: colors.muted,
-    fontSize: 12,
-    fontWeight: '800',
+    fontFamily: fonts.medium,
+    fontSize: 11.5,
+    lineHeight: 16,
+    letterSpacing: 0.4,
     marginBottom: 3,
     textTransform: 'uppercase',
+    includeFontPadding: false,
   },
   value: {
     color: colors.ink,
-    fontSize: 15,
-    fontWeight: '700',
+    fontFamily: fonts.medium,
+    fontSize: 14.5,
+    lineHeight: 20,
+    includeFontPadding: false,
   },
 });

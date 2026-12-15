@@ -14,11 +14,43 @@ export const API_BASE_URL = envUrl || defaultBaseUrl();
 export const API_MEDIA_BASE_URL = API_BASE_URL.replace(/\/api\/?$/, '');
 
 let token: string | null = null;
+let refreshToken: string | null = null;
 let companyId: number | string | null = null;
 
-export function setApiSession(session: {token?: string | null; companyId?: number | string | null}) {
+type AuthHandlers = {
+  onTokenRefreshed?: (login: LoginResponse) => void | Promise<void>;
+  onSessionExpired?: (message: string) => void | Promise<void>;
+};
+
+let authHandlers: AuthHandlers = {};
+let inflightRefresh: Promise<LoginResponse> | null = null;
+
+const PUBLIC_AUTH_PATHS = ['/auth/login', '/auth/refresh', '/auth/logout', '/auth/forgot-password', '/auth/reset-password'];
+
+function isPublicAuthPath(path: string) {
+  return PUBLIC_AUTH_PATHS.some(prefix => path.startsWith(prefix));
+}
+
+export function setAuthHandlers(handlers: AuthHandlers) {
+  authHandlers = handlers;
+}
+
+export function setApiSession(session: {
+  token?: string | null;
+  refreshToken?: string | null;
+  companyId?: number | string | null;
+}) {
   token = session.token || null;
+  if ('refreshToken' in session) {
+    refreshToken = session.refreshToken || null;
+  } else if (!session.token) {
+    refreshToken = null;
+  }
   companyId = session.companyId || null;
+}
+
+export function getApiRefreshToken() {
+  return refreshToken;
 }
 
 export function apiAuthHeaders(extra?: Record<string, string>) {
@@ -49,7 +81,47 @@ function queryString(params?: Record<string, any>) {
   return text ? `?${text}` : '';
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function performSilentRefresh(): Promise<LoginResponse> {
+  if (!refreshToken) {
+    throw Object.assign(new Error('Please sign in to continue.'), {status: 401});
+  }
+  if (!inflightRefresh) {
+    const activeRefreshToken = refreshToken;
+    inflightRefresh = (async () => {
+      const response = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        method: 'POST',
+        headers: {Accept: 'application/json', 'Content-Type': 'application/json'},
+        body: JSON.stringify({refreshToken: activeRefreshToken}),
+      });
+      const raw = await response.text();
+      let data: any = null;
+      try {
+        data = raw ? JSON.parse(raw) : null;
+      } catch {
+        data = raw;
+      }
+      if (!response.ok || !data?.token) {
+        const err = new Error(data?.message || 'Please sign in to continue.');
+        Object.assign(err, {status: response.status || 401});
+        throw err;
+      }
+      token = data.token;
+      if (data.refreshToken) {
+        refreshToken = data.refreshToken;
+      }
+      if (data.companyId) {
+        companyId = data.companyId;
+      }
+      await authHandlers.onTokenRefreshed?.(data as LoginResponse);
+      return data as LoginResponse;
+    })().finally(() => {
+      inflightRefresh = null;
+    });
+  }
+  return inflightRefresh;
+}
+
+async function request<T>(path: string, options: RequestInit = {}, retriedAfterRefresh = false): Promise<T> {
   const isForm = options.body instanceof FormData;
   const headers = {
     Accept: 'application/json',
@@ -69,6 +141,20 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   }
 
   if (!response.ok) {
+    if (response.status === 401 && !retriedAfterRefresh && !isPublicAuthPath(path)) {
+      if (refreshToken) {
+        try {
+          await performSilentRefresh();
+          return request<T>(path, options, true);
+        } catch (refreshErr: any) {
+          if (refreshErr?.status === 401 || refreshErr?.status === 403) {
+            await authHandlers.onSessionExpired?.('Please sign in to continue.');
+          }
+          throw refreshErr;
+        }
+      }
+      await authHandlers.onSessionExpired?.('Please sign in to continue.');
+    }
     const error = new Error(data?.message || data?.error || data || `Request failed (${response.status})`);
     Object.assign(error, {status: response.status});
     throw error;
@@ -79,6 +165,8 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 
 export type LoginResponse = {
   token: string;
+  refreshToken?: string | null;
+  expiresInMs?: number;
   userId: number;
   username: string;
   email: string;
@@ -120,6 +208,16 @@ export const api = {
     request<LoginResponse>('/auth/login', {
       method: 'POST',
       body: JSON.stringify({usernameOrEmail, password}),
+    }),
+  refresh: (activeRefreshToken: string) =>
+    request<LoginResponse>('/auth/refresh', {
+      method: 'POST',
+      body: JSON.stringify({refreshToken: activeRefreshToken}),
+    }),
+  logout: (activeRefreshToken?: string | null) =>
+    request<{message: string}>('/auth/logout', {
+      method: 'POST',
+      body: JSON.stringify(activeRefreshToken ? {refreshToken: activeRefreshToken} : {}),
     }),
   forgotPassword: (email: string) =>
     request<{message: string}>('/auth/forgot-password', {

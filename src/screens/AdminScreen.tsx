@@ -1,12 +1,12 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {ActivityIndicator, Image, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StatusBar, StyleSheet, Text, TextInput, TouchableOpacity, View} from 'react-native';
-import {useSafeAreaInsets} from 'react-native-safe-area-context';
-import LinearGradient from 'react-native-linear-gradient';
+import {ActivityIndicator, Image, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View} from 'react-native';
 import Card from '../components/Card';
 import Icon from '../components/Icon';
+import ScreenHeader from '../components/ScreenHeader';
 import {API_BASE_URL, api} from '../api/client';
 import {useAuth} from '../context/AuthContext';
 import {colors} from '../theme/colors';
+import {fonts} from '../theme/typography';
 import {canAccessAdmin, canReviewLeave, hasRole, isAdminRole, roleLabel, ROLES, userRoles, usesDirectReportAttendance} from '../utils/roles';
 import {dateText, timeText} from '../utils/format';
 import {loadCompanyOrgChart, ORG_CHILD_KEYS, orgNodeId, orgNodeName, orgNodeRole, orgNodeDepartment, orgNodeCompany} from '../utils/orgChart';
@@ -1113,7 +1113,6 @@ function OrgChartView({records, query, selectedCompanyName}: {records: any[]; qu
 }
 
 export default function AdminScreen() {
-  const insets = useSafeAreaInsets();
   const {user, profile} = useAuth();
   const [activeModule, setActiveModule] = useState<AdminModule | null>(null);
   const [activePage, setActivePage] = useState('');
@@ -2678,16 +2677,11 @@ export default function AdminScreen() {
     );
     return (
       <View className="flex-1 bg-background" style={styles.screen}>
-        <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-        <LinearGradient colors={['#17134D', '#2B2C91', '#4F46E5']} start={{x: 0, y: 0}} end={{x: 1, y: 0}} style={styles.pageHeader}>
-          <Pressable onPress={() => setSelectedRecord(null)} style={styles.backButton}>
-            <Icon name="chevron-back-outline" size={22} color={colors.white} />
-          </Pressable>
-          <View style={styles.pageTitleWrap}>
-            <Text style={styles.pageTitle} numberOfLines={1}>{recordTitle}</Text>
-            <Text style={styles.pageSubtitle}>{isEmployeeDetail ? 'Employee Details' : activePage}</Text>
-          </View>
-        </LinearGradient>
+        <ScreenHeader
+          title={recordTitle}
+          subtitle={isEmployeeDetail ? 'Employee Details' : activePage}
+          onBack={() => setSelectedRecord(null)}
+        />
 
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           {isEmployeeDetail && (
@@ -2739,16 +2733,11 @@ export default function AdminScreen() {
     const recordPage = config?.mode === 'employees' ? 'Employees' : 'Attendance Register';
     return (
       <View className="flex-1 bg-background" style={styles.screen}>
-        <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-        <LinearGradient colors={['#17134D', '#2B2C91', '#4F46E5']} start={{x: 0, y: 0}} end={{x: 1, y: 0}} style={styles.pageHeader}>
-          <Pressable onPress={() => setAttendanceDrilldown(null)} style={styles.backButton}>
-            <Icon name="chevron-back-outline" size={22} color={colors.white} />
-          </Pressable>
-          <View style={styles.pageTitleWrap}>
-            <Text style={styles.pageTitle} numberOfLines={1}>{config?.title || statLabel(attendanceDrilldown.key)}</Text>
-            <Text style={styles.pageSubtitle} numberOfLines={2}>{selectedCompanyName}</Text>
-          </View>
-        </LinearGradient>
+        <ScreenHeader
+          title={config?.title || statLabel(attendanceDrilldown.key)}
+          subtitle={selectedCompanyName}
+          onBack={() => setAttendanceDrilldown(null)}
+        />
 
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={attendanceDrilldownLoading} onRefresh={loadAttendanceDrilldown} />}>
           <Card style={styles.drilldownSummaryCard}>
@@ -2798,16 +2787,12 @@ export default function AdminScreen() {
   if (activeModule && activePage === 'Loans' && moduleIsVisible(activePage, moduleVisibility)) {
     return (
       <View style={styles.screen}>
-        <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-        <LinearGradient colors={['#17134D', '#2B2C91', '#4F46E5']} start={{x: 0, y: 0}} end={{x: 1, y: 0}} style={styles.pageHeader}>
-          <Pressable onPress={() => setActivePage('')} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Back to Loans and Reimbursements">
-            <Icon name="chevron-back-outline" size={22} color={colors.white} />
-          </Pressable>
-          <View style={styles.pageTitleWrap}>
-            <Text style={styles.pageTitle}>Loans</Text>
-            <Text style={styles.pageSubtitle}>Loans &amp; Reimbursements</Text>
-          </View>
-        </LinearGradient>
+        <ScreenHeader
+          title="Loans"
+          subtitle="Loans & Reimbursements"
+          onBack={() => setActivePage('')}
+          backAccessibilityLabel="Back to Loans and Reimbursements"
+        />
         <CompanyLoans companies={accessibleCompanies} selectedCompanyId={selectedCompanyId} onSelectCompany={setSelectedCompanyId} roles={roles} companiesError={companiesError} onReloadCompanies={loadAccessibleCompanies} renderDateField={(label, value, onChange) => <AdminCalendarDateField label={label} value={value} onChange={onChange} maxDate="" minHeight={46} />} />
       </View>
     );
@@ -2816,16 +2801,12 @@ export default function AdminScreen() {
   if (activeModule && COMPANY_ROLE_PAGES.includes(activePage)) {
     return (
       <View style={styles.screen}>
-        <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-        <LinearGradient colors={['#17134D', '#2B2C91', '#4F46E5']} start={{x: 0, y: 0}} end={{x: 1, y: 0}} style={styles.pageHeader}>
-          <Pressable onPress={() => setActivePage('')} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Back to Roles">
-            <Icon name="chevron-back-outline" size={22} color={colors.white} />
-          </Pressable>
-          <View style={styles.pageTitleWrap}>
-            <Text style={styles.pageTitle}>{activePage}</Text>
-            <Text style={styles.pageSubtitle}>Roles</Text>
-          </View>
-        </LinearGradient>
+        <ScreenHeader
+          title={activePage}
+          subtitle="Roles"
+          onBack={() => setActivePage('')}
+          backAccessibilityLabel="Back to Roles"
+        />
         <CompanyRoles companies={accessibleCompanies} selectedCompanyId={selectedCompanyId} onSelectCompany={setSelectedCompanyId} page={activePage} onSelectPage={setActivePage} callerRoles={roles} callerUserId={user?.userId} companiesError={companiesError} onReloadCompanies={loadAccessibleCompanies} />
       </View>
     );
@@ -2834,16 +2815,12 @@ export default function AdminScreen() {
   if (activeModule && SUBSCRIPTION_PAGES.includes(activePage)) {
     return (
       <View style={styles.screen}>
-        <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-        <LinearGradient colors={['#17134D', '#2B2C91', '#4F46E5']} start={{x: 0, y: 0}} end={{x: 1, y: 0}} style={styles.pageHeader}>
-          <Pressable onPress={() => setActivePage('')} style={styles.backButton} accessibilityRole="button" accessibilityLabel="Back to Subscriptions">
-            <Icon name="chevron-back-outline" size={22} color={colors.white} />
-          </Pressable>
-          <View style={styles.pageTitleWrap}>
-            <Text style={styles.pageTitle}>Subscriptions</Text>
-            <Text style={styles.pageSubtitle}>{activePage}</Text>
-          </View>
-        </LinearGradient>
+        <ScreenHeader
+          title="Subscriptions"
+          subtitle={activePage}
+          onBack={() => setActivePage('')}
+          backAccessibilityLabel="Back to Subscriptions"
+        />
         <CompanySubscriptions companies={accessibleCompanies} selectedCompanyId={selectedCompanyId} onSelectCompany={setSelectedCompanyId} page={activePage} onSelectPage={setActivePage} />
       </View>
     );
@@ -2852,16 +2829,11 @@ export default function AdminScreen() {
   if (activeModule && activePage && moduleIsVisible(activePage, moduleVisibility)) {
     return (
       <View className="flex-1 bg-background" style={styles.screen}>
-        <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-        <LinearGradient colors={['#17134D', '#2B2C91', '#4F46E5']} start={{x: 0, y: 0}} end={{x: 1, y: 0}} style={styles.pageHeader}>
-          <Pressable onPress={() => setActivePage('')} style={styles.backButton}>
-            <Icon name="chevron-back-outline" size={22} color={colors.white} />
-          </Pressable>
-          <View style={styles.pageTitleWrap}>
-            <Text style={styles.pageTitle}>{pageDisplayName}</Text>
-            <Text style={styles.pageSubtitle}>{activeModule.title}</Text>
-          </View>
-        </LinearGradient>
+        <ScreenHeader
+          title={pageDisplayName}
+          subtitle={activeModule.title}
+          onBack={() => setActivePage('')}
+        />
 
         <ScrollView
           contentContainerStyle={styles.content}
@@ -3369,16 +3341,11 @@ export default function AdminScreen() {
   if (activeModule) {
     return (
       <View className="flex-1 bg-background" style={styles.screen}>
-        <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-        <LinearGradient colors={['#17134D', '#2B2C91', '#4F46E5']} start={{x: 0, y: 0}} end={{x: 1, y: 0}} style={styles.pageHeader}>
-          <Pressable onPress={() => setActiveModule(null)} style={styles.backButton}>
-            <Icon name="chevron-back-outline" size={22} color={colors.white} />
-          </Pressable>
-          <View style={styles.pageTitleWrap}>
-            <Text style={styles.pageTitle} numberOfLines={1}>{activeModule.title}</Text>
-            <Text style={styles.pageSubtitle} numberOfLines={2}>{activeModule.subtitle}</Text>
-          </View>
-        </LinearGradient>
+        <ScreenHeader
+          title={activeModule.title}
+          subtitle={activeModule.subtitle}
+          onBack={() => setActiveModule(null)}
+        />
 
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
           <Card style={styles.detailHero}>
@@ -3431,28 +3398,23 @@ export default function AdminScreen() {
 
   return (
     <View className="flex-1 bg-background" style={styles.screen}>
-      <StatusBar barStyle="light-content" translucent backgroundColor="transparent" />
-      <LinearGradient
-        pointerEvents="none"
-        colors={['#17134D', '#2B2C91', '#4F46E5']}
-        start={{x: 0, y: 0}}
-        end={{x: 1, y: 0}}
-        style={[styles.headerBackdrop, {height: insets.top + 116}]}
-      />
-      <View style={[styles.header, {height: insets.top + 116, paddingTop: insets.top + 6}]}>
-        <Text style={styles.headerEyebrow}>Role Based Access</Text>
-        <Text style={styles.headerTitle}>Admin Console</Text>
-        <Text style={styles.headerSub}>
-          {roles.includes(ROLES.PLATFORM_SUPER_ADMIN) ? 'Full platform access enabled' : 'Modules enabled for your assigned role'}
-        </Text>
-        <View style={styles.roleWrap}>
-          {roles.map(role => (
-            <View key={role} style={styles.rolePill}>
-              <Text style={styles.rolePillText}>{roleLabel(role)}</Text>
+      <ScreenHeader
+        eyebrow="Role Based Access"
+        title="Admin Console"
+        subtitle={roles.includes(ROLES.PLATFORM_SUPER_ADMIN) ? 'Full platform access enabled' : 'Modules enabled for your assigned role'}
+        leftIcon="shield-checkmark-outline"
+        bottom={
+          roles.length ? (
+            <View style={styles.roleWrap}>
+              {roles.map(role => (
+                <View key={role} style={styles.rolePill}>
+                  <Text style={styles.rolePillText}>{roleLabel(role)}</Text>
+                </View>
+              ))}
             </View>
-          ))}
-        </View>
-      </View>
+          ) : undefined
+        }
+      />
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.summaryRow}>
@@ -3505,90 +3467,50 @@ export default function AdminScreen() {
 
 const styles = StyleSheet.create({
   screen: {flex: 1, backgroundColor: colors.background},
-  headerBackdrop: {position: 'absolute', top: 0, left: 0, right: 0},
-  header: {
-    width: '100%',
-    paddingHorizontal: 16,
-    paddingBottom: 14,
-    justifyContent: 'flex-start',
-  },
-  headerEyebrow: {color: '#C7D2FE', fontSize: 11, fontWeight: '900', textTransform: 'uppercase'},
-  headerTitle: {color: colors.white, fontSize: 22, lineHeight: 27, fontWeight: '800', marginTop: 4},
-  headerSub: {color: '#E0E7FF', fontSize: 12, lineHeight: 17, fontWeight: '600', marginTop: 3},
-  roleWrap: {flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginTop: 12},
-  rolePill: {borderRadius: 999, backgroundColor: 'rgba(255,255,255,0.12)', paddingHorizontal: 10, paddingVertical: 6},
-  rolePillText: {color: colors.white, fontSize: 10, fontWeight: '900'},
-  content: {padding: 14, paddingBottom: 28},
-  summaryRow: {flexDirection: 'row', gap: 10, marginBottom: 10},
+  roleWrap: {flexDirection: 'row', flexWrap: 'wrap', gap: 6},
+  rolePill: {borderRadius: 999, backgroundColor: colors.primaryLight, borderWidth: 1, borderColor: colors.primaryMuted, paddingHorizontal: 10, paddingVertical: 4},
+  rolePillText: {color: colors.primaryDark, fontSize: 11, fontFamily: fonts.semibold, includeFontPadding: false},
+  content: {padding: 16, paddingBottom: 28},
+  summaryRow: {flexDirection: 'row', gap: 10, marginBottom: 12},
   summaryCard: {
     flex: 1,
-    minHeight: 74,
+    minHeight: 76,
     justifyContent: 'center',
     alignItems: 'center',
-    borderRadius: 10,
-    borderWidth: 0,
-    shadowOpacity: 0,
-    shadowRadius: 0,
-    elevation: 0,
+    borderRadius: 14,
   },
-  summaryValue: {color: colors.text, fontSize: 26, fontWeight: '900'},
-  quickCard: {padding: 14, marginBottom: 10, borderRadius: 12},
-  quickTitle: {color: colors.text, fontSize: 16, fontWeight: '800'},
-  quickSub: {color: colors.muted, fontSize: 12, marginTop: 3},
+  summaryValue: {color: colors.text, fontSize: 24, fontFamily: fonts.bold, includeFontPadding: false},
+  quickCard: {padding: 15, marginBottom: 12, borderRadius: 16},
+  quickTitle: {color: colors.text, fontSize: 15.5, fontFamily: fonts.semibold},
+  quickSub: {color: colors.muted, fontSize: 12.5, fontFamily: fonts.regular, marginTop: 2},
   quickGrid: {flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12},
-  quickAction: {width: '48%', minHeight: 54, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: colors.border, borderRadius: 10, paddingHorizontal: 10, backgroundColor: colors.surfaceAlt},
-  quickActionText: {color: colors.textMid, fontSize: 12, fontWeight: '800'},
-  summaryLabel: {color: colors.muted, fontSize: 11, fontWeight: '900', textTransform: 'uppercase', marginTop: 4},
+  quickAction: {width: '48%', minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 8, borderWidth: 1, borderColor: colors.border, borderRadius: 12, paddingHorizontal: 12, backgroundColor: colors.surfaceAlt},
+  quickActionText: {color: colors.textMid, fontSize: 13, fontFamily: fonts.medium},
+  summaryLabel: {color: colors.muted, fontSize: 11, fontFamily: fonts.medium, textTransform: 'uppercase', letterSpacing: 0.3, marginTop: 4},
   groupCard: {
     padding: 0,
-    marginBottom: 10,
-    borderRadius: 10,
-    borderWidth: 0,
+    marginBottom: 12,
+    borderRadius: 16,
     overflow: 'hidden',
-    shadowOpacity: 0,
-    shadowRadius: 0,
-    elevation: 0,
   },
-  groupHead: {flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, paddingVertical: 11},
+  groupHead: {flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 12},
   groupIcon: {width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight},
   groupCopy: {flex: 1},
-  groupTitle: {color: colors.text, fontSize: 15, lineHeight: 20, fontWeight: '800'},
-  groupSub: {color: colors.muted, fontSize: 11, lineHeight: 15, fontWeight: '600', marginTop: 1},
-  pageHeader: {
-    alignSelf: 'stretch',
-    width: '100%',
-    height: 166,
-    position: 'relative',
-    backgroundColor: 'transparent',
-    overflow: 'hidden',
-  },
-  backButton: {
-    position: 'absolute',
-    left: 20,
-    top: 76,
-    width: 48,
-    height: 48,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(255,255,255,0.16)',
-  },
-  pageTitleWrap: {position: 'absolute', left: 84, right: 20, top: 70},
-  pageTitle: {color: colors.white, fontSize: 24, lineHeight: 29, fontWeight: '900'},
-  pageSubtitle: {color: '#E0E7FF', fontSize: 15, lineHeight: 20, fontWeight: '700', marginTop: 6},
-  detailHero: {padding: 16, marginBottom: 10, borderRadius: 12},
-  detailIcon: {width: 48, height: 48, borderRadius: 16, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight},
-  detailTitle: {color: colors.text, fontSize: 22, lineHeight: 28, fontWeight: '900', marginTop: 12},
-  detailSub: {color: colors.muted, fontSize: 13, lineHeight: 19, fontWeight: '700', marginTop: 4},
+  groupTitle: {color: colors.text, fontSize: 15, lineHeight: 20, fontFamily: fonts.semibold},
+  groupSub: {color: colors.muted, fontSize: 12, lineHeight: 16, fontFamily: fonts.regular, marginTop: 1},
+  detailHero: {padding: 16, marginBottom: 12, borderRadius: 16},
+  detailIcon: {width: 48, height: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight},
+  detailTitle: {color: colors.text, fontSize: 19, lineHeight: 25, fontFamily: fonts.semibold, marginTop: 12},
+  detailSub: {color: colors.muted, fontSize: 13, lineHeight: 19, fontFamily: fonts.regular, marginTop: 4},
   accessRow: {flexDirection: 'row', alignItems: 'center', gap: 7, marginTop: 12},
-  accessText: {color: colors.success, fontSize: 12, fontWeight: '900'},
+  accessText: {color: colors.success, fontSize: 12.5, fontFamily: fonts.semibold},
   detailAvatarWrap: {},
-  detailAvatarImage: {width: 48, height: 48, borderRadius: 16},
+  detailAvatarImage: {width: 48, height: 48, borderRadius: 14},
   detailStatusPill: {alignSelf: 'flex-start', marginTop: 10, borderRadius: 999, backgroundColor: colors.primaryLight, paddingHorizontal: 10, paddingVertical: 5},
-  detailStatusText: {color: colors.primary, fontSize: 11, fontWeight: '900', textTransform: 'uppercase'},
+  detailStatusText: {color: colors.primary, fontSize: 11, fontFamily: fonts.semibold, textTransform: 'uppercase'},
   detailRow: {paddingVertical: 11, paddingHorizontal: 14, borderTopWidth: 1, borderTopColor: colors.border},
-  detailRowLabel: {color: colors.muted, fontSize: 11, fontWeight: '800', textTransform: 'uppercase'},
-  detailRowValue: {color: colors.text, fontSize: 14, fontWeight: '700', marginTop: 4},
+  detailRowLabel: {color: colors.muted, fontSize: 11, fontFamily: fonts.medium, textTransform: 'uppercase', letterSpacing: 0.3},
+  detailRowValue: {color: colors.text, fontSize: 14, fontFamily: fonts.medium, marginTop: 3},
   listHeaderCard: {padding: 0, marginBottom: 10, borderRadius: 12, overflow: 'hidden'},
   filterCard: {padding: 12, marginBottom: 10, borderRadius: 12},
   searchBox: {
@@ -3602,7 +3524,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surfaceAlt,
     paddingHorizontal: 11,
   },
-  searchInput: {flex: 1, color: colors.text, fontSize: 13, fontWeight: '700', paddingVertical: 0},
+  searchInput: {flex: 1, color: colors.text, fontSize: 13, fontFamily: fonts.medium, paddingVertical: 0},
   companyFilterRow: {gap: 8, paddingTop: 8, paddingBottom: 1},
   companyChip: {
     borderRadius: 999,
@@ -3613,11 +3535,11 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
   },
   companyChipActive: {backgroundColor: colors.primary, borderColor: colors.primary},
-  companyChipText: {color: colors.textMid, fontSize: 11, fontWeight: '900'},
+  companyChipText: {color: colors.textMid, fontSize: 11, fontFamily: fonts.semibold},
   companyChipTextActive: {color: colors.white},
-  resultText: {color: colors.muted, fontSize: 11, fontWeight: '800', marginTop: 8},
+  resultText: {color: colors.muted, fontSize: 11, fontFamily: fonts.semibold, marginTop: 8},
   attendanceRegisterSection: {marginBottom: 14},
-  attendanceRegisterSectionTitle: {color: colors.text, fontSize: 15, lineHeight: 19, fontWeight: '900', textTransform: 'uppercase', marginBottom: 8, marginLeft: 2},
+  attendanceRegisterSectionTitle: {color: colors.text, fontSize: 15, lineHeight: 19, fontFamily: fonts.semibold, textTransform: 'uppercase', marginBottom: 8, marginLeft: 2},
   dateRangeHeader: {
     minHeight: 50,
     flexDirection: 'row',
@@ -3647,9 +3569,9 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   datePickerCopy: {flex: 1, minWidth: 0},
-  datePickerValue: {color: colors.text, fontSize: 12, lineHeight: 16, fontWeight: '900'},
-  datePickerPlaceholder: {color: colors.subtle, fontSize: 12, lineHeight: 16, fontWeight: '700'},
-  datePickerSub: {color: colors.muted, fontSize: 10, lineHeight: 13, fontWeight: '800', marginTop: 2},
+  datePickerValue: {color: colors.text, fontSize: 12, lineHeight: 16, fontFamily: fonts.semibold},
+  datePickerPlaceholder: {color: colors.subtle, fontSize: 12, lineHeight: 16, fontFamily: fonts.medium},
+  datePickerSub: {color: colors.muted, fontSize: 10, lineHeight: 13, fontFamily: fonts.semibold, marginTop: 2},
   dateActionRow: {flexDirection: 'row', gap: 8, marginBottom: 8},
   dateTodayButton: {
     minHeight: 40,
@@ -3662,7 +3584,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   dateTodayButtonActive: {backgroundColor: colors.primaryLight, borderColor: colors.primaryLight},
-  dateTodayButtonText: {color: colors.textMid, fontSize: 12, fontWeight: '900'},
+  dateTodayButtonText: {color: colors.textMid, fontSize: 12, fontFamily: fonts.semibold},
   dateTodayButtonTextActive: {color: colors.primary},
   dateApplyButton: {
     minHeight: 31,
@@ -3682,7 +3604,7 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     elevation: 3,
   },
-  dateApplyButtonText: {color: colors.white, fontSize: 11, fontWeight: '900'},
+  dateApplyButtonText: {color: colors.white, fontSize: 11, fontFamily: fonts.semibold},
   dateClearButton: {
     minHeight: 28,
     alignItems: 'center',
@@ -3693,8 +3615,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     paddingHorizontal: 8,
   },
-  dateClearButtonText: {color: colors.primary, fontSize: 11, fontWeight: '900'},
-  datePendingText: {color: colors.warning, fontSize: 11, lineHeight: 15, fontWeight: '800', marginBottom: 8},
+  dateClearButtonText: {color: colors.primary, fontSize: 11, fontFamily: fonts.semibold},
+  datePendingText: {color: colors.warning, fontSize: 11, lineHeight: 15, fontFamily: fonts.semibold, marginBottom: 8},
   dateInputCard: {
     flex: 1,
     borderRadius: 12,
@@ -3703,7 +3625,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     padding: 8,
   },
-  dateInputLabel: {color: colors.muted, fontSize: 10, fontWeight: '900', textTransform: 'uppercase', marginBottom: 6},
+  dateInputLabel: {color: colors.muted, fontSize: 10, fontFamily: fonts.semibold, textTransform: 'uppercase', marginBottom: 6},
   dateInputRow: {minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: 5},
   dateSmallButton: {
     width: 28,
@@ -3713,7 +3635,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.primaryLight,
   },
-  dateInput: {flex: 1, minWidth: 0, color: colors.text, fontSize: 12, fontWeight: '900', paddingVertical: 0, textAlign: 'center'},
+  dateInput: {flex: 1, minWidth: 0, color: colors.text, fontSize: 12, fontFamily: fonts.semibold, paddingVertical: 0, textAlign: 'center'},
   dateFilterBar: {
     minHeight: 58,
     flexDirection: 'row',
@@ -3738,8 +3660,8 @@ const styles = StyleSheet.create({
   },
   dateNavButtonDisabled: {opacity: 0.45},
   dateFilterCopy: {flex: 1, minWidth: 0},
-  dateFilterValue: {color: colors.text, fontSize: 14, lineHeight: 18, fontWeight: '900', marginTop: 2},
-  dateFilterSub: {color: colors.muted, fontSize: 10, lineHeight: 13, fontWeight: '800', marginTop: 1},
+  dateFilterValue: {color: colors.text, fontSize: 14, lineHeight: 18, fontFamily: fonts.semibold, marginTop: 2},
+  dateFilterSub: {color: colors.muted, fontSize: 10, lineHeight: 13, fontFamily: fonts.semibold, marginTop: 1},
   todayButton: {
     minHeight: 36,
     borderRadius: 10,
@@ -3751,7 +3673,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   todayButtonActive: {backgroundColor: colors.primary, borderColor: colors.primary},
-  todayButtonText: {color: colors.textMid, fontSize: 11, fontWeight: '900'},
+  todayButtonText: {color: colors.textMid, fontSize: 11, fontFamily: fonts.semibold},
   todayButtonTextActive: {color: colors.white},
   employeeSelectedCompany: {
     minHeight: 38,
@@ -3763,8 +3685,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 11,
     marginBottom: 10,
   },
-  employeeSelectedCompanyLabel: {color: colors.primary, fontSize: 10, fontWeight: '900', textTransform: 'uppercase'},
-  employeeSelectedCompanyName: {flex: 1, color: colors.text, fontSize: 12, fontWeight: '900'},
+  employeeSelectedCompanyLabel: {color: colors.primary, fontSize: 10, fontFamily: fonts.semibold, textTransform: 'uppercase'},
+  employeeSelectedCompanyName: {flex: 1, color: colors.text, fontSize: 12, fontFamily: fonts.semibold},
   loadingState: {alignItems: 'center', justifyContent: 'center', minHeight: 260, gap: 12},
   emptyState: {alignItems: 'center', justifyContent: 'center', minHeight: 320, paddingHorizontal: 24},
   emptyIcon: {
@@ -3776,16 +3698,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primaryLight,
     marginBottom: 12,
   },
-  emptyTitle: {color: colors.text, fontSize: 17, fontWeight: '900', textAlign: 'center'},
-  emptyText: {color: colors.muted, fontSize: 13, lineHeight: 19, fontWeight: '700', textAlign: 'center', marginTop: 5},
+  emptyTitle: {color: colors.text, fontSize: 17, fontFamily: fonts.semibold, textAlign: 'center'},
+  emptyText: {color: colors.muted, fontSize: 13, lineHeight: 19, fontFamily: fonts.medium, textAlign: 'center', marginTop: 5},
   dataCard: {padding: 13, marginBottom: 10, borderRadius: 12},
   statsGrid: {flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10},
   statsGridCell: {width: '48%', marginBottom: 10},
   statsGridItem: {minHeight: 66, backgroundColor: colors.surfaceAlt, borderRadius: 12, borderWidth: 1, borderColor: colors.border, padding: 12},
   statsGridItemPressable: {backgroundColor: colors.white},
-  statsGridValue: {color: colors.text, fontSize: 20, fontWeight: '900'},
+  statsGridValue: {color: colors.text, fontSize: 20, fontFamily: fonts.semibold},
   statsGridLabelRow: {marginTop: 4, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 4},
-  statsGridLabel: {flex: 1, color: colors.muted, fontSize: 11, fontWeight: '800'},
+  statsGridLabel: {flex: 1, color: colors.muted, fontSize: 11, fontFamily: fonts.semibold},
   dataTop: {flexDirection: 'row', alignItems: 'center', gap: 12},
   dataAvatar: {
     width: 48,
@@ -3797,9 +3719,9 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   dataAvatarImage: {width: '100%', height: '100%'},
-  dataAvatarText: {color: colors.primary, fontSize: 15, fontWeight: '900'},
-  dataTitle: {color: colors.text, fontSize: 15, fontWeight: '900'},
-  dataSub: {color: colors.textMid, fontSize: 12, lineHeight: 17, fontWeight: '700', marginTop: 3},
+  dataAvatarText: {color: colors.primary, fontSize: 15, fontFamily: fonts.semibold},
+  dataTitle: {color: colors.text, fontSize: 15, fontFamily: fonts.semibold},
+  dataSub: {color: colors.textMid, fontSize: 12, lineHeight: 17, fontFamily: fonts.medium, marginTop: 3},
   companyPill: {
     alignSelf: 'flex-start',
     flexDirection: 'row',
@@ -3812,30 +3734,30 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     marginTop: 7,
   },
-  companyPillText: {color: colors.primary, fontSize: 11, fontWeight: '900', flexShrink: 1},
-  dataMeta: {color: colors.muted, fontSize: 11, fontWeight: '700', marginTop: 4},
+  companyPillText: {color: colors.primary, fontSize: 11, fontFamily: fonts.semibold, flexShrink: 1},
+  dataMeta: {color: colors.muted, fontSize: 11, fontFamily: fonts.medium, marginTop: 4},
   attendanceLocationRow: {marginTop: 5, flexDirection: 'row', alignItems: 'center', gap: 4},
-  attendanceLocationText: {flex: 1, color: colors.muted, fontSize: 11, fontWeight: '700'},
+  attendanceLocationText: {flex: 1, color: colors.muted, fontSize: 11, fontFamily: fonts.medium},
   regularizeMiniButton: {alignSelf: 'flex-start', marginTop: 8, flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 999, backgroundColor: colors.warningLight, paddingHorizontal: 10, paddingVertical: 6},
-  regularizeMiniButtonText: {color: colors.warning, fontSize: 11, fontWeight: '900'},
-  orgResultText: {color: colors.muted, fontSize: 12, lineHeight: 17, fontWeight: '800', marginBottom: 10, paddingHorizontal: 2},
+  regularizeMiniButtonText: {color: colors.warning, fontSize: 11, fontFamily: fonts.semibold},
+  orgResultText: {color: colors.muted, fontSize: 12, lineHeight: 17, fontFamily: fonts.semibold, marginBottom: 10, paddingHorizontal: 2},
   departmentSearch: {marginBottom: 12},
   employeeDetailTabs: {flexDirection: 'row', borderBottomWidth: 1, borderBottomColor: colors.border, marginBottom: 14},
   employeeDetailTab: {flex: 1, minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderBottomWidth: 2, borderBottomColor: 'transparent'},
   employeeDetailTabActive: {borderBottomColor: colors.primary},
-  employeeDetailTabText: {color: colors.muted, fontSize: 13, fontWeight: '700'},
+  employeeDetailTabText: {color: colors.muted, fontSize: 13, fontFamily: fonts.medium},
   employeeDetailTabTextActive: {color: colors.primary},
   employeeDocumentProfile: {flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12, marginBottom: 14},
   departmentActionRow: {alignItems: 'flex-end', marginBottom: 10},
   departmentCreateButton: {minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 12, borderRadius: 8, backgroundColor: colors.primary},
-  departmentCreateButtonText: {color: colors.white, fontSize: 12, fontWeight: '800'},
+  departmentCreateButtonText: {color: colors.white, fontSize: 12, fontFamily: fonts.semibold},
   departmentModalIcon: {backgroundColor: colors.primaryLight},
   departmentSubmitButton: {backgroundColor: colors.primary},
   orgChartSummaryCard: {padding: 12, marginBottom: 10, borderRadius: 14},
   orgChartSummaryRow: {flexDirection: 'row', gap: 14, marginBottom: 10},
   orgChartSummaryItem: {flexDirection: 'row', alignItems: 'center', gap: 7},
-  orgChartSummaryText: {color: colors.textMid, fontSize: 12, fontWeight: '900'},
-  orgLegendTitle: {color: colors.textMid, fontSize: 11, lineHeight: 15, fontWeight: '900', marginBottom: 8},
+  orgChartSummaryText: {color: colors.textMid, fontSize: 12, fontFamily: fonts.semibold},
+  orgLegendTitle: {color: colors.textMid, fontSize: 11, lineHeight: 15, fontFamily: fonts.semibold, marginBottom: 8},
   orgLegendGrid: {flexDirection: 'row', flexWrap: 'wrap', gap: 7},
   orgLegendChip: {
     minHeight: 30,
@@ -3849,14 +3771,14 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   orgLegendDot: {width: 8, height: 8, borderRadius: 4, flexShrink: 0},
-  orgLegendText: {flex: 1, minWidth: 0, color: colors.textMid, fontSize: 10, fontWeight: '900'},
-  orgLegendCount: {color: colors.muted, fontSize: 10, fontWeight: '900'},
+  orgLegendText: {flex: 1, minWidth: 0, color: colors.textMid, fontSize: 10, fontFamily: fonts.semibold},
+  orgLegendCount: {color: colors.muted, fontSize: 10, fontFamily: fonts.semibold},
   orgSectionCard: {padding: 12, marginBottom: 12, borderRadius: 14},
   orgSectionHead: {flexDirection: 'row', alignItems: 'center', gap: 10, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: colors.border, marginBottom: 10},
   orgSectionIcon: {width: 38, height: 38, borderRadius: 12, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight},
   orgSectionCopy: {flex: 1, minWidth: 0},
-  orgSectionTitle: {color: colors.text, fontSize: 15, lineHeight: 20, fontWeight: '900'},
-  orgSectionSub: {color: colors.muted, fontSize: 11, lineHeight: 15, fontWeight: '700', marginTop: 1},
+  orgSectionTitle: {color: colors.text, fontSize: 15, lineHeight: 20, fontFamily: fonts.semibold},
+  orgSectionSub: {color: colors.muted, fontSize: 11, lineHeight: 15, fontFamily: fonts.medium, marginTop: 1},
   orgChartToolbar: {
     minHeight: 38,
     flexDirection: 'row',
@@ -3868,37 +3790,37 @@ const styles = StyleSheet.create({
     marginBottom: 10,
   },
   orgChartTextButton: {paddingVertical: 8},
-  orgChartTextButtonLabel: {color: colors.primary, fontSize: 11, fontWeight: '900'},
+  orgChartTextButtonLabel: {color: colors.primary, fontSize: 11, fontFamily: fonts.semibold},
   orgZoomControls: {marginLeft: 'auto', flexDirection: 'row', alignItems: 'center', gap: 7},
   orgZoomButton: {width: 28, height: 28, borderRadius: 8, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center'},
-  orgZoomButtonText: {color: colors.text, fontSize: 15, fontWeight: '900'},
-  orgZoomValue: {color: colors.text, fontSize: 11, fontWeight: '900'},
+  orgZoomButtonText: {color: colors.text, fontSize: 15, fontFamily: fonts.semibold},
+  orgZoomValue: {color: colors.text, fontSize: 11, fontFamily: fonts.semibold},
   orgChartCanvas: {minHeight: 420, paddingVertical: 14, paddingHorizontal: 12, alignItems: 'flex-start', backgroundColor: '#F8FAFC'},
   orgChartZoomLayer: {alignItems: 'center'},
   orgCompanyChartRoot: {alignItems: 'center', alignSelf: 'center', minWidth: 220},
-  orgCompanyNode: {minWidth: 190, maxWidth: 250, minHeight: 44, borderRadius: 6, backgroundColor: '#17134D', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12},
-  orgCompanyNodeText: {flexShrink: 1, color: colors.white, fontSize: 12, lineHeight: 16, fontWeight: '900'},
+  orgCompanyNode: {minWidth: 190, maxWidth: 250, minHeight: 44, borderRadius: 10, backgroundColor: colors.sidebar, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingHorizontal: 12},
+  orgCompanyNodeText: {flexShrink: 1, color: colors.white, fontSize: 12, lineHeight: 16, fontFamily: fonts.semibold},
   orgCompanySiblingLine: {position: 'absolute', top: 0, left: -220, right: -220, height: 1.5, backgroundColor: '#94A3B8'},
   orgDepartmentRow: {flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'center', gap: 18},
   orgDepartmentSlot: {alignItems: 'center', width: 190},
   orgDepartmentBranch: {alignItems: 'center', width: 190},
   orgDepartmentCard: {width: 176, borderRadius: 5, borderWidth: 1, backgroundColor: colors.white, overflow: 'hidden'},
   orgDepartmentHeader: {minHeight: 32, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8},
-  orgDepartmentTitle: {color: colors.white, fontSize: 10, lineHeight: 13, fontWeight: '900'},
-  orgDepartmentSub: {color: colors.muted, fontSize: 9, lineHeight: 12, fontWeight: '800', textAlign: 'center', paddingHorizontal: 8, paddingVertical: 7},
+  orgDepartmentTitle: {color: colors.white, fontSize: 10, lineHeight: 13, fontFamily: fonts.semibold},
+  orgDepartmentSub: {color: colors.muted, fontSize: 9, lineHeight: 12, fontFamily: fonts.semibold, textAlign: 'center', paddingHorizontal: 8, paddingVertical: 7},
   orgDepartmentSiblingLine: {position: 'absolute', top: 0, left: 28, right: 28, height: 1.5, backgroundColor: '#94A3B8'},
   orgRoleRow: {alignItems: 'center', gap: 12},
   orgRoleSlot: {alignItems: 'center', width: 176},
   orgRoleBox: {width: 176, borderRadius: 5, borderWidth: 1, backgroundColor: colors.white, overflow: 'hidden'},
   orgRoleHeader: {minHeight: 30, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8},
-  orgRoleTitle: {color: colors.white, fontSize: 9, lineHeight: 12, fontWeight: '900'},
-  orgRoleCount: {color: colors.muted, fontSize: 8, lineHeight: 11, fontWeight: '800', textAlign: 'center', paddingVertical: 5, backgroundColor: '#F8FAFC'},
+  orgRoleTitle: {color: colors.white, fontSize: 9, lineHeight: 12, fontFamily: fonts.semibold},
+  orgRoleCount: {color: colors.muted, fontSize: 8, lineHeight: 11, fontFamily: fonts.semibold, textAlign: 'center', paddingVertical: 5, backgroundColor: '#F8FAFC'},
   orgEmployeeChip: {minHeight: 34, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 8, borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: '#F8FAFC'},
   orgEmployeeInitials: {width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight},
-  orgEmployeeInitialsText: {color: colors.primary, fontSize: 8, fontWeight: '900'},
-  orgEmployeeName: {flex: 1, minWidth: 0, color: colors.text, fontSize: 10, lineHeight: 13, fontWeight: '900'},
+  orgEmployeeInitialsText: {color: colors.primary, fontSize: 8, fontFamily: fonts.semibold},
+  orgEmployeeName: {flex: 1, minWidth: 0, color: colors.text, fontSize: 10, lineHeight: 13, fontFamily: fonts.semibold},
   orgAvatarImage: {width: '100%', height: '100%'},
-  orgAvatarText: {color: colors.primary, fontSize: 13, fontWeight: '900'},
+  orgAvatarText: {color: colors.primary, fontSize: 13, fontFamily: fonts.semibold},
   orgChartParentLine: {width: 1.5, height: 18, backgroundColor: '#94A3B8'},
   orgChartConnectorBand: {position: 'relative', width: '100%', height: 14},
   orgChartChildLine: {width: 1.5, height: 18, backgroundColor: '#94A3B8', marginBottom: 0},
@@ -3915,8 +3837,8 @@ const styles = StyleSheet.create({
   },
   moduleIcon: {width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight},
   moduleCopy: {flex: 1},
-  moduleTitle: {color: colors.text, fontSize: 13, lineHeight: 18, fontWeight: '800'},
-  moduleSub: {color: colors.muted, fontSize: 10, lineHeight: 14, fontWeight: '600', marginTop: 1},
+  moduleTitle: {color: colors.text, fontSize: 13, lineHeight: 18, fontFamily: fonts.semibold},
+  moduleSub: {color: colors.muted, fontSize: 10, lineHeight: 14, fontFamily: fonts.medium, marginTop: 1},
   pageRow: {
     minHeight: 64,
     flexDirection: 'row',
@@ -3929,31 +3851,31 @@ const styles = StyleSheet.create({
   },
   pageRowUnavailable: {opacity: 0.58},
   pageRowIcon: {width: 34, height: 34, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight},
-  webOnly: {color: colors.muted, backgroundColor: colors.surfaceAlt, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4, fontSize: 10, fontWeight: '800'},
+  webOnly: {color: colors.muted, backgroundColor: colors.surfaceAlt, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 4, fontSize: 10, fontFamily: fonts.semibold},
   selectedCompanyBanner: {flexDirection: 'row', alignItems: 'center', gap: 9, padding: 10, borderRadius: 10, backgroundColor: colors.primaryLight},
   selectedCompanyCopy: {flex: 1, minWidth: 0},
-  scopeLabel: {color: colors.primary, fontSize: 10, fontWeight: '900', textTransform: 'uppercase', letterSpacing: 0.35},
-  selectedCompanyName: {color: colors.text, fontSize: 14, fontWeight: '900', marginTop: 2},
-  scopeHint: {color: colors.muted, fontSize: 11, lineHeight: 16, fontWeight: '600', marginTop: 8},
+  scopeLabel: {color: colors.primary, fontSize: 10, fontFamily: fonts.semibold, textTransform: 'uppercase', letterSpacing: 0.35},
+  selectedCompanyName: {color: colors.text, fontSize: 14, fontFamily: fonts.semibold, marginTop: 2},
+  scopeHint: {color: colors.muted, fontSize: 11, lineHeight: 16, fontFamily: fonts.medium, marginTop: 8},
   drilldownSummaryCard: {padding: 12, marginBottom: 10, borderRadius: 12},
-  drilldownCount: {color: colors.text, fontSize: 26, lineHeight: 32, fontWeight: '900', marginTop: 12},
-  drilldownSubtitle: {color: colors.muted, fontSize: 12, lineHeight: 17, fontWeight: '700', marginTop: 2},
+  drilldownCount: {color: colors.text, fontSize: 26, lineHeight: 32, fontFamily: fonts.semibold, marginTop: 12},
+  drilldownSubtitle: {color: colors.muted, fontSize: 12, lineHeight: 17, fontFamily: fonts.medium, marginTop: 2},
   error: {
     color: colors.danger,
     backgroundColor: colors.dangerSoft,
     padding: 11,
     borderRadius: 12,
     marginBottom: 10,
-    fontWeight: '700',
+    fontFamily: fonts.medium,
   },
   statusPill: {alignSelf: 'flex-start', borderRadius: 999, paddingHorizontal: 9, paddingVertical: 4, marginTop: 7},
-  statusPillText: {fontSize: 10, fontWeight: '900', textTransform: 'uppercase'},
+  statusPillText: {fontSize: 10, fontFamily: fonts.semibold, textTransform: 'uppercase'},
   regularisationMetaBlock: {marginTop: 6, gap: 5},
   regularisationBadgesRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 6},
   regBadge: {flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: colors.surfaceAlt, paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, borderWidth: 1, borderColor: colors.border},
-  regBadgeText: {color: colors.text, fontSize: 11, fontWeight: '700'},
-  regReasonText: {color: colors.textMid, fontSize: 12, lineHeight: 16, fontWeight: '600'},
-  regRemarksText: {color: colors.danger, fontSize: 11, lineHeight: 15, fontWeight: '600'},
+  regBadgeText: {color: colors.text, fontSize: 11, fontFamily: fonts.medium},
+  regReasonText: {color: colors.textMid, fontSize: 12, lineHeight: 16, fontFamily: fonts.medium},
+  regRemarksText: {color: colors.danger, fontSize: 11, lineHeight: 15, fontFamily: fonts.medium},
   approvalRow: {flexDirection: 'row', gap: 9, marginTop: -5, marginBottom: 12, padding: 8, borderRadius: 13, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white},
   approvalBtn: {
     flex: 1,
@@ -3965,14 +3887,14 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   rejectBtn: {backgroundColor: colors.white, borderWidth: 1, borderColor: colors.danger},
-  rejectBtnText: {color: colors.danger, fontSize: 13, fontWeight: '900'},
+  rejectBtnText: {color: colors.danger, fontSize: 13, fontFamily: fonts.semibold},
   approveBtn: {backgroundColor: '#16A34A'},
-  approveBtnText: {color: colors.white, fontSize: 13, fontWeight: '900'},
+  approveBtnText: {color: colors.white, fontSize: 13, fontFamily: fonts.semibold},
   successCard: {padding: 13, marginBottom: 10, borderRadius: 12, backgroundColor: colors.successLight},
-  successCardText: {color: colors.success, fontSize: 13, fontWeight: '800'},
+  successCardText: {color: colors.success, fontSize: 13, fontFamily: fonts.semibold},
   dataCardSelected: {borderWidth: 2, borderColor: colors.primary},
   chipSection: {paddingHorizontal: 14, marginTop: 4, marginBottom: 6},
-  chipSectionLabel: {color: colors.muted, fontSize: 11, fontWeight: '900', textTransform: 'uppercase', marginBottom: 8},
+  chipSectionLabel: {color: colors.muted, fontSize: 11, fontFamily: fonts.semibold, textTransform: 'uppercase', marginBottom: 8},
   chipWrap: {flexDirection: 'row', flexWrap: 'wrap', gap: 8},
   roleChip: {
     borderRadius: 999,
@@ -3983,7 +3905,7 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   roleChipActive: {backgroundColor: colors.primary, borderColor: colors.primary},
-  roleChipText: {color: colors.textMid, fontSize: 12, fontWeight: '800'},
+  roleChipText: {color: colors.textMid, fontSize: 12, fontFamily: fonts.semibold},
   roleChipTextActive: {color: colors.white},
   assignButton: {
     minHeight: 48,
@@ -3996,7 +3918,7 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
   assignButtonDisabled: {opacity: 0.5},
-  assignButtonText: {color: colors.white, fontSize: 14, fontWeight: '900'},
+  assignButtonText: {color: colors.white, fontSize: 14, fontFamily: fonts.semibold},
   modalOverlay: {flex: 1, backgroundColor: 'rgba(17,24,39,0.5)', justifyContent: 'flex-end'},
   calendarSheet: {
     backgroundColor: colors.white,
@@ -4015,9 +3937,9 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.primaryLight,
   },
-  calendarTitle: {color: colors.text, fontSize: 17, fontWeight: '900'},
+  calendarTitle: {color: colors.text, fontSize: 17, fontFamily: fonts.semibold},
   calendarWeekRow: {flexDirection: 'row', marginBottom: 8},
-  calendarWeekText: {width: `${100 / 7}%`, color: colors.muted, fontSize: 11, fontWeight: '900', textAlign: 'center'},
+  calendarWeekText: {width: `${100 / 7}%`, color: colors.muted, fontSize: 11, fontFamily: fonts.semibold, textAlign: 'center'},
   calendarGrid: {flexDirection: 'row', flexWrap: 'wrap'},
   calendarDay: {
     width: `${100 / 7}%`,
@@ -4028,14 +3950,14 @@ const styles = StyleSheet.create({
   },
   calendarDayDisabled: {opacity: 0.35},
   calendarDaySelected: {backgroundColor: colors.primary},
-  calendarDayText: {color: colors.textMid, fontSize: 14, fontWeight: '900'},
+  calendarDayText: {color: colors.textMid, fontSize: 14, fontFamily: fonts.semibold},
   calendarDayTextDisabled: {color: colors.subtle},
   calendarDayTextSelected: {color: colors.white},
   calendarActions: {flexDirection: 'row', gap: 10, marginTop: 16},
   calendarPrimaryButton: {flex: 1, minHeight: 46, borderRadius: 12, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center'},
-  calendarPrimaryButtonText: {color: colors.white, fontSize: 13, fontWeight: '900'},
+  calendarPrimaryButtonText: {color: colors.white, fontSize: 13, fontFamily: fonts.semibold},
   calendarSecondaryButton: {flex: 1, minHeight: 46, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center'},
-  calendarSecondaryButtonText: {color: colors.textMid, fontSize: 13, fontWeight: '900'},
+  calendarSecondaryButtonText: {color: colors.textMid, fontSize: 13, fontFamily: fonts.semibold},
   modalSheet: {
     maxHeight: '86%',
     backgroundColor: colors.background,
@@ -4060,14 +3982,14 @@ const styles = StyleSheet.create({
   modalHeader: {flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 16, paddingTop: 8, paddingRight: 58, paddingBottom: 12},
   modalHeaderIcon: {width: 42, height: 42, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.warningLight},
   modalHeaderCopy: {flex: 1, minWidth: 0},
-  modalTitle: {color: colors.text, fontSize: 18, lineHeight: 23, fontWeight: '900'},
-  modalSub: {color: colors.muted, fontSize: 12, lineHeight: 17, fontWeight: '700', marginTop: 2},
+  modalTitle: {color: colors.text, fontSize: 18, lineHeight: 23, fontFamily: fonts.semibold},
+  modalSub: {color: colors.muted, fontSize: 12, lineHeight: 17, fontFamily: fonts.medium, marginTop: 2},
   modalInfoCard: {marginHorizontal: 16, marginBottom: 12, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, padding: 12},
-  modalInfoTitle: {color: colors.text, fontSize: 16, lineHeight: 21, fontWeight: '900'},
-  modalInfoText: {color: colors.muted, fontSize: 12, lineHeight: 17, fontWeight: '700', marginTop: 4},
+  modalInfoTitle: {color: colors.text, fontSize: 16, lineHeight: 21, fontFamily: fonts.semibold},
+  modalInfoText: {color: colors.muted, fontSize: 12, lineHeight: 17, fontFamily: fonts.medium, marginTop: 4},
   modalChipRow: {gap: 8, paddingHorizontal: 16, paddingBottom: 12},
-  modalHelp: {color: colors.muted, fontSize: 12, lineHeight: 18, fontWeight: '700', marginHorizontal: 16, marginBottom: 12},
-  inputLabel: {color: colors.textMid, fontSize: 12, fontWeight: '900', marginHorizontal: 16, marginBottom: 7},
+  modalHelp: {color: colors.muted, fontSize: 12, lineHeight: 18, fontFamily: fonts.medium, marginHorizontal: 16, marginBottom: 12},
+  inputLabel: {color: colors.textMid, fontSize: 12, fontFamily: fonts.semibold, marginHorizontal: 16, marginBottom: 7},
   input: {
     minHeight: 46,
     marginHorizontal: 16,
@@ -4078,11 +4000,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     color: colors.text,
     fontSize: 13,
-    fontWeight: '800',
+    fontFamily: fonts.semibold,
     paddingHorizontal: 12,
   },
   reasonInput: {minHeight: 94, paddingTop: 12, textAlignVertical: 'top'},
-  modalError: {color: colors.danger, backgroundColor: colors.dangerSoft, marginHorizontal: 16, marginBottom: 12, borderRadius: 11, padding: 10, fontSize: 12, fontWeight: '800'},
+  modalError: {color: colors.danger, backgroundColor: colors.dangerSoft, marginHorizontal: 16, marginBottom: 12, borderRadius: 11, padding: 10, fontSize: 12, fontFamily: fonts.semibold},
   modalActions: {gap: 10, paddingHorizontal: 16, paddingBottom: 4},
   modalPrimaryButton: {
     minHeight: 46,
@@ -4093,15 +4015,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 7,
   },
-  modalPrimaryButtonText: {color: colors.white, fontSize: 13, fontWeight: '900'},
+  modalPrimaryButtonText: {color: colors.white, fontSize: 13, fontFamily: fonts.semibold},
   modalSecondaryButton: {minHeight: 46, borderRadius: 12, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center'},
-  modalSecondaryButtonText: {color: colors.textMid, fontSize: 13, fontWeight: '900'},
+  modalSecondaryButtonText: {color: colors.textMid, fontSize: 13, fontFamily: fonts.semibold},
   leaveTypeHeaderRow: {flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, gap: 10},
   leaveTypeHeaderCopy: {flex: 1, minWidth: 0},
-  leaveTypeHeaderTitle: {color: colors.text, fontSize: 16, fontWeight: '900'},
-  leaveTypeHeaderSub: {color: colors.muted, fontSize: 11, fontWeight: '700', marginTop: 1},
+  leaveTypeHeaderTitle: {color: colors.text, fontSize: 16, fontFamily: fonts.semibold},
+  leaveTypeHeaderSub: {color: colors.muted, fontSize: 11, fontFamily: fonts.medium, marginTop: 1},
   createLeaveTypeBtn: {flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: colors.primary, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9},
-  createLeaveTypeBtnText: {color: colors.white, fontSize: 12, fontWeight: '900'},
+  createLeaveTypeBtnText: {color: colors.white, fontSize: 12, fontFamily: fonts.semibold},
   dropdownSelector: {
     minHeight: 46,
     marginHorizontal: 16,
@@ -4116,7 +4038,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   dropdownSelectorLeft: {flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0},
-  dropdownSelectorText: {color: colors.text, fontSize: 13, fontWeight: '800', flex: 1},
+  dropdownSelectorText: {color: colors.text, fontSize: 13, fontFamily: fonts.semibold, flex: 1},
   dropdownList: {
     marginHorizontal: 16,
     marginBottom: 14,
@@ -4136,8 +4058,8 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   dropdownItemSelected: {backgroundColor: colors.primaryLight},
-  dropdownItemText: {color: colors.textMid, fontSize: 13, fontWeight: '700', flex: 1},
-  dropdownItemTextSelected: {color: colors.primary, fontWeight: '900'},
+  dropdownItemText: {color: colors.textMid, fontSize: 13, fontFamily: fonts.medium, flex: 1},
+  dropdownItemTextSelected: {color: colors.primary, fontFamily: fonts.semibold},
   modalChipRowInline: {flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginHorizontal: 16, marginBottom: 12},
   colorPaletteRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginHorizontal: 16, marginBottom: 14},
   colorSwatch: {width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center'},

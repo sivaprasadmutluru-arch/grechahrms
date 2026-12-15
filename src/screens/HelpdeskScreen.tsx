@@ -1,12 +1,13 @@
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View} from 'react-native';
-import {SafeAreaView} from 'react-native-safe-area-context';
 import Card from '../components/Card';
 import Icon from '../components/Icon';
 import PrimaryButton from '../components/PrimaryButton';
+import ScreenHeader from '../components/ScreenHeader';
 import {api} from '../api/client';
 import {useAuth} from '../context/AuthContext';
 import {colors} from '../theme/colors';
+import {fonts} from '../theme/typography';
 import {dateText} from '../utils/format';
 
 function asArray(value: any) {
@@ -129,16 +130,12 @@ export default function HelpdeskScreen({onBack}: {onBack: () => void}) {
   }
 
   return (
-    <SafeAreaView style={styles.screen}>
-      <View style={styles.pageHeader}>
-        <Pressable onPress={onBack} style={styles.backButton}>
-          <Icon name="chevron-back-outline" size={22} color={colors.primary} />
-        </Pressable>
-        <View style={styles.titleWrap}>
-          <Text style={styles.title}>Helpdesk</Text>
-          <Text style={styles.subtitle}>Support tickets and request status</Text>
-        </View>
-      </View>
+    <View style={styles.screen}>
+      <ScreenHeader
+        title="Helpdesk"
+        subtitle="Support tickets and request status"
+        onBack={onBack}
+      />
 
       <ScrollView
         style={styles.scroller}
@@ -210,7 +207,7 @@ export default function HelpdeskScreen({onBack}: {onBack: () => void}) {
         </Card>
       )}
       </ScrollView>
-    </SafeAreaView>
+    </View>
   );
 }
 
@@ -218,78 +215,63 @@ const styles = StyleSheet.create({
   screen: {flex: 1, backgroundColor: colors.background},
   scroller: {flex: 1},
   content: {padding: 16, paddingTop: 14, paddingBottom: 30},
-  pageHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 12,
-    backgroundColor: colors.background,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.border,
-  },
-  backButton: {width: 40, height: 40, borderRadius: 12, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center'},
-  titleWrap: {flex: 1},
-  title: {color: colors.text, fontSize: 22, fontWeight: '900'},
-  subtitle: {color: colors.muted, fontSize: 13, fontWeight: '700', marginTop: 2},
   summaryCard: {
-    minHeight: 92,
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 12,
+    minHeight: 88,
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 14,
     flexDirection: 'row',
     alignItems: 'center',
-    shadowOpacity: 0.04,
   },
   summaryMetric: {flex: 1},
-  summaryDivider: {width: 1, height: 44, backgroundColor: colors.border, marginHorizontal: 12},
-  statLabel: {color: colors.muted, fontSize: 12, fontWeight: '900', textTransform: 'uppercase'},
-  statValue: {color: colors.text, fontSize: 25, fontWeight: '900', marginTop: 4},
+  summaryDivider: {width: 1, height: 42, backgroundColor: colors.border, marginHorizontal: 14},
+  statLabel: {color: colors.muted, fontSize: 11, fontFamily: fonts.medium, textTransform: 'uppercase', letterSpacing: 0.4},
+  statValue: {color: colors.text, fontSize: 24, fontFamily: fonts.bold, marginTop: 4},
   newTicketButton: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
+    gap: 5,
     borderRadius: 999,
     backgroundColor: colors.primary,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
     paddingVertical: 9,
   },
-  newTicketText: {color: colors.white, fontSize: 12, fontWeight: '900'},
-  formCard: {marginBottom: 14, padding: 14, borderRadius: 12, shadowOpacity: 0.04},
-  formTitleRow: {flexDirection: 'row', alignItems: 'center', gap: 9, marginBottom: 12},
-  formIcon: {width: 32, height: 32, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight},
-  formTitle: {color: colors.text, fontSize: 16, fontWeight: '900'},
-  inputLabel: {color: colors.textMid, fontSize: 13, fontWeight: '900', marginBottom: 7},
+  newTicketText: {color: colors.white, fontSize: 12.5, fontFamily: fonts.semibold},
+  formCard: {marginBottom: 14, padding: 16, borderRadius: 16},
+  formTitleRow: {flexDirection: 'row', alignItems: 'center', gap: 9, marginBottom: 14},
+  formIcon: {width: 34, height: 34, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primaryLight},
+  formTitle: {color: colors.text, fontSize: 15.5, fontFamily: fonts.semibold},
+  inputLabel: {color: colors.textMid, fontSize: 12.5, fontFamily: fonts.medium, marginBottom: 6},
   input: {
     minHeight: 46,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 10,
+    borderRadius: 12,
     paddingHorizontal: 12,
     color: colors.text,
-    fontWeight: '700',
+    fontSize: 14,
+    fontFamily: fonts.regular,
     backgroundColor: colors.surfaceAlt,
     marginBottom: 12,
   },
   descriptionInput: {minHeight: 88, paddingTop: 12, textAlignVertical: 'top'},
-  priorityRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12},
-  priorityButton: {borderRadius: 999, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, paddingHorizontal: 11, paddingVertical: 7},
-  priorityText: {color: colors.textMid, fontSize: 12, fontWeight: '900'},
-  sectionHeader: {flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: 14, marginBottom: 10},
-  sectionTitle: {color: colors.text, fontSize: 18, fontWeight: '900'},
-  sectionSub: {color: colors.muted, fontSize: 13, fontWeight: '800'},
-  ticketCard: {marginBottom: 10, padding: 12, borderRadius: 12, shadowOpacity: 0.04},
+  priorityRow: {flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 14},
+  priorityButton: {borderRadius: 999, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, paddingHorizontal: 12, paddingVertical: 7},
+  priorityText: {color: colors.textMid, fontSize: 12, fontFamily: fonts.medium},
+  sectionHeader: {flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', marginTop: 12, marginBottom: 10},
+  sectionTitle: {color: colors.text, fontSize: 16, fontFamily: fonts.semibold},
+  sectionSub: {color: colors.muted, fontSize: 12.5, fontFamily: fonts.medium},
+  ticketCard: {marginBottom: 10, padding: 14, borderRadius: 14},
   ticketTop: {flexDirection: 'row', gap: 10},
-  ticketIcon: {width: 34, height: 34, borderRadius: 10, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center'},
+  ticketIcon: {width: 36, height: 36, borderRadius: 11, backgroundColor: colors.primaryLight, alignItems: 'center', justifyContent: 'center'},
   ticketText: {flex: 1},
-  ticketTitle: {color: colors.text, fontSize: 14, lineHeight: 19, fontWeight: '900'},
-  ticketDescription: {color: colors.muted, fontSize: 13, lineHeight: 18, fontWeight: '600', marginTop: 4},
-  ticketDate: {color: colors.subtle, fontSize: 12, fontWeight: '700', marginTop: 7},
+  ticketTitle: {color: colors.text, fontSize: 14.5, lineHeight: 20, fontFamily: fonts.semibold},
+  ticketDescription: {color: colors.muted, fontSize: 13, lineHeight: 19, fontFamily: fonts.regular, marginTop: 4},
+  ticketDate: {color: colors.subtle, fontSize: 11.5, fontFamily: fonts.regular, marginTop: 7},
   ticketMeta: {flexDirection: 'row', gap: 8, marginTop: 10},
-  pill: {borderRadius: 999, paddingHorizontal: 9, paddingVertical: 5},
-  pillText: {fontSize: 11, fontWeight: '900', textTransform: 'uppercase'},
-  emptyCard: {alignItems: 'center', padding: 24},
-  emptyTitle: {color: colors.text, fontSize: 18, fontWeight: '900', marginTop: 10},
-  emptyText: {color: colors.muted, fontWeight: '700', marginTop: 4},
+  pill: {borderRadius: 999, paddingHorizontal: 10, paddingVertical: 5},
+  pillText: {fontSize: 11, fontFamily: fonts.semibold, textTransform: 'uppercase', letterSpacing: 0.2},
+  emptyCard: {alignItems: 'center', padding: 28},
+  emptyTitle: {color: colors.text, fontSize: 16, fontFamily: fonts.semibold, marginTop: 10},
+  emptyText: {color: colors.muted, fontSize: 13, fontFamily: fonts.regular, marginTop: 4},
 });

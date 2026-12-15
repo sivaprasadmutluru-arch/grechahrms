@@ -11,6 +11,13 @@ import static java.time.temporal.ChronoUnit.SECONDS;
 public final class OvertimeReview {
     private OvertimeReview() {}
 
+    /** An enabled company policy intentionally closes the day; it is not a disputed real punch.
+     * Also normalizes legacy rows written before this rule, without rewriting their audit source. */
+    public static boolean checkoutNeedsReview(Attendance attendance) {
+        return !Attendance.AUTO_CHECKOUT_SOURCE.equals(attendance.getClockOutSource())
+                && Boolean.TRUE.equals(attendance.getCheckoutNeedsReview());
+    }
+
     public static boolean applies(Attendance attendance, AttendanceValidationCondition policy) {
         return policy != null && policy.getOvertimeReviewFrom() != null && attendance.getAttendanceDate() != null
                 && !attendance.getAttendanceDate().isBefore(policy.getOvertimeReviewFrom());

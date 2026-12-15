@@ -18,6 +18,7 @@ public class WorkInfoResponse {
 
     private Long jobPositionId;
     private String jobPositionName;
+    private java.util.List<com.example.demo.employee.service.EmployeePositions.Position> positions = java.util.List.of();
 
     private Long jobRoleId;
     private String jobRoleName;
@@ -50,6 +51,7 @@ public class WorkInfoResponse {
     public static WorkInfoResponse from(EmployeeWorkInformation wi) {
         WorkInfoResponse r = new WorkInfoResponse();
         r.setId(wi.getId());
+        if (wi.getEmployee() != null) r.setPositions(com.example.demo.employee.service.EmployeePositions.summaries(wi.getEmployee()));
         r.setLocation(wi.getLocation());
         r.setWorkEmail(wi.getWorkEmail());
         r.setWorkMobile(wi.getWorkMobile());

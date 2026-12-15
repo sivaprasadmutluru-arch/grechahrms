@@ -86,4 +86,16 @@ class ESSClockShiftTest {
         assertSame(expected, controller.myShiftSchedule(auth).getBody());
         verify(attendance).weeklyShiftSchedule(employee, today);
     }
+
+    @Test void assignedNameIsSeparateFromTheRecordedSaturdayTimingVariant() {
+        var saturday = shift("09:00", "13:00"); saturday.setName("Half Day Shift");
+        var record = new Attendance(); record.setCheckIn(LocalTime.of(9,0)); record.setShift(saturday);
+        when(attendances.findByEmployeeIdAndAttendanceDate(2L,today)).thenReturn(Optional.of(record));
+        when(attendance.assignedShiftName(employee)).thenReturn("General Shift");
+        var result = controller.clockStatus(auth).getBody();
+        assertEquals("General Shift",result.get("assignedShiftName"));
+        assertEquals("Half Day Shift",result.get("shiftName"));
+        assertEquals(LocalTime.of(13,0),result.get("shiftEndTime"));
+        verify(attendance,never()).shiftForDate(any(),any());
+    }
 }

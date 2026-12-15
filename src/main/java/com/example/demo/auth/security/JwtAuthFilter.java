@@ -28,10 +28,27 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                                     FilterChain filterChain) throws ServletException, IOException {
         String token = extractToken(request);
         if (token != null && jwtTokenProvider.validateToken(token)) {
-            String username = jwtTokenProvider.getUsernameFromToken(token);
+            Long userId = jwtTokenProvider.getUserIdFromToken(token);
+            Integer tokenVersion = jwtTokenProvider.getTokenVersionFromToken(token);
+            // A legacy subject can be an email reassigned to someone else. Never
+            // resolve it through login/email lookup: require a new identity-bound token.
+            if (userId == null || userId <= 0) {
+                SecurityContextHolder.clearContext();
+                filterChain.doFilter(request, response);
+                return;
+            }
             try {
-                UserDetails userDetails = userDetailsService.loadUserByUsername(username);
-                if (userDetails.isEnabled() && userDetails.isAccountNonLocked()
+                UserDetails userDetails = userDetailsService.loadUserById(userId);
+                boolean versionValid = true;
+                if (userDetails instanceof UserPrincipal principal) {
+                    int currentVersion = principal.getTokenVersion();
+                    // Allow legacy tokens (tv == null) only while user's tokenVersion is still 0.
+                    // Any password reset or admin revocation increments tokenVersion > 0 and invalidates old tokens.
+                    versionValid = tokenVersion != null
+                            ? tokenVersion == currentVersion
+                            : currentVersion == 0;
+                }
+                if (versionValid && userDetails.isEnabled() && userDetails.isAccountNonLocked()
                         && userDetails.isAccountNonExpired() && userDetails.isCredentialsNonExpired()) {
                     UsernamePasswordAuthenticationToken auth =
                             new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());

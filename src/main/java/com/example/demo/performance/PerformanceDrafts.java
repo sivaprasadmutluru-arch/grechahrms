@@ -115,7 +115,9 @@ class PerformanceDrafts {
             requiredQualifications = q.toString().strip();
         }
 
-        context.put("industry", text(input, "industry", 1500, false))
+        String suppliedIndustry = text(input, "industry", 1500, false);
+        if (suppliedIndustry.isBlank()) suppliedIndustry = context.path("orgIndustry").asText("");
+        context.put("industry", suppliedIndustry)
                 .put("industryDetails", text(input, "industryDetails", 250, false))
                 .put("roleLevel", text(input, "roleLevel", 120, false))
                 .put("workArrangement", workArrangement)

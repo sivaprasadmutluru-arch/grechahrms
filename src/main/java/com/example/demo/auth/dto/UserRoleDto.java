@@ -13,6 +13,8 @@ public class UserRoleDto {
 
     private Long userId;
     private String username;
+    private String firstName;
+    private String lastName;
     private String email;
 
     private Long roleId;
@@ -40,6 +42,8 @@ public class UserRoleDto {
         if (ur.getUser() != null) {
             dto.setUserId(ur.getUser().getId());
             dto.setUsername(ur.getUser().getUsername());
+            dto.setFirstName(ur.getUser().getFirstName());
+            dto.setLastName(ur.getUser().getLastName());
             dto.setEmail(ur.getUser().getEmail());
         }
         if (ur.getRole() != null) {

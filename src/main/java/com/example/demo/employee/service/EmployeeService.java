@@ -290,9 +290,7 @@ public class EmployeeService {
                 isNewUser[0] = true;
                 log.info("[create] user not found, registering new user for email={}", req.getEmail());
                 RegisterRequest reg = new RegisterRequest();
-                reg.setUsername(req.getPhone() != null && !req.getPhone().isBlank()
-                        ? req.getPhone().trim()
-                        : req.getEmail());
+                reg.setUsername(req.getEmail());
                 reg.setEmail(req.getEmail());
                 reg.setPassword(EmployeeInitialPassword.resolve(req.getPassword(), req.getPhone(),
                         company.getCountry() != null && !company.getCountry().isBlank() ? company.getCountry() : req.getCountry()));
@@ -307,6 +305,8 @@ public class EmployeeService {
                 newUserAccount = true;
             }
             employeeCompanyGuard.validateEmployment(user.getId(), req.getCompanyId());
+            com.example.demo.auth.service.LoginEmailIdentity.apply(user, req.getEmail(), userRepository);
+            userRepository.save(user);
             emp.setUser(user);
 
             // Assign role: use selected role, or default to EMPLOYEE+SELF.
@@ -566,19 +566,8 @@ public class EmployeeService {
      */
     private void synchronizeLinkedLoginEmail(Employee employee, String requestedEmail) {
         User linkedUser = employee.getUser();
-        if (linkedUser == null || requestedEmail.equalsIgnoreCase(linkedUser.getEmail())) {
-            return;
-        }
-
-        userRepository.findByEmail(requestedEmail)
-                .filter(otherUser -> !otherUser.getId().equals(linkedUser.getId()))
-                .ifPresent(otherUser -> {
-                    throw new BadRequestException(
-                            "Login email '" + requestedEmail + "' already belongs to another user. "
-                                    + "Use a different email or resolve the duplicate account first.");
-                });
-
-        linkedUser.setEmail(requestedEmail);
+        if (linkedUser == null) return;
+        com.example.demo.auth.service.LoginEmailIdentity.apply(linkedUser, requestedEmail, userRepository);
         userRepository.save(linkedUser);
         log.info("[employee-update] synchronized login email for employeeId={} userId={}",
                 employee.getId(), linkedUser.getId());
@@ -818,6 +807,7 @@ public class EmployeeService {
         return saved.getPhotoPath();
     }
 
+    @Transactional(readOnly = true)
     public List<EmployeeResponse> getByDepartment(Long departmentId) {
         return employeeRepository.findByDepartmentId(departmentId)
                 .stream().map(EmployeeResponse::from).collect(Collectors.toList());
@@ -893,7 +883,7 @@ public class EmployeeService {
         emp.setDateJoining(req.getDateJoining());
         emp.setEmployeeType(req.getEmployeeType());
         if (req.getDepartmentId() != null) emp.setDepartment(departmentRepository.findById(req.getDepartmentId()).orElse(null));
-        if (req.getJobPositionId() != null) emp.setJobPosition(jobPositionRepository.findById(req.getJobPositionId()).orElse(null));
+        EmployeePositions.apply(emp, req, jobPositionRepository);
         if (req.getJobRoleId() != null) emp.setJobRole(jobRoleRepository.findById(req.getJobRoleId()).orElse(null));
         if (req.getWorkTypeId() != null) emp.setWorkType(workTypeRepository.findById(req.getWorkTypeId()).orElse(null));
         if (req.getShiftId() != null) emp.setShift(shiftScheduleRepository.findById(req.getShiftId()).orElse(null));

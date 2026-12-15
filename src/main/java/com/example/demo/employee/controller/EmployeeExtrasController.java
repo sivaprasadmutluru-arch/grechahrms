@@ -94,6 +94,7 @@ public class EmployeeExtrasController {
         Employee employee = employeeRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Employee", id));
         workInfo.setEmployee(employee);
         reportingManagers.assign(employee, workInfo.getReportingManager() == null ? null : workInfo.getReportingManager().getId());
+        workInfo.setReportingManager(employee.getReportingManager());
         return ResponseEntity.ok(workInfoRepository.save(workInfo));
     }
 

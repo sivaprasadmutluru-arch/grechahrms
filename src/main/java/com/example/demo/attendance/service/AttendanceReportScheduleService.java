@@ -228,9 +228,15 @@ public class AttendanceReportScheduleService {
             byte[] report = attendance.exportToExcelBytes(companyId, null, from, to);
             String filename = "attendance-" + from + "-to-" + to + ".xlsx";
             String subject = "Attendance report: " + name + " (" + from + " to " + to + ")";
-            String body = "<p>Hello,</p><p>Your scheduled attendance report <strong>" + escape(name)
-                    + "</strong> for <strong>" + from + " to " + to + "</strong> is attached.</p>"
-                    + "<p>This message was sent automatically by GRECHA.AI.</p>";
+            String body = "<h2 style=\"margin:0 0 12px;font-size:20px;line-height:1.3;color:#0F172A;\">Scheduled Attendance Report</h2>"
+                    + "<p style=\"margin:0 0 14px;\">Hello,</p>"
+                    + "<p style=\"margin:0 0 16px;\">Your scheduled attendance report is ready and attached as an Excel workbook.</p>"
+                    + "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin:0 0 16px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;\">"
+                    + "<tr><td style=\"padding:12px 16px;font-size:13px;color:#64748B;width:120px;\">Schedule</td><td style=\"padding:12px 16px 12px 0;font-size:13.5px;font-weight:600;color:#0F172A;\">" + escape(name) + "</td></tr>"
+                    + "<tr><td style=\"padding:0 16px 12px;font-size:13px;color:#64748B;\">Period</td><td style=\"padding:0 16px 12px 0;font-size:13.5px;font-weight:600;color:#0F172A;\">" + from + " to " + to + "</td></tr>"
+                    + "<tr><td style=\"padding:0 16px 12px;font-size:13px;color:#64748B;\">Attachment</td><td style=\"padding:0 16px 12px 0;font-size:13.5px;font-weight:600;color:#2563EB;\">" + escape(filename) + "</td></tr>"
+                    + "</table>"
+                    + "<p style=\"margin:0;font-size:13px;color:#64748B;\">This report was generated and delivered automatically by GrechaHR.</p>";
             int sent = 0;
             for (Employee recipient : recipients) {
                 if (email.sendEmailWithAttachment(companyId, recipientEmail(recipient), subject, body, recipient, filename, report)) sent++;

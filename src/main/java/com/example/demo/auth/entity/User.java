@@ -43,6 +43,10 @@ public class User extends BaseEntity {
     @Column(name = "quick_start_tour_completed", nullable = false, columnDefinition = "boolean default false")
     private boolean quickStartTourCompleted = false;
 
+    /** Persistent per-user notification sound preference (null = not asked yet, true = enabled, false = muted). */
+    @Column(name = "notification_sound_enabled")
+    private Boolean notificationSoundEnabled;
+
     /** Configurable company-assignment ceiling for Account Managers. */
     @Column(name = "account_manager_company_limit", nullable = false, columnDefinition = "integer default 6")
     private int accountManagerCompanyLimit = 6;
@@ -52,6 +56,9 @@ public class User extends BaseEntity {
 
     @Column(name = "reset_token_expiry")
     private LocalDateTime resetTokenExpiry;
+
+    @Column(name = "token_version", nullable = false, columnDefinition = "integer default 0")
+    private int tokenVersion = 0;
 
     @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<UserRole> userRoles = new ArrayList<>();

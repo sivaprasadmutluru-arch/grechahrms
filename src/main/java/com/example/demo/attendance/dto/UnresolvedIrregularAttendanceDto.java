@@ -23,7 +23,7 @@ public class UnresolvedIrregularAttendanceDto {
         dto.setAttendanceDate(a.getAttendanceDate());
         dto.setCheckIn(a.getCheckIn());
         dto.setCheckOut(a.getCheckOut());
-        dto.setCheckoutNeedsReview(Boolean.TRUE.equals(a.getCheckoutNeedsReview()));
+        dto.setCheckoutNeedsReview(com.example.demo.attendance.service.OvertimeReview.checkoutNeedsReview(a));
         return dto;
     }
 }

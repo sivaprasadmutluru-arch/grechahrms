@@ -31,6 +31,7 @@ public class CreateOrganizationRequest {
 
     private SubscriptionPlan subscriptionPlan;  // Defaults to STANDARD if omitted
     private Integer maxBranches;               // Defaults to 5 if omitted
+    private String industry;                   // Defaults to GENERAL if omitted (drives starter Departments & Job Positions)
 
     // --- Head Office fields ---
 

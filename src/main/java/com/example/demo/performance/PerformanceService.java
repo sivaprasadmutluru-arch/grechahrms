@@ -69,6 +69,7 @@ class PerformanceService {
         if (scope.self() != null) result.put("selfId", scope.self().getId());
         result.set("settings", settings);
         ArrayNode employees = result.putArray("employees");
+        List<ObjectNode> alertList = new ArrayList<>();
         boolean editor = scope.hr();
         for (Employee employee : access.staff(scope)) {
             var rights = access.access(scope, employee);
@@ -100,9 +101,78 @@ class PerformanceService {
                 if (due != null) row.put("nextUpdate", due.toString());
                 row.put("overdue", due != null && LocalDate.now(ZONE).isAfter(due) && !released(review));
                 row.put("reviewDue", settings.path("reviewDate").asText());
+
+                int approvedVersion = approved.path("version").asInt(-1);
+                JsonNode progressLog = cycle.path("progress");
+                boolean showPct = settings.path("showProgressPercentage").asBoolean(true);
+                int totalKpis = 0, completedKpis = 0, blockedCount = 0, atRiskCount = 0, pctSum = 0;
+                ObjectNode statusCounts = object();
+                for (JsonNode item : approved.path("items")) {
+                    totalKpis++;
+                    String itemId = item.path("id").asText("");
+                    JsonNode latestProg = PerformancePdfExport.latestProgressForItem(progressLog, itemId, approvedVersion);
+                    if (latestProg == null) {
+                        statusCounts.put("NOT_STARTED", statusCounts.path("NOT_STARTED").asInt(0) + 1);
+                    } else {
+                        String st = latestProg.path("status").asText("NOT_STARTED");
+                        statusCounts.put(st, statusCounts.path(st).asInt(0) + 1);
+                        JsonNode stCfg = findProgressStatus(settings, st);
+                        boolean isCompleted = stCfg != null ? stCfg.path("isCompleted").asBoolean(false) : "COMPLETED".equals(st);
+                        boolean isAlert = stCfg != null ? stCfg.path("isAlert").asBoolean(false) : ("NOT_COMPLETED".equals(st) || "BLOCKED".equals(st) || "AT_RISK".equals(st) || "OFF_TRACK".equals(st));
+                        boolean isSevere = "NOT_COMPLETED".equals(st) || "BLOCKED".equals(st) || (stCfg != null && isAlert && "rose".equals(stCfg.path("tone").asText("")));
+                        int pct = "NOT_STARTED".equals(st) ? 0
+                                : (latestProg.hasNonNull("progressPercent")
+                                        ? latestProg.path("progressPercent").asInt(0)
+                                        : (isCompleted ? 100 : 0));
+                        pctSum += pct;
+                        if (isCompleted) completedKpis++;
+                        if (isSevere) blockedCount++;
+                        else if (isAlert) atRiskCount++;
+                        if (!released(review) && isAlert) {
+                            String stLabel = latestProg.path("statusLabel").asText("");
+                            if (stLabel.isBlank()) stLabel = progressStatusLabel(settings, st);
+                            String stTone = stCfg != null ? stCfg.path("tone").asText("amber") : ("NOT_COMPLETED".equals(st) || "BLOCKED".equals(st) || "OFF_TRACK".equals(st) ? "rose" : "amber");
+                            ObjectNode alert = object()
+                                    .put("employeeId", employee.getId())
+                                    .put("employeeName", name(employee))
+                                    .put("employeePhotoPath", Objects.toString(employee.getPhotoPath(), ""))
+                                    .put("designation", row.path("designation").asText(""))
+                                    .put("department", row.path("department").asText(""))
+                                    .put("manager", row.path("manager").asText(""))
+                                    .put("kpiId", itemId)
+                                    .put("kpiTitle", item.path("description").asText(""))
+                                    .put("status", st)
+                                    .put("statusLabel", stLabel)
+                                    .put("statusTone", stTone)
+                                    .put("comment", latestProg.path("comment").asText(""))
+                                    .put("actorRole", latestProg.path("actorRole").asText("MANAGER"))
+                                    .put("actorName", latestProg.path("actorName").asText(""))
+                                    .put("updatedAt", latestProg.path("at").asText(""));
+                            if (showPct) alert.put("progressPercent", pct);
+                            alertList.add(alert);
+                        }
+                    }
+                }
+                row.put("totalKpiCount", totalKpis);
+                row.put("completedKpiCount", completedKpis);
+                row.put("blockedCount", blockedCount);
+                row.put("atRiskCount", atRiskCount);
+                row.put("kpiPctSum", pctSum);
+                row.set("kpiStatusCounts", statusCounts);
+                if (showPct && totalKpis > 0) row.put("kpiCompletionPct", Math.round((double) pctSum / totalKpis));
             }
             employees.add(row);
         }
+        alertList.sort((a, b) -> {
+            String stA = a.path("status").asText("");
+            String stB = b.path("status").asText("");
+            int pA = ("NOT_COMPLETED".equals(stA) || "BLOCKED".equals(stA) || "OFF_TRACK".equals(stA)) ? 0 : 1;
+            int pB = ("NOT_COMPLETED".equals(stB) || "BLOCKED".equals(stB) || "OFF_TRACK".equals(stB)) ? 0 : 1;
+            if (pA != pB) return Integer.compare(pA, pB);
+            return b.path("updatedAt").asText("").compareTo(a.path("updatedAt").asText(""));
+        });
+        ArrayNode alertsNode = result.putArray("alerts");
+        alertList.forEach(alertsNode::add);
         return result.put("editor", editor);
     }
 
@@ -234,6 +304,38 @@ class PerformanceService {
         return sendJobDescriptionEmail(scope, null, displayName, option.name(), option.department(), version, recipient, note);
     }
 
+    com.example.demo.base.service.BrandedEmailLayout.OrgBranding branding(Authentication auth) {
+        var scope = access.scope(auth);
+        return emailService.brandingFor(scope.company());
+    }
+
+    ObjectNode masterJdDocument(Authentication auth, String roleId, Integer selectedVersion, boolean includeDraft) {
+        var scope = access.scope(auth);
+        require(scope.hr() || hasReports(scope));
+        RoleOption option = roleOptions(scope).stream().filter(row -> row.id().equals(roleId)).findFirst()
+                .orElseThrow(PerformanceAccess::denied);
+        ObjectNode data = store.get(scope.companyId(), "library", roleId).data();
+        ObjectNode result = object()
+                .put("roleId", option.id())
+                .put("roleName", option.name())
+                .put("department", option.department())
+                .put("company", scope.company().getName());
+        if (includeDraft) {
+            require(scope.hr());
+            if (!data.path("draft").isObject()) throw invalid("No draft exists for this master job description.");
+            result.put("draft", true).put("version", "Draft").put("publishedAt", "");
+            result.set("fields", data.path("draft").deepCopy());
+            return result;
+        }
+        JsonNode version = publishedVersion(data, selectedVersion);
+        if (version.isMissingNode()) throw invalid("Publish this master job description before exporting it.");
+        result.put("draft", false)
+                .put("version", version.path("version").asInt(1))
+                .put("publishedAt", version.path("at").asText(""));
+        result.set("fields", version.path("fields").deepCopy());
+        return result;
+    }
+
     @Transactional
     ObjectNode assignMasterJobDescription(Authentication auth, String roleId, List<Long> employeeIds,
                                           boolean publish, boolean sendEmail, String note) {
@@ -255,7 +357,11 @@ class PerformanceService {
 
         var settings = currentSettings(scope.companyId());
         String currentCycleId = settings.path("id").asText();
+        ObjectNode assignmentKpis = publish ? PerformanceAssignmentKpis.blueprint(
+                store.get(scope.companyId(), "kpi_template", roleId).data(), store.list(scope.companyId(), "employee"),
+                roleId, master.path("version").asInt(), currentCycleId) : object();
         int assignedCount = 0;
+        int kpiAssignedCount = 0;
         int publishedCount = 0;
         int emailedCount = 0;
         List<String> errors = new ArrayList<>();
@@ -273,20 +379,29 @@ class PerformanceService {
                 cycle.set("settings", settings.deepCopy());
 
                 if (publish) {
-                    publishJd(jd, publishableJd(scope, master.path("fields"), employeeId), scope.user());
+                    ObjectNode assignFields = assignableJdFields(scope, master.path("fields"), right.employee(), false);
+                    ObjectNode readyFields = hasReportingManagerId(assignFields)
+                            ? publishableJd(scope, assignFields, employeeId)
+                            : cleanJd(assignFields, true);
+                    publishJd(jd, readyFields, scope.user());
                     ObjectNode version = (ObjectNode) latest(jd);
                     if (version != null) {
                         version.put("masterRole", roleId).put("masterVersion", master.path("version").asInt());
                     }
                     jd.put("masterRole", roleId).put("masterVersion", master.path("version").asInt());
-                    notify(right.employee(), scope, "Job description published", "Review and acknowledge your job description.", employeeId);
+                    notify(right.employee(), scope, "Job description published", "Your job description has been published and is ready to view.", employeeId);
                     publishedCount++;
                 } else {
                     jd.set("draft", cleanJd(master.path("fields"), false));
                     jd.put("masterRole", roleId).put("masterVersion", master.path("version").asInt());
                 }
 
+                boolean kpisAssigned = publish && assignJdKpis(cycle, assignmentKpis, settings, scope.user());
                 store.save(scope.companyId(), "employee", key, stored.revision(), document);
+                if (kpisAssigned) {
+                    kpiAssignedCount++;
+                    notify(right.employee(), scope, "KPIs assigned", "Your KPIs have been assigned with your job description and are ready to view.", employeeId);
+                }
                 assignedCount++;
 
                 try {
@@ -323,6 +438,7 @@ class PerformanceService {
 
         ObjectNode response = object()
                 .put("assigned", assignedCount)
+                .put("kpisAssigned", kpiAssignedCount)
                 .put("published", publishedCount)
                 .put("emailed", emailedCount)
                 .put("roleName", option.name())
@@ -359,7 +475,7 @@ class PerformanceService {
 
         String company = scope.company().getName();
         String subject = "Job Description – " + title + " – " + company;
-        String html = PerformanceDocuments.jobDescriptionEmail(company, employeeName, title, department, version,
+        String html = PerformanceDocuments.jobDescriptionEmail(emailService.brandingFor(scope.company()), company, employeeName, title, department, version,
                 note == null ? "" : note.strip());
         int sentCount = 0;
         List<String> failed = new ArrayList<>();
@@ -392,7 +508,16 @@ class PerformanceService {
         if (!requested.equals(currentId) && selected.isMissingNode()) throw invalid("This performance cycle is unavailable.");
 
         ObjectNode result = identity(right).put("revision", saved.revision()).put("currentCycle", requested.equals(currentId));
-        result.set("settings", requested.equals(currentId) ? settings : selected.path("settings"));
+        ObjectNode viewSettings = requested.equals(currentId)
+                ? settings.deepCopy()
+                : (selected.path("settings").isObject() ? (ObjectNode) selected.path("settings").deepCopy() : settings.deepCopy());
+        if (!viewSettings.has("showProgressPercentage")) {
+            viewSettings.put("showProgressPercentage", settings.path("showProgressPercentage").asBoolean(true));
+        }
+        if (!viewSettings.path("progressStatuses").isArray() || viewSettings.path("progressStatuses").isEmpty()) {
+            viewSettings.set("progressStatuses", settings.path("progressStatuses").deepCopy());
+        }
+        result.set("settings", ensureProgressSettings(viewSettings));
         ObjectNode jd = object();
         JsonNode storedJd = saved.data().path("jd");
         if (right.edit()) jd = storedJd.isObject() ? (ObjectNode) storedJd.deepCopy() : object();
@@ -410,6 +535,8 @@ class PerformanceService {
             if (!approved(cycle).isMissingNode()) cycle.put("status", "APPROVED");
         }
         JsonNode review = cycle.path("review");
+        LocalDate nextProgressUpdate = monitoringDue(result.path("settings"), cycle);
+        if (nextProgressUpdate != null) result.put("nextUpdate", nextProgressUpdate.toString());
         result.put("reviewOpen", !LocalDate.now(ZONE).isBefore(date(result.path("settings"), "reviewDate"))
                 && !approved(cycle).isMissingNode() && !cycle.path("draft").isObject()
                 && (!review.hasNonNull("status") || "DRAFT".equals(review.path("status").asText())));
@@ -493,15 +620,20 @@ class PerformanceService {
                     if (jd.has("draft") && !payload.path("replaceDraft").asBoolean(false))
                         throw invalid("An employee JD draft already exists. Confirm replacement before assigning.");
                 }
-                boolean publish = payload.path("publish").asBoolean(false);
+                boolean publish = payload.path("publish").asBoolean(true);
+                boolean preserveProfile = payload.path("preserveProfile").asBoolean(false);
                 if (publish) {
-                    publishJd(jd, publishableJd(scope, master.path("fields"), employeeId), scope.user());
+                    ObjectNode assignFields = assignableJdFields(scope, master.path("fields"), right.employee(), preserveProfile);
+                    ObjectNode readyFields = hasReportingManagerId(assignFields)
+                            ? publishableJd(scope, assignFields, employeeId)
+                            : cleanJd(assignFields, true);
+                    publishJd(jd, readyFields, scope.user());
                     ObjectNode version = (ObjectNode) latest(jd);
                     if (version != null) {
                         version.put("masterRole", role).put("masterVersion", master.path("version").asInt());
                     }
                     jd.put("masterRole", role).put("masterVersion", master.path("version").asInt());
-                    notify(right.employee(), scope, "Job description published", "Review and acknowledge your job description.", employeeId);
+                    notify(right.employee(), scope, "Job description published", "Your job description has been published and is ready to view.", employeeId);
                 } else {
                     jd.set("draft", cleanJd(master.path("fields"), false));
                     jd.put("masterRole", role).put("masterVersion", master.path("version").asInt());
@@ -543,7 +675,7 @@ class PerformanceService {
                     version.set("masterVersion", jd.path("masterVersion"));
                 }
                 syncReportingManagerFromJd(right.employee(), fields, scope.companyId());
-                notify(right.employee(), scope, "Job description published", "Review and acknowledge your job description.", employeeId);
+                notify(right.employee(), scope, "Job description published", "Your job description has been published and is ready to view.", employeeId);
             }
             case "jd-acknowledge" -> {
                 require(right.own());
@@ -551,31 +683,34 @@ class PerformanceService {
             }
             case "kpi-save", "kpi-submit", "kpi-amend" -> {
                 require(right.edit());
-                boolean submit = !"kpi-save".equals(action);
+                boolean publish = !"kpi-save".equals(action);
                 JsonNode active = approved(cycle);
                 if ("kpi-amend".equals(action) && active.isMissingNode())
-                    throw invalid("Only the current approved KPI set can be revised.");
-                if (!currentCycle || cycle.path("review").has("status") || "SUBMITTED".equals(cycle.path("status").asText()))
-                    throw invalid("This KPI set is no longer editable as a draft.");
-                if (submit && right.manager() == null)
-                    throw invalid("Assign a reporting manager before submitting KPIs for approval.");
+                    throw invalid("Only the current active KPI set can be revised.");
+                if (!currentCycle || cycle.path("review").has("status"))
+                    throw invalid("This KPI set is no longer editable.");
                 if (latest(jd).isMissingNode()) throw invalid("Publish the employee job description first.");
                 boolean custom = payload.path("custom").asBoolean();
                 ObjectNode draft = object().put("custom", custom);
                 JsonNode priorItems = cycle.has("draft") ? cycle.path("draft").path("items") : active.path("items");
-                draft.set("items", items(payload, custom, submit, priorItems));
-                scheduleKpis((ArrayNode) draft.path("items"), settings, active, submit);
+                draft.set("items", items(payload, custom, publish, priorItems));
+                scheduleKpis((ArrayNode) draft.path("items"), settings, active, publish);
                 if (!active.isMissingNode()) draft.put("baseVersion", active.path("version").asInt());
-                cycle.set("draft", draft);
-                cycle.put("status", submit ? "SUBMITTED" : "DRAFT");
-                if (submit) {
+                if (publish) {
                     String role = right.manages() ? "MANAGER" : "HR";
-                    cycle.put("submittedBy", scope.user()).put("submittedRole", role);
-                    array(cycle, "approvalEvents").add(event(scope.user()).put("action", "SUBMITTED").put("role", role)
-                            .put("baseVersion", draft.path("baseVersion").asInt(0)));
-                    String message = name(right.employee()) + "’s proposed KPIs are ready to review.";
-                    if ("HR".equals(role)) notify(right.manager(), scope, "KPIs ready for approval", message, employeeId);
-                    else notifyHr(scope, "KPIs ready for approval", message, employeeId);
+                    publishKpis(cycle, (ObjectNode) draft.deepCopy(), scope.user());
+                    cycle.remove(List.of("draft", "changeComment", "submittedBy", "submittedRole"));
+                    cycle.put("status", "APPROVED");
+                    int newVersion = approved(cycle).path("version").asInt(1);
+                    array(cycle, "approvalEvents").add(event(scope.user())
+                            .put("action", "APPROVED")
+                            .put("role", role)
+                            .put("version", newVersion));
+                    notify(right.employee(), scope, "KPIs assigned",
+                            "Your KPIs for this cycle are now live and ready to view.", employeeId);
+                } else {
+                    cycle.set("draft", draft);
+                    if (active.isMissingNode()) cycle.put("status", "DRAFT");
                 }
             }
             case "kpi-approve", "kpi-request-changes" -> {
@@ -614,9 +749,45 @@ class PerformanceService {
                 array(cycle, "approvalEvents").add(event(scope.user()).put("action", "REVISION_DISCARDED"));
             }
             case "progress" -> {
-                require(right.manages());
+                require(right.manages() || right.own());
                 if (!currentCycle || released(cycle.path("review"))) throw invalid("This cycle is closed for progress updates.");
-                addProgress(cycle, payload, scope.user());
+                JsonNode currentApproved = approved(cycle);
+                if (currentApproved.isMissingNode()) throw invalid("Create and assign KPIs before posting progress updates.");
+                boolean byEmployee = right.own() && !right.manages();
+                String actorRole = byEmployee ? "EMPLOYEE" : "MANAGER";
+                String actorName = byEmployee ? name(right.employee()) : name(right.manager());
+                ObjectNode posted = addProgress(cycle, payload, scope.user(), actorRole, actorName, settings);
+                String statusCode = posted.path("status").asText("");
+                String statusLabel = posted.path("statusLabel").asText(progressStatusLabel(settings, statusCode));
+                boolean isCompleted = posted.path("isCompleted").asBoolean("COMPLETED".equals(statusCode));
+                boolean isAlert = posted.path("isAlert").asBoolean("BLOCKED".equals(statusCode) || "AT_RISK".equals(statusCode) || "OFF_TRACK".equals(statusCode));
+                String kpiTitle = posted.path("kpiTitle").asText("");
+                String note = posted.path("comment").asText("");
+                String pctSuffix = posted.hasNonNull("progressPercent") ? " (" + posted.path("progressPercent").asInt() + "%)" : "";
+                String snippet = note.length() > 140 ? note.substring(0, 140) + "…" : note;
+                if (byEmployee) {
+                    String title = isAlert ? "KPI attention needed: " + statusLabel
+                            : isCompleted ? "KPI marked " + statusLabel
+                            : "KPI progress updated";
+                    String msg = name(right.employee()) + " updated"
+                            + (kpiTitle.isBlank() ? " a KPI" : " \"" + kpiTitle + "\"")
+                            + " to " + statusLabel + pctSuffix
+                            + (snippet.isBlank() ? "." : " — " + snippet);
+                    notify(right.manager(), scope, title, msg, employeeId);
+                    if (isAlert) {
+                        sendPerformanceAlertEmail(scope.companyId(), right.manager(),
+                                "Action needed: KPI " + statusLabel + " — " + name(right.employee()),
+                                "KPI Status: " + statusLabel,
+                                name(right.employee()) + " flagged a KPI as <strong>" + statusLabel + pctSuffix + "</strong>.",
+                                kpiTitle, note, employeeId);
+                    }
+                } else {
+                    String msg = (actorName.isBlank() ? "Your reporting manager" : actorName)
+                            + " updated" + (kpiTitle.isBlank() ? " your KPI" : " \"" + kpiTitle + "\"")
+                            + " to " + statusLabel + pctSuffix
+                            + (snippet.isBlank() ? "." : " — " + snippet);
+                    notify(right.employee(), scope, "KPI progress updated", msg, employeeId);
+                }
             }
             case "review-save", "review-submit" -> {
                 require(right.manages());
@@ -645,8 +816,31 @@ class PerformanceService {
             }
             default -> throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
+        if (currentCycle && ("jd-publish".equals(action)
+                || ("jd-assign".equals(action) && payload.path("publish").asBoolean(true)))) {
+            JsonNode publishedJd = latest(jd);
+            String assignedRole = publishedJd.path("masterRole").asText(jd.path("masterRole").asText());
+            int assignedVersion = publishedJd.path("masterVersion").asInt(jd.path("masterVersion").asInt());
+            if (!assignedRole.isBlank()) {
+                ObjectNode blueprint = PerformanceAssignmentKpis.blueprint(
+                        store.get(scope.companyId(), "kpi_template", assignedRole).data(),
+                        store.list(scope.companyId(), "employee"), assignedRole, assignedVersion, requested);
+                if (assignJdKpis(cycle, blueprint, settings, scope.user()))
+                    notify(right.employee(), scope, "KPIs assigned", "Your KPIs have been assigned with your job description and are ready to view.", employeeId);
+            }
+        }
         if (cycle.size() == 1) cycles.remove(requested);
         return view(right, store.save(scope.companyId(), "employee", key, revision, document), requested);
+    }
+
+    private static boolean assignJdKpis(ObjectNode cycle, JsonNode blueprint, JsonNode settings, long actor) {
+        ObjectNode content = PerformanceAssignmentKpis.content(blueprint, cycle, settings);
+        if (content == null) return false;
+        publishKpis(cycle, content, actor);
+        cycle.put("status", "APPROVED");
+        array(cycle, "approvalEvents").add(event(actor).put("action", "APPROVED")
+                .put("source", "JD_ASSIGNMENT").put("version", approved(cycle).path("version").asInt()));
+        return true;
     }
 
     private static ObjectNode version(ObjectNode track, JsonNode payload) {
@@ -822,6 +1016,35 @@ class PerformanceService {
         return res;
     }
 
+    private ObjectNode assignableJdFields(PerformanceAccess.Scope scope, JsonNode masterFields,
+                                          Employee employee, boolean preserveProfile) {
+        ObjectNode fields = masterFields != null && masterFields.isObject()
+                ? (ObjectNode) masterFields.deepCopy()
+                : object();
+        if (employee != null && employee.getReportingManager() != null) {
+            Employee empManager = employee.getReportingManager();
+            boolean activeInCompany = empManager.isActive()
+                    && empManager.getCompany() != null
+                    && Long.valueOf(scope.companyId()).equals(empManager.getCompany().getId())
+                    && !empManager.getId().equals(employee.getId());
+            JsonNode masterMgr = fields.path("reportingManagerId");
+            boolean missingOrSelf = !masterMgr.isIntegralNumber()
+                    || !masterMgr.canConvertToLong()
+                    || masterMgr.asLong() <= 0
+                    || masterMgr.asLong() == employee.getId().longValue();
+            if (activeInCompany && (preserveProfile || missingOrSelf)) {
+                fields.put("reportingManagerId", empManager.getId());
+                fields.put("reportingTo", name(empManager));
+            }
+        }
+        return fields;
+    }
+
+    private static boolean hasReportingManagerId(JsonNode fields) {
+        JsonNode selected = fields != null ? fields.path("reportingManagerId") : null;
+        return selected != null && selected.isIntegralNumber() && selected.canConvertToLong() && selected.asLong() > 0;
+    }
+
     private ObjectNode publishableJd(PerformanceAccess.Scope scope, JsonNode input) {
         return publishableJd(scope, input, null);
     }
@@ -927,7 +1150,17 @@ class PerformanceService {
             throw invalid("A new cycle must start today or later.");
         ObjectNode next = object().put("id", datesChanged ? uid() : previous.path("id").asText())
                 .put("monitoring", monitoring).put("frequency", review).put("start", start.toString())
-                .put("end", end.toString()).put("reviewDate", reviewDate.toString());
+                .put("end", end.toString()).put("reviewDate", reviewDate.toString())
+                .put("showProgressPercentage", body.has("showProgressPercentage")
+                        ? body.path("showProgressPercentage").asBoolean(true)
+                        : previous.path("showProgressPercentage").asBoolean(true));
+        if (body.has("progressStatuses")) {
+            next.set("progressStatuses", cleanProgressStatuses(body.path("progressStatuses")));
+        } else {
+            next.set("progressStatuses", previous.path("progressStatuses").isArray() && !previous.path("progressStatuses").isEmpty()
+                    ? previous.path("progressStatuses").deepCopy()
+                    : defaultProgressStatuses());
+        }
         ArrayNode scale = next.putArray("scale");
         JsonNode proposed = body.path("scale");
         if (!proposed.isArray() || proposed.size() != 3) throw invalid("Provide labels and definitions for the three fixed ratings.");
@@ -943,7 +1176,7 @@ class PerformanceService {
 
     ObjectNode currentSettings(long company) {
         var existing = store.get(company, "settings", "company").data().path("current");
-        if (existing instanceof ObjectNode node) return node;
+        if (existing instanceof ObjectNode node) return ensureProgressSettings(node.deepCopy());
         LocalDate today = LocalDate.now(ZONE);
         LocalDate start = today.withMonth(((today.getMonthValue() - 1) / 3) * 3 + 1).withDayOfMonth(1);
         LocalDate end = start.plusMonths(3).minusDays(1);
@@ -954,36 +1187,283 @@ class PerformanceService {
                 .add(object().put("value", 1).put("label", "Developing").put("definition", "Below agreed expectations; improvement required."))
                 .add(object().put("value", 2).put("label", "Dependable").put("definition", "Consistently meets agreed expectations."))
                 .add(object().put("value", 3).put("label", "High Impact").put("definition", "Exceeds expectations and creates measurable additional value."));
-        return defaults;
+        return ensureProgressSettings(defaults);
+    }
+
+    ObjectNode kpiTemplates(Authentication auth) {
+        var scope = access.scope(auth);
+        require(scope.hr() || hasReports(scope));
+        var options = roleOptions(scope);
+        var savedTemplates = store.list(scope.companyId(), "kpi_template");
+        ObjectNode result = object();
+        ArrayNode list = result.putArray("templates");
+        for (RoleOption option : options) {
+            var doc = savedTemplates.get(option.id());
+            if (doc == null || !doc.data().path("items").isArray() || doc.data().path("items").isEmpty()) continue;
+            ObjectNode row = object()
+                    .put("roleId", option.id())
+                    .put("roleName", option.name())
+                    .put("department", option.department())
+                    .put("revision", doc.revision())
+                    .put("custom", doc.data().path("custom").asBoolean(false))
+                    .put("updatedAt", doc.data().path("updatedAt").asText(""));
+            row.set("items", doc.data().path("items").deepCopy());
+            list.add(row);
+        }
+        return result;
+    }
+
+    ObjectNode kpiTemplate(Authentication auth, String roleId) {
+        var scope = access.scope(auth);
+        require(scope.hr() || hasReports(scope));
+        RoleOption option = roleOptions(scope).stream().filter(r -> r.id().equals(roleId)).findFirst()
+                .orElseThrow(PerformanceAccess::denied);
+        var doc = store.get(scope.companyId(), "kpi_template", roleId);
+        ObjectNode row = object()
+                .put("roleId", option.id())
+                .put("roleName", option.name())
+                .put("department", option.department())
+                .put("revision", doc.revision())
+                .put("custom", doc.data().path("custom").asBoolean(false))
+                .put("updatedAt", doc.data().path("updatedAt").asText(""));
+        if (doc.data().path("items").isArray()) row.set("items", doc.data().path("items").deepCopy());
+        else row.putArray("items");
+        return row;
+    }
+
+    @Transactional
+    ObjectNode saveKpiTemplate(Authentication auth, String roleId, long revision, JsonNode payload) {
+        var scope = access.scope(auth);
+        require(scope.hr() || hasReports(scope));
+        RoleOption option = roleOptions(scope).stream().filter(r -> r.id().equals(roleId)).findFirst()
+                .orElseThrow(PerformanceAccess::denied);
+        var existing = store.get(scope.companyId(), "kpi_template", roleId);
+        if (revision >= 0 && revision != existing.revision()) throw PerformanceStore.conflict();
+        boolean custom = payload.path("custom").asBoolean(false);
+        ArrayNode items = templateItems(payload, custom);
+        ObjectNode document = object()
+                .put("custom", custom)
+                .put("updatedAt", Instant.now().toString())
+                .put("updatedBy", scope.user());
+        document.set("items", items);
+        var saved = store.save(scope.companyId(), "kpi_template", roleId, existing.revision(), document);
+        ObjectNode res = object()
+                .put("roleId", option.id())
+                .put("roleName", option.name())
+                .put("department", option.department())
+                .put("revision", saved.revision())
+                .put("custom", custom)
+                .put("updatedAt", document.path("updatedAt").asText(""))
+                .put("message", "Saved " + items.size() + " reusable KPI(s) for " + option.name() + ".");
+        res.set("items", items.deepCopy());
+        return res;
+    }
+
+    @Transactional
+    ObjectNode deleteKpiTemplate(Authentication auth, String roleId, long revision) {
+        var scope = access.scope(auth);
+        require(scope.hr());
+        roleOptions(scope).stream().filter(r -> r.id().equals(roleId)).findFirst()
+                .orElseThrow(PerformanceAccess::denied);
+        var existing = store.get(scope.companyId(), "kpi_template", roleId);
+        if (existing.revision() == 0) return object().put("deleted", false);
+        long expected = revision > 0 ? revision : existing.revision();
+        store.delete(scope.companyId(), "kpi_template", roleId, expected);
+        return object().put("deleted", true).put("roleId", roleId);
     }
 
     @Transactional
     public void reminders(long companyId, LocalDate today) {
         var settings = currentSettings(companyId);
+        String cycleId = settings.path("id").asText();
+        LocalDate cycleEnd = date(settings, "end");
         var candidates = store.list(companyId, "employee");
         if (candidates.isEmpty()) return;
         for (var row : candidates.entrySet()) {
-            JsonNode cycle = row.getValue().data().path("cycles").path(settings.path("id").asText());
-            if (approved(cycle).isMissingNode() || released(cycle.path("review"))) continue;
-            long employeeId = Long.parseLong(row.getKey());
+            JsonNode cycle = row.getValue().data().path("cycles").path(cycleId);
+            if (released(cycle.path("review"))) continue;
+            long employeeId;
+            try { employeeId = Long.parseLong(row.getKey()); }
+            catch (NumberFormatException ignored) { continue; }
             var target = access.companyEmployeeForReminder(companyId, employeeId);
-            if (target == null || target.manager() == null || target.manager().getUser() == null) continue;
+            if (target == null) continue;
+            Employee emp = target.employee();
+            Employee mgr = target.manager();
+
+            // 1. Pending KPI approval escalation (after 2 days in SUBMITTED status)
+            if ("SUBMITTED".equals(cycle.path("status").asText()) && cycle.path("draft").isObject()) {
+                LocalDate submittedDate = lastApprovalEventDate(cycle, "SUBMITTED");
+                if (submittedDate != null && !today.isBefore(submittedDate.plusDays(2))) {
+                    String key = cycleId + ":approval-pending:" + submittedDate;
+                    if (store.claimReminder(companyId, employeeId, key)) {
+                        String submittedRole = cycle.path("submittedRole").asText("");
+                        if ("HR".equals(submittedRole) && mgr != null && mgr.getUser() != null) {
+                            notifications.send(mgr.getUser().getId(), "KPI approval awaiting your decision",
+                                    name(emp) + "’s KPI plan has been awaiting your approval since " + submittedDate + ".",
+                                    Notification.NotificationType.GENERAL, "SMART_PERFORMANCE", employeeId, emp.getCompany());
+                            sendPerformanceAlertEmail(companyId, mgr,
+                                    "Reminder: KPI Approval Needed — " + name(emp),
+                                    "KPI Approval Pending",
+                                    name(emp) + "’s KPI targets are awaiting your review and agreement.",
+                                    "", "Submitted on " + submittedDate + ". Please review and approve or request changes.", employeeId);
+                        }
+                    }
+                }
+            }
+
+            JsonNode currentApproved = approved(cycle);
+            if (currentApproved.isMissingNode()) continue;
+
+            // 2. Unacknowledged KPIs nudge to employee (after 3 days since approval)
+            if (!currentApproved.has("acknowledgement") && emp.getUser() != null) {
+                LocalDate approvedDate = parseEventDate(currentApproved.path("at").asText(""));
+                if (approvedDate != null && !today.isBefore(approvedDate.plusDays(3))) {
+                    String key = cycleId + ":kpi-ack:v" + currentApproved.path("version").asInt(1);
+                    if (store.claimReminder(companyId, employeeId, key)) {
+                        notifications.send(emp.getUser().getId(), "Please acknowledge your agreed KPIs",
+                                "Your KPIs for this cycle were approved on " + approvedDate + ". Review and acknowledge them to start logging progress.",
+                                Notification.NotificationType.GENERAL, "SMART_PERFORMANCE", employeeId, emp.getCompany());
+                        sendPerformanceAlertEmail(companyId, emp,
+                                "Reminder: Acknowledge Your KPIs",
+                                "KPI Acknowledgement Pending",
+                                "Your KPI targets for the current performance cycle are ready for your acknowledgement.",
+                                "", "Once acknowledged, you can post progress updates and flag any blockers directly to your manager.", employeeId);
+                    }
+                }
+            }
+
+            // 3. Individual KPI approaching deadlines (7d & 3d) and overdue alerts
+            int approvedVersion = currentApproved.path("version").asInt(-1);
+            JsonNode progressLog = cycle.path("progress");
+            for (JsonNode item : currentApproved.path("items")) {
+                String itemId = item.path("id").asText("");
+                String title = item.path("description").asText("KPI");
+                JsonNode latestProg = PerformancePdfExport.latestProgressForItem(progressLog, itemId, approvedVersion);
+                if (latestProg != null && "COMPLETED".equals(latestProg.path("status").asText())) continue;
+                LocalDate deadline = scheduleDate(item, "deadline", cycleEnd);
+                long daysLeft = java.time.temporal.ChronoUnit.DAYS.between(today, deadline);
+                if (daysLeft == 7 || daysLeft == 3) {
+                    String key = cycleId + ":deadline:" + itemId + ":" + deadline + ":d" + daysLeft;
+                    if (store.claimReminder(companyId, employeeId, key) && emp.getUser() != null) {
+                        notifications.send(emp.getUser().getId(), "KPI deadline in " + daysLeft + " days",
+                                "\"" + title + "\" is due on " + deadline + ".",
+                                Notification.NotificationType.GENERAL, "SMART_PERFORMANCE", employeeId, emp.getCompany());
+                        sendPerformanceAlertEmail(companyId, emp,
+                                "Reminder: KPI Due in " + daysLeft + " Days",
+                                "Upcoming KPI Deadline",
+                                "Your KPI is due in <strong>" + daysLeft + " days</strong> (" + deadline + ").",
+                                title, "Post a progress update or flag any blockers if you need support.", employeeId);
+                    }
+                } else if (daysLeft < 0) {
+                    String key = cycleId + ":deadline:" + itemId + ":" + deadline + ":overdue";
+                    if (store.claimReminder(companyId, employeeId, key)) {
+                        if (emp.getUser() != null) {
+                            notifications.send(emp.getUser().getId(), "KPI deadline overdue",
+                                    "\"" + title + "\" passed its deadline on " + deadline + ". Please update its status.",
+                                    Notification.NotificationType.GENERAL, "SMART_PERFORMANCE", employeeId, emp.getCompany());
+                            sendPerformanceAlertEmail(companyId, emp,
+                                    "Action Needed: KPI Deadline Overdue",
+                                    "Overdue KPI Target",
+                                    "Your KPI passed its deadline on <strong>" + deadline + "</strong>.",
+                                    title, "Please post a status update or coordinate with your manager.", employeeId);
+                        }
+                        if (mgr != null && mgr.getUser() != null) {
+                            notifications.send(mgr.getUser().getId(), "Team KPI deadline overdue",
+                                    name(emp) + "’s KPI \"" + title + "\" passed its deadline on " + deadline + ".",
+                                    Notification.NotificationType.GENERAL, "SMART_PERFORMANCE", employeeId, emp.getCompany());
+                        }
+                    }
+                }
+            }
+
+            // 4. Existing manager monitoring & formal review reminders
+            if (mgr == null || mgr.getUser() == null) continue;
             LocalDate due = monitoringDue(settings, cycle);
             if (due != null && !today.isBefore(due)) {
-                String key = settings.path("id").asText() + ":update:" + due + (today.isAfter(due) ? ":overdue" : ":due");
-                if (store.claimReminder(companyId, employeeId, key)) notifications.send(target.manager().getUser().getId(),
-                        today.isAfter(due) ? "KPI progress update overdue" : "KPI progress update due",
-                        "Update KPI progress for " + name(target.employee()) + ".", Notification.NotificationType.GENERAL,
-                        "SMART_PERFORMANCE", employeeId, target.employee().getCompany());
+                String key = cycleId + ":update:" + due + (today.isAfter(due) ? ":overdue" : ":due");
+                if (store.claimReminder(companyId, employeeId, key)) {
+                    notifications.send(mgr.getUser().getId(),
+                            today.isAfter(due) ? "KPI progress update overdue" : "KPI progress update due",
+                            "Update KPI progress for " + name(emp) + ".", Notification.NotificationType.GENERAL,
+                            "SMART_PERFORMANCE", employeeId, emp.getCompany());
+                    sendPerformanceAlertEmail(companyId, mgr,
+                            (today.isAfter(due) ? "Overdue: " : "Reminder: ") + "KPI Progress Update — " + name(emp),
+                            today.isAfter(due) ? "KPI Progress Update Overdue" : "KPI Progress Update Due",
+                            "A periodic KPI progress check-in is due for <strong>" + escapeHtml(name(emp)) + "</strong>.",
+                            "", "Open the employee's KPI plan to review their updates and record your feedback.", employeeId);
+                }
             }
             LocalDate reviewDate = date(settings, "reviewDate");
             if (!today.isBefore(reviewDate) && !"SUBMITTED".equals(cycle.path("review").path("status").asText())
-                    && store.claimReminder(companyId, employeeId, settings.path("id").asText() + ":review:" + reviewDate)) {
-                notifications.send(target.manager().getUser().getId(), "Performance review due",
-                        "Complete the formal review for " + name(target.employee()) + ".", Notification.NotificationType.GENERAL,
-                        "SMART_PERFORMANCE", employeeId, target.employee().getCompany());
+                    && store.claimReminder(companyId, employeeId, cycleId + ":review:" + reviewDate)) {
+                notifications.send(mgr.getUser().getId(), "Performance review due",
+                        "Complete the formal review for " + name(emp) + ".", Notification.NotificationType.GENERAL,
+                        "SMART_PERFORMANCE", employeeId, emp.getCompany());
+                sendPerformanceAlertEmail(companyId, mgr,
+                        "Performance Review Open — " + name(emp),
+                        "Formal Performance Review Due",
+                        "The performance review window is now open for <strong>" + escapeHtml(name(emp)) + "</strong>.",
+                        "", "Please complete ratings and submit the review for HR calibration.", employeeId);
             }
         }
+    }
+
+    private void sendPerformanceAlertEmail(Long companyId, Employee recipient, String subject, String heading,
+                                           String leadHtml, String kpiTitle, String detailText, long employeeId) {
+        if (recipient == null || recipient.getEmail() == null || recipient.getEmail().isBlank()) return;
+        try {
+            if (!emailService.hasActiveSmtpConfig(companyId)) return;
+            String link = com.example.demo.base.service.BrandedEmailLayout.PORTAL_URL
+                    + "/performance/employees/" + employeeId + "?tab=kpis";
+            StringBuilder body = new StringBuilder();
+            body.append("<h2 style=\"margin:0 0 12px;font-size:20px;line-height:1.3;color:#0F172A;\">")
+                    .append(escapeHtml(heading)).append("</h2>");
+            body.append("<p style=\"margin:0 0 14px;\">Hello ").append(escapeHtml(name(recipient))).append(",</p>");
+            body.append("<p style=\"margin:0 0 16px;\">").append(leadHtml).append("</p>");
+            if ((kpiTitle != null && !kpiTitle.isBlank()) || (detailText != null && !detailText.isBlank())) {
+                body.append("<div style=\"margin:0 0 18px;padding:14px 16px;background:#F8FAFC;border:1px solid #E2E8F0;border-left:3px solid #2563EB;border-radius:0 10px 10px 0;\">");
+                if (kpiTitle != null && !kpiTitle.isBlank()) {
+                    body.append("<p style=\"margin:0 0 6px;font-size:13.5px;font-weight:700;color:#0F172A;\">KPI: ")
+                            .append(escapeHtml(kpiTitle)).append("</p>");
+                }
+                if (detailText != null && !detailText.isBlank()) {
+                    body.append("<p style=\"margin:0;font-size:13.5px;color:#334155;white-space:pre-wrap;\">")
+                            .append(escapeHtml(detailText)).append("</p>");
+                }
+                body.append("</div>");
+            }
+            body.append(com.example.demo.base.service.BrandedEmailLayout.primaryButton(link, "Open KPI Plan"));
+            emailService.sendEmail(companyId, recipient.getEmail(), subject, body.toString(), recipient);
+        } catch (Exception ex) {
+            log.debug("Non-fatal performance alert email failure for employee {}: {}", employeeId, ex.getMessage());
+        }
+    }
+
+    private static LocalDate parseEventDate(String iso) {
+        if (iso == null || iso.isBlank()) return null;
+        try { return Instant.parse(iso).atZone(ZONE).toLocalDate(); }
+        catch (RuntimeException ex) {
+            try { return LocalDate.parse(iso.substring(0, Math.min(10, iso.length()))); }
+            catch (RuntimeException ignored) { return null; }
+        }
+    }
+
+    private static LocalDate lastApprovalEventDate(JsonNode cycle, String action) {
+        JsonNode events = cycle.path("approvalEvents");
+        LocalDate found = null;
+        if (events.isArray()) {
+            for (JsonNode e : events) {
+                if (action.equals(e.path("action").asText(""))) {
+                    LocalDate d = parseEventDate(e.path("at").asText(""));
+                    if (d != null) found = d;
+                }
+            }
+        }
+        return found;
+    }
+
+    private static String escapeHtml(String value) {
+        return org.springframework.web.util.HtmlUtils.htmlEscape(value == null ? "" : value);
     }
 
     static LocalDate monitoringDue(JsonNode settings, JsonNode cycle) {
@@ -1007,7 +1487,7 @@ class PerformanceService {
         int version = currentKpis.path("version").asInt();
         Map<String, String> latest = new HashMap<>();
         cycle.path("progress").forEach(entry -> {
-            if (entry.path("version").asInt() == version)
+            if (entry.path("version").asInt() == version && !"EMPLOYEE".equals(entry.path("actorRole").asText()))
                 latest.put(entry.path("id").asText(), entry.path("date").asText());
         });
         LocalDate earliest = null;
@@ -1083,6 +1563,12 @@ class PerformanceService {
         var right = generationAccess(auth, employeeId, roleId);
         var employee = right.employee();
         ObjectNode result = object().put("company", right.scope().company().getName());
+        if (right.scope().company().getOrganization() != null
+                && right.scope().company().getOrganization().getIndustry() != null
+                && !right.scope().company().getOrganization().getIndustry().isBlank()) {
+            result.put("orgIndustry", com.example.demo.base.service.IndustryTemplateCatalog
+                    .labelFor(right.scope().company().getOrganization().getIndustry()));
+        }
         if (employee == null) {
             String roleName = roleOptions(right.scope()).stream()
                     .filter(r -> r.id().equals(roleId))
@@ -1153,7 +1639,7 @@ class PerformanceService {
 
     private static String jdStatus(JsonNode jd, boolean own) {
         var version = latest(jd);
-        if (!version.isMissingNode()) return version.has("acknowledgement") ? "ACKNOWLEDGED" : "PUBLISHED";
+        if (!version.isMissingNode()) return "PUBLISHED";
         return !own && jd.has("draft") ? "DRAFT" : "NOT_ASSIGNED";
     }
 

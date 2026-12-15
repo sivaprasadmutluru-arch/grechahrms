@@ -1000,11 +1000,15 @@ public class PayrollService {
         }
         Long companyId = payslip.getCompany() != null ? payslip.getCompany().getId() : null;
         String subject = "Your Payslip for " + payslip.getStartDate() + " to " + payslip.getEndDate();
-        String body = "<p>Dear " + (employee.getFirstName() != null ? employee.getFirstName() : "Employee") + ",</p>"
-                + "<p>Please find your payslip for the period "
-                + payslip.getStartDate() + " to " + payslip.getEndDate() + ".</p>"
-                + "<p>Net Pay: " + payslip.getNetPay() + "</p>"
-                + "<p>Thank you.</p>";
+        String empFirst = employee.getFirstName() != null ? employee.getFirstName() : "Employee";
+        String body = "<h2 style=\"margin:0 0 12px;font-size:20px;line-height:1.3;color:#0F172A;\">Payslip Available</h2>"
+                + "<p style=\"margin:0 0 14px;\">Dear " + org.springframework.web.util.HtmlUtils.htmlEscape(empFirst) + ",</p>"
+                + "<p style=\"margin:0 0 16px;\">Your payslip for the pay period below is now available.</p>"
+                + "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin:0 0 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;\">"
+                + "<tr><td style=\"padding:12px 16px;font-size:13px;color:#64748B;width:120px;\">Pay Period</td><td style=\"padding:12px 16px 12px 0;font-size:13.5px;font-weight:600;color:#0F172A;\">" + payslip.getStartDate() + " to " + payslip.getEndDate() + "</td></tr>"
+                + "<tr><td style=\"padding:0 16px 12px;font-size:13px;color:#64748B;\">Net Pay</td><td style=\"padding:0 16px 12px 0;font-size:15px;font-weight:700;color:#0F172A;\">" + payslip.getNetPay() + "</td></tr>"
+                + "</table>"
+                + com.example.demo.base.service.BrandedEmailLayout.primaryButton("https://grecha.ai/payroll/payslips", "View Payslips");
         emailService.sendEmail(companyId, recipientEmail, subject, body, employee);
         log.info("Payslip email sent for payslip {} to {}", payslipId, recipientEmail);
     }

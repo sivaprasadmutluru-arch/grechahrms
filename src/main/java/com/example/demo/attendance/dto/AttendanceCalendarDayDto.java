@@ -34,5 +34,9 @@ public class AttendanceCalendarDayDto {
     /** dayType: present | irregular | absent | on_leave | holiday | weekly_off | future */
     private String dayType;
     private String leaveTypeName;
+    private boolean halfDayLeave;
     private String holidayName;
+    private boolean checkoutNeedsReview;
+    private boolean autoCheckedOut;
+    private int lateCheckoutSeconds;
 }

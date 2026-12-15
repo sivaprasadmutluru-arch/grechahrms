@@ -30,6 +30,12 @@ class WorkspaceWelcomeEmailTest {
         assertTrue(html.contains("Set your password"));
         assertTrue(html.contains("https://grecha.ai/legal/terms"));
         assertTrue(html.contains("Privacy Policy"));
+        assertTrue(html.contains("Workspace Credentials"));
+        assertTrue(html.contains("Ontario Tower, Business Bay"));
+        String defaultTermsHtml = WorkspaceWelcomeEmail.render("The Greater Change", "Poonam", "poonam", "https://grecha.ai/forgot-password#setup=abc", "");
+        assertTrue(defaultTermsHtml.contains("https://grecha.ai/terms-of-service"));
+        assertTrue(defaultTermsHtml.contains("https://grecha.ai/privacy-policy"));
+        assertTrue(defaultTermsHtml.contains("thegreaterchange.com"));
         assertFalse(WorkspaceWelcomeEmail.render("Org", null, "admin", "#", "javascript:alert(1)")
                 .contains("Terms and Conditions"));
     }

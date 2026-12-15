@@ -16,7 +16,7 @@ import static org.mockito.Mockito.*;
 class WorkspaceSetupPasswordTest {
     private final UserRepository users = mock(UserRepository.class);
     private final PasswordEncoder encoder = mock(PasswordEncoder.class);
-    private final AuthService service = new AuthService(null, users, null, null, null, null, encoder, null, null, null);
+    private final AuthService service = new AuthService(null, users, null, null, null, null, encoder, null, null, null, null, null);
 
     @Test
     void consumesInvitationTokenAndClearsStoredHash() {

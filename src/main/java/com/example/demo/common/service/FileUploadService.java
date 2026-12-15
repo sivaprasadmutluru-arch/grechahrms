@@ -42,7 +42,7 @@ public class FileUploadService {
         }
 
         String uniqueName = UUID.randomUUID() + "_" + originalFilename;
-        Path targetDir = Paths.get(uploadDir).resolve(subDir).normalize();
+        Path targetDir = resolve(subDir);
         Path targetFile = targetDir.resolve(uniqueName);
 
         try {
@@ -65,7 +65,7 @@ public class FileUploadService {
             throw new IllegalArgumentException("Filename contains invalid path sequence: " + safeName);
         }
         String uniqueName = UUID.randomUUID() + "_" + safeName;
-        Path targetDir = Paths.get(uploadDir).resolve(subDir).normalize();
+        Path targetDir = resolve(subDir);
         Path targetFile = targetDir.resolve(uniqueName);
         try {
             Files.createDirectories(targetDir);
@@ -92,7 +92,7 @@ public class FileUploadService {
      */
     public void delete(String relativePath) {
         if (relativePath == null || relativePath.isBlank()) return;
-        Path target = Paths.get(uploadDir).resolve(relativePath).normalize();
+        Path target = resolve(relativePath);
         try {
             Files.deleteIfExists(target);
         } catch (IOException e) {
@@ -124,6 +124,26 @@ public class FileUploadService {
      * Resolve a relative path to a fully qualified file system path (for serving).
      */
     public Path resolve(String relativePath) {
-        return Paths.get(uploadDir).resolve(relativePath).normalize();
+        Path root = Paths.get(uploadDir).toAbsolutePath().normalize();
+        if (relativePath == null) throw new IllegalArgumentException("Invalid file path");
+        if (!relativePath.isEmpty()) StoredFileAccess.canonicalPath(relativePath);
+        Path target = root.resolve(relativePath).normalize();
+        if (!target.startsWith(root)) throw new org.springframework.security.access.AccessDeniedException("Invalid file path");
+        // Check existing ancestors too: a symlink directory must not escape storage.
+        try {
+            if (Files.exists(root)) {
+                Path ancestor = target;
+                while (!Files.exists(ancestor) && ancestor.startsWith(root) && !ancestor.equals(root)) ancestor = ancestor.getParent();
+                for (Path part = ancestor; !part.equals(root) && part.startsWith(root); part = part.getParent()) {
+                    if (Files.isSymbolicLink(part))
+                        throw new org.springframework.security.access.AccessDeniedException("Invalid file path");
+                }
+                if (!ancestor.toRealPath().startsWith(root.toRealPath()))
+                    throw new org.springframework.security.access.AccessDeniedException("Invalid file path");
+            }
+        } catch (IOException e) {
+            throw new org.springframework.security.access.AccessDeniedException("Invalid file path");
+        }
+        return target;
     }
 }

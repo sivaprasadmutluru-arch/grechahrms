@@ -22,6 +22,7 @@ import com.example.demo.employee.repository.EmployeeRepository;
 import com.example.demo.employee.repository.EmployeeTagRepository;
 import com.example.demo.employee.repository.EmployeeWorkInformationRepository;
 import com.example.demo.employee.service.EmployeeService;
+import com.example.demo.employee.service.ReportingManagerService;
 import com.example.demo.employee.service.GlobalEmployeeService;
 import com.example.demo.auth.security.UserPrincipal;
 import io.swagger.v3.oas.annotations.Operation;
@@ -71,6 +72,7 @@ public class EmployeeController {
     private final ShiftScheduleRepository shiftScheduleRepository;
     private final WorkTypeRepository workTypeRepository;
     private final EmployeeWorkInformationRepository employeeWorkInformationRepository;
+    private final ReportingManagerService reportingManagerService;
     private final com.example.demo.attendance.repository.AttendanceRepository attendanceRepository;
 
     @GetMapping
@@ -271,6 +273,7 @@ public class EmployeeController {
             node.put("name", (e.getFirstName() != null ? e.getFirstName() : "") + " " +
                     (e.getLastName() != null ? e.getLastName() : ""));
             node.put("position", e.getJobPosition() != null ? e.getJobPosition().getName() : null);
+            node.put("positions", com.example.demo.employee.service.EmployeePositions.summaries(e));
             node.put("department", e.getDepartment() != null ? e.getDepartment().getName() : null);
             node.put("jobRole", e.getJobRole() != null ? e.getJobRole().getName() : null);
             node.put("accessRoles", e.getUser() == null ? List.of() : e.getUser().getUserRoles().stream()
@@ -1034,7 +1037,14 @@ public class EmployeeController {
                 if (mgrIdStr != null && !mgrIdStr.isBlank()) {
                     try {
                         Long mgrId = Long.parseLong(mgrIdStr.trim());
-                        employeeRepository.findById(mgrId).ifPresent(wi::setReportingManager);
+                        try {
+                            Employee validMgr = reportingManagerService.validate(emp, mgrId);
+                            wi.setReportingManager(validMgr);
+                            emp.setReportingManager(validMgr);
+                            employeeRepository.save(emp);
+                        } catch (BadRequestException ex) {
+                            errors.add("Row " + (i + 1) + ": " + ex.getMessage());
+                        }
                     } catch (NumberFormatException ex) {
                         errors.add("Row " + (i + 1) + ": invalid Reporting Manager ID '" + mgrIdStr + "'");
                     }

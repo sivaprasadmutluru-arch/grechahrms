@@ -48,6 +48,7 @@ public class TenantProvisioningService {
     private final EmailService emailService;
     private final WorkspaceWelcomeEmail workspaceWelcomeEmail;
     private final GraceTimeRepository graceTimes;
+    private final com.example.demo.base.service.IndustryTemplateService industryTemplateService;
 
     @org.springframework.context.annotation.Lazy
     @org.springframework.beans.factory.annotation.Autowired
@@ -193,6 +194,7 @@ public class TenantProvisioningService {
         Company company = companyRepository.findByIdPublic(job.getCompany().getId())
                 .orElseThrow(() -> new ResourceNotFoundException("Company", job.getCompany().getId()));
         ensureDefaultGraceTime(company);
+        ensureStarterDepartmentsAndPositions(company);
         if (job.getInitialAdminUserId() == null
                 || employeeRepository.findByUserId(job.getInitialAdminUserId()).isPresent()) {
             return;
@@ -226,6 +228,18 @@ public class TenantProvisioningService {
         policy.setAllowedClockOut(true);
         policy.setIsDefault(true);
         graceTimes.save(policy);
+    }
+
+    /** Seeds starter Departments & Job Positions for the new organization's chosen industry. */
+    private void ensureStarterDepartmentsAndPositions(Company company) {
+        if (!company.isHeadOffice() || company.getOrganization() == null) return;
+        if (!TenantContext.getTenant().equals(company.getSchemaName())) return;
+        try {
+            industryTemplateService.seedForCompanyIfEmpty(company, company.getOrganization().getIndustry());
+        } catch (Exception ex) {
+            log.warn("[TenantProvisioning] Starter departments/positions seed skipped for company {}: {}",
+                    company.getId(), ex.getMessage());
+        }
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)

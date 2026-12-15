@@ -91,12 +91,13 @@ public class AttendanceResponse {
         r.setOvertimeMinutes(a.getOvertimeMinutes());
         r.setOvertimeSeconds(a.getOvertimeSecond());
         r.setReviewableOvertimeSeconds(a.getReviewableOvertimeSeconds());
-        r.setCheckoutNeedsReview(Boolean.TRUE.equals(a.getCheckoutNeedsReview()));
+        r.setCheckoutNeedsReview(OvertimeReview.checkoutNeedsReview(a));
         r.setLateCheckIn(OvertimeReview.lateCheckIn(a));
         r.setLateCheckOut(OvertimeReview.lateCheckoutSeconds(a) > 0);
         r.setMissingCheckout(OvertimeReview.missingCheckout(a,
                 LocalDate.now(java.time.ZoneId.of("Asia/Dubai"))));
-        r.setAttendanceStatus(a.getAttendanceStatus() != null ? a.getAttendanceStatus().name() : null);
+        Attendance.AttendanceQualityStatus effectiveStatus = a.effectiveAttendanceStatus();
+        r.setAttendanceStatus(effectiveStatus != null ? effectiveStatus.name() : null);
         r.setDeductionMinutes(a.getDeductionMinutes());
         r.setDeductionAmount(a.getDeductionAmount());
         r.setRegularisationStatus(a.getRegularisationStatus() != null ? a.getRegularisationStatus().name() : null);
@@ -138,7 +139,7 @@ public class AttendanceResponse {
         r.setCheckOutAccuracyMeters(a.getCheckOutAccuracyMeters());
         r.setCheckInAddress(a.getCheckInAddress());
         r.setCheckOutAddress(a.getCheckOutAddress());
-        r.setDisplayStatus(a.getAttendanceStatus() != null ? a.getAttendanceStatus().name() : "REGULAR");
+        r.setDisplayStatus(effectiveStatus != null ? effectiveStatus.name() : "REGULAR");
         return r;
     }
 

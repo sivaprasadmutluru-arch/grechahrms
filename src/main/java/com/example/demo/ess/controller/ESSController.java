@@ -354,6 +354,7 @@ public class ESSController {
                 .map(Attendance::getShift).orElseGet(() -> attendanceService.shiftForDate(emp, today));
         res.put("shiftDate", today.toString());
         res.put("shiftTimeZone", DUBAI_ZONE.toString());
+        res.put("assignedShiftName", attendanceService.assignedShiftName(emp));
         if (shift != null) {
             res.put("shiftName", shift.getName());
             res.put("shiftStartTime", shift.getStartTime());

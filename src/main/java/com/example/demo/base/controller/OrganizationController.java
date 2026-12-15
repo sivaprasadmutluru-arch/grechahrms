@@ -32,6 +32,22 @@ public class OrganizationController {
 
     private final OrganizationService organizationService;
 
+    @GetMapping("/industries")
+    @PreAuthorize("isAuthenticated()")
+    @Operation(summary = "List supported organization industry types and their starter departments & positions")
+    public ResponseEntity<List<com.example.demo.base.service.IndustryTemplateCatalog.IndustryTemplate>> listIndustries() {
+        return ResponseEntity.ok(com.example.demo.base.service.IndustryTemplateCatalog.all());
+    }
+
+    @PostMapping("/{id}/seed-industry")
+    @PreAuthorize("hasRole('PLATFORM_SUPER_ADMIN')")
+    @Operation(summary = "Seed missing starter departments and job positions for an organization based on its industry")
+    public ResponseEntity<com.example.demo.base.service.IndustryTemplateService.SeedResult> seedIndustry(
+            @PathVariable Long id,
+            @RequestParam(required = false) String industry) {
+        return ResponseEntity.ok(organizationService.seedIndustryTemplates(id, industry));
+    }
+
     @GetMapping
     @PreAuthorize("hasRole('PLATFORM_SUPER_ADMIN')")
     @Operation(summary = "List all client organizations")

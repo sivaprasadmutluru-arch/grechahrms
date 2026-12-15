@@ -119,6 +119,15 @@ public class Employee extends BaseEntity {
     @JoinColumn(name = "job_position_id")
     private JobPosition jobPosition;
 
+    // The existing jobPosition remains primary for contracts and legacy clients.
+    // Additional positions never grant permissions or create duplicate employees.
+    @ManyToMany(fetch = FetchType.LAZY)
+    @JoinTable(name = "employee_additional_positions",
+            joinColumns = @JoinColumn(name = "employee_id"),
+            inverseJoinColumns = @JoinColumn(name = "job_position_id"))
+    @com.fasterxml.jackson.annotation.JsonIgnore
+    private java.util.Set<JobPosition> additionalPositions = new java.util.LinkedHashSet<>();
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "job_role_id")
     private JobRole jobRole;

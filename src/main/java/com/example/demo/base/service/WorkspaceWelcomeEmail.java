@@ -3,10 +3,14 @@ package com.example.demo.base.service;
 import com.example.demo.auth.repository.UserRepository;
 import com.example.demo.base.entity.Company;
 import com.example.demo.base.entity.EmailLog;
+import com.example.demo.base.repository.CompanyRepository;
 import com.example.demo.base.repository.EmailLogRepository;
+import com.example.demo.common.service.FileUploadService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
@@ -30,6 +34,12 @@ public class WorkspaceWelcomeEmail {
     private final EmailLogRepository logs;
     private final TransactionTemplate transactions;
 
+    @Autowired(required = false)
+    private CompanyRepository companyRepository;
+
+    @Autowired(required = false)
+    private FileUploadService fileUploadService;
+
     @Value("${spring.mail.username:}")
     private String from;
     @Value("${app.onboarding.terms-url:}")
@@ -42,7 +52,7 @@ public class WorkspaceWelcomeEmail {
         EmailLog delivery = new EmailLog();
         delivery.setCompany(company);
         delivery.setRecipientEmail(admin.getEmail());
-        delivery.setSubject("Welcome to Grecha | Your workspace is ready");
+        delivery.setSubject("Welcome to GrechaHR | Your workspace is ready");
         delivery.setBody("Workspace invitation. The private password setup link is not retained in this log.");
         delivery.setSentAt(LocalDateTime.now());
 
@@ -61,17 +71,31 @@ public class WorkspaceWelcomeEmail {
             });
             // Fragments aren't sent to the HTTP server or recorded in its access logs.
             String setup = PORTAL + "/forgot-password#setup=" + token;
+            BrandedEmailLayout.OrgBranding branding = BrandedEmailLayout.resolveBranding(company, companyRepository, fileUploadService);
+            String html = renderWithBranding(branding, company.getName(), admin.getFirstName(), admin.getUsername(), setup, termsUrl);
             var message = sender.createMimeMessage();
             var helper = new MimeMessageHelper(message, true, StandardCharsets.UTF_8.name());
-            helper.setFrom(from, "Grecha");
+            helper.setFrom(from, branding.orgName());
             helper.setTo(admin.getEmail());
             helper.setSubject(delivery.getSubject());
-            helper.setText("Welcome to Grecha. Your workspace for " + company.getName() + " is ready.\n"
-                    + "Username: " + admin.getUsername() + "\nSet your password: " + setup
-                    + "\nThe link expires in 24 hours. Sign in at " + PORTAL + "/login"
-                    + "\nPrivacy Policy: " + PORTAL + "/privacy-policy"
-                    + (safeTerms(termsUrl).isEmpty() ? "" : "\nTerms and Conditions: " + safeTerms(termsUrl)),
-                    render(company.getName(), admin.getFirstName(), admin.getUsername(), setup, termsUrl));
+            String safeTermsUrl = safeTerms(termsUrl);
+            String plainTermsLine = !safeTermsUrl.isEmpty()
+                    ? "\nTerms and Conditions: " + safeTermsUrl
+                    : ((termsUrl == null || termsUrl.isBlank()) ? "\nTerms of Service: " + PORTAL + "/terms-of-service" : "");
+            helper.setText("Welcome to GrechaHR! Your workspace for " + company.getName() + " is ready.\n\n"
+                    + "Portal URL: " + PORTAL + "/login\n"
+                    + "Administrator Username: " + admin.getUsername() + "\n"
+                    + "Set Your Password (expires in 24 hours): " + setup + "\n\n"
+                    + "Privacy Policy: " + PORTAL + "/privacy-policy"
+                    + plainTermsLine + "\n\n"
+                    + branding.orgName() + "\n"
+                    + branding.contactLine(),
+                    html);
+            if (branding.hasInlineLogo() && html.contains("cid:" + BrandedEmailLayout.LOGO_CID)) {
+                helper.addInline(BrandedEmailLayout.LOGO_CID,
+                        new ByteArrayResource(branding.logoBytes()),
+                        branding.logoMimeType());
+            }
             sender.send(message);
             delivery.setStatus(EmailLog.EmailStatus.SENT);
         } catch (Exception ex) {
@@ -92,26 +116,47 @@ public class WorkspaceWelcomeEmail {
     }
 
     static String render(String company, String name, String username, String setupUrl, String termsUrl) {
-        String terms = safeTerms(termsUrl);
-        String termsLink = terms.isEmpty() ? "" : " &nbsp;|&nbsp; <a href=\"" + escape(terms)
-                + "\" style=\"color:#4338ca\">Terms and Conditions</a>";
-        return """
-                <!doctype html><html lang="en"><body style="margin:0;background:#f3f4f8;font-family:Arial,sans-serif;color:#172033">
-                <table role="presentation" width="100%%" cellspacing="0" cellpadding="0"><tr><td align="center" style="padding:28px 12px">
-                <table role="presentation" width="100%%" cellspacing="0" cellpadding="0" style="max-width:560px;background:#ffffff;border:1px solid #e0e3ee;border-radius:16px">
-                <tr><td style="padding:22px 28px;background:#27205a;color:#ffffff;font-size:20px;font-weight:bold;border-radius:16px 16px 0 0">GRECHA.AI</td></tr>
-                <tr><td style="padding:28px;line-height:1.6;font-size:15px">
-                <h1 style="font-size:25px;line-height:1.2;margin:0 0 14px">Your workspace is ready</h1>
-                <p>Hello %s,</p><p>Welcome to Grecha! Your organization, <strong>%s</strong>, is ready to get started.</p>
-                <p style="padding:14px 16px;background:#f3f1ff;border-radius:8px"><strong>Administrator username</strong><br>%s</p>
-                <p><a href="%s" style="background:#4338ca;color:#fff;padding:12px 20px;border-radius:8px;text-decoration:none;display:inline-block;font-weight:bold">Set your password</a></p>
-                <p style="font-size:13px;color:#4b5563">This private link can be used once and expires in 24 hours. If it expires, contact your Grecha administrator. Do not forward it.</p>
-                <p>Once set up, <a href="https://grecha.ai/login" style="color:#4338ca">sign in to Grecha</a> to configure your company and invite your team.</p>
-                </td></tr><tr><td style="padding:18px 28px;background:#f8f8fc;font-size:13px;border-radius:0 0 16px 16px">
-                <a href="https://grecha.ai/privacy-policy" style="color:#4338ca">Privacy Policy</a>%s</td></tr>
-                </table></td></tr></table></body></html>
-                """.formatted(escape(name == null || name.isBlank() ? "there" : name), escape(company),
-                escape(username), escape(setupUrl), termsLink);
+        return renderWithBranding(BrandedEmailLayout.simpleBranding(company), company, name, username, setupUrl, termsUrl);
+    }
+
+    private static String renderWithBranding(BrandedEmailLayout.OrgBranding branding,
+                                             String company, String name, String username,
+                                             String setupUrl, String termsUrl) {
+        String safeCustomTerms = safeTerms(termsUrl);
+        boolean termsUnconfigured = (termsUrl == null || termsUrl.isBlank());
+        String effectiveTermsForFooter = !safeCustomTerms.isEmpty() ? safeCustomTerms : (termsUnconfigured ? null : "");
+        String legalTermsLink = !safeCustomTerms.isEmpty()
+                ? " &amp; <a href=\"" + escape(safeCustomTerms) + "\" style=\"color:#2563EB;font-weight:600;text-decoration:none;\">Terms and Conditions</a>"
+                : (termsUnconfigured
+                    ? " &amp; <a href=\"" + PORTAL + "/terms-of-service\" style=\"color:#2563EB;font-weight:600;text-decoration:none;\">Terms of Service</a>"
+                    : "");
+
+        String inner = "<h1 style=\"font-size:22px;line-height:1.25;margin:0 0 12px;color:#0F172A;\">Welcome to GrechaHR — Your workspace is ready</h1>"
+                + "<p style=\"margin:0 0 12px;\">Hello " + escape(name == null || name.isBlank() ? "there" : name) + ",</p>"
+                + "<p style=\"margin:0 0 18px;\">Your organization workspace for <strong>" + escape(company) + "</strong> has been provisioned and is ready for setup.</p>"
+                // Credentials card
+                + "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"margin:0 0 18px;background:#F5F9FF;border:1px solid #DBEAFE;border-radius:10px;\">"
+                + "<tr><td style=\"padding:14px 18px 8px;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#2563EB;\">Workspace Credentials</td></tr>"
+                + "<tr><td style=\"padding:4px 18px;\"><span style=\"font-size:12.5px;color:#64748B;\">Organization:</span> <strong style=\"font-size:13.5px;color:#0F172A;\">" + escape(company) + "</strong></td></tr>"
+                + "<tr><td style=\"padding:4px 18px;\"><span style=\"font-size:12.5px;color:#64748B;\">Portal URL:</span> <a href=\"" + PORTAL + "/login\" style=\"font-size:13.5px;font-weight:600;color:#2563EB;text-decoration:none;\">" + PORTAL + "/login</a></td></tr>"
+                + "<tr><td style=\"padding:4px 18px 14px;\"><span style=\"font-size:12.5px;color:#64748B;\">Administrator Username:</span> <strong style=\"font-size:14px;color:#0F172A;\">" + escape(username) + "</strong></td></tr>"
+                + "</table>"
+                + BrandedEmailLayout.primaryButton(setupUrl, "Set your password")
+                + "<p style=\"margin:0 0 18px;font-size:12.5px;color:#64748B;\">For your security, passwords are not emailed in plain text. This private setup link works once and expires in 24 hours — do not forward it.</p>"
+                // Quick-start checklist
+                + "<div style=\"margin:0 0 18px;padding:14px 18px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;\">"
+                + "<div style=\"font-size:12px;font-weight:700;color:#0F172A;margin-bottom:8px;\">Quick-start checklist</div>"
+                + "<ol style=\"margin:0;padding-left:18px;font-size:13px;line-height:1.65;color:#334155;\">"
+                + "<li>Activate your account using the button above and sign in at <a href=\"" + PORTAL + "/login\" style=\"color:#2563EB;text-decoration:none;font-weight:600;\">grecha.ai</a>.</li>"
+                + "<li>Upload your company logo and verify office address &amp; working hours in Settings.</li>"
+                + "<li>Add departments, shifts, and invite your team members.</li>"
+                + "</ol></div>"
+                // Privacy & Legal compliance notice
+                + "<p style=\"margin:0;padding:12px 16px;background:#FFFFFF;border:1px solid #E2E8F0;border-left:3px solid #2563EB;border-radius:0 8px 8px 0;font-size:12.5px;line-height:1.55;color:#475569;\">"
+                + "<strong>Privacy &amp; Legal:</strong> By activating and using your GrechaHR workspace, you acknowledge our "
+                + "<a href=\"" + PORTAL + "/privacy-policy\" style=\"color:#2563EB;font-weight:600;text-decoration:none;\">Privacy Policy</a>"
+                + legalTermsLink + ".</p>";
+        return BrandedEmailLayout.wrap(branding, "Workspace Onboarding", inner, 620, effectiveTermsForFooter);
     }
 
     private static String escape(String value) {

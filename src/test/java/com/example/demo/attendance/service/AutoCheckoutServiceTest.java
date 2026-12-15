@@ -98,13 +98,24 @@ class AutoCheckoutServiceTest {
         assertEquals(day.plusDays(1), row.getCheckOutDate());
         assertEquals(end, row.getCheckOutUtc());
         assertEquals(Attendance.AUTO_CHECKOUT_SOURCE, row.getClockOutSource());
+        assertEquals(Attendance.AttendanceQualityStatus.IRREGULAR, row.getAttendanceStatus());
+        assertEquals("IRREGULAR", com.example.demo.attendance.dto.AttendanceResponse.from(row).getDisplayStatus());
         assertEquals(7 * 3600, row.getAtWorkSecond());
         assertEquals(0, row.getOvertimeSecond());
-        assertTrue(row.getCheckoutNeedsReview());
+        assertFalse(row.getCheckoutNeedsReview());
         assertEquals(AttendanceActivity.ClockType.AUTO, open.getClockType());
         verify(activities, times(1)).save(open);
         assertSame(open, AttendanceService.automaticActivityForReplacement(row, List.of(first, open),
                 day.plusDays(1).atTime(5, 45)).orElseThrow());
+
+        // Legacy auto-checkout rows still saved as REGULAR in DB are also exposed as IRREGULAR until regularised
+        row.setAttendanceStatus(Attendance.AttendanceQualityStatus.REGULAR);
+        assertEquals(Attendance.AttendanceQualityStatus.IRREGULAR, row.effectiveAttendanceStatus());
+        assertEquals("IRREGULAR", com.example.demo.attendance.dto.AttendanceResponse.from(row).getDisplayStatus());
+
+        // Once regularised, effective status becomes REGULARISED
+        row.setAttendanceStatus(Attendance.AttendanceQualityStatus.REGULARISED);
+        assertEquals(Attendance.AttendanceQualityStatus.REGULARISED, row.effectiveAttendanceStatus());
     }
 
     private AttendanceActivity session(LocalDateTime start) {

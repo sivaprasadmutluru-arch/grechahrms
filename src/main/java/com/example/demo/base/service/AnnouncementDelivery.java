@@ -47,9 +47,9 @@ public class AnnouncementDelivery {
             if (address != null) recipients.putIfAbsent(address.toLowerCase(Locale.ROOT), new Recipient(employee.getId(), address));
         }
         if (!recipients.isEmpty()) {
-            String html = "<h2>" + HtmlUtils.htmlEscape(announcement.getTitle()) + "</h2><p>"
-                    + HtmlUtils.htmlEscape(message).replace("\n", "<br>") + "</p>"
-                    + "<p><a href=\"https://grecha.ai/announcements\">Open announcements in Grecha</a></p>";
+            String html = "<h2 style=\"margin:0 0 12px;font-size:20px;line-height:1.3;color:#0F172A;\">" + HtmlUtils.htmlEscape(announcement.getTitle()) + "</h2>"
+                    + "<p style=\"margin:0 0 16px;color:#334155;\">" + HtmlUtils.htmlEscape(message).replace("\n", "<br>") + "</p>"
+                    + BrandedEmailLayout.primaryButton("https://grecha.ai/announcements", "View Announcement");
             events.publishEvent(new MailBatch(TenantContext.getTenant(), company.getId(), announcement.getId(),
                     announcement.getTitle(), html, List.copyOf(recipients.values())));
         }

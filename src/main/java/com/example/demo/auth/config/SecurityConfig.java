@@ -64,11 +64,13 @@ public class SecurityConfig {
             .exceptionHandling(errors -> errors.authenticationEntryPoint((request, response, exception) -> {
                 response.setStatus(401);
                 response.setContentType("application/json");
-                response.getWriter().write("{\"status\":401,\"message\":\"Your session has expired or is invalid. Please sign in again.\"}");
+                response.getWriter().write("{\"status\":401,\"message\":\"Please sign in again to continue.\"}");
             }))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(
                     "/api/auth/login",
+                    "/api/auth/refresh",
+                    "/api/auth/logout",
                     "/api/auth/forgot-password",
                     "/api/auth/reset-password",
                     "/api/files/**",

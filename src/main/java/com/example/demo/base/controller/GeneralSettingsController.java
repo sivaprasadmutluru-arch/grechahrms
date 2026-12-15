@@ -49,6 +49,9 @@ public class GeneralSettingsController {
     private final AuditTagRepository auditTagRepository;
     private final CompanyRepository companyRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.example.demo.common.service.FileUploadService fileUploadService;
+
     @GetMapping("/module-visibility")
     @PreAuthorize("isAuthenticated()")
     @Transactional(readOnly = true)
@@ -237,11 +240,28 @@ public class GeneralSettingsController {
 
             mailSender.testConnection();
 
-            org.springframework.mail.SimpleMailMessage message = new org.springframework.mail.SimpleMailMessage();
-            message.setFrom(config.getFromEmail() != null ? config.getFromEmail() : config.getUsername());
-            message.setTo(testEmailTo);
-            message.setSubject("Test Email from HRMS");
-            message.setText("This is a test email from the HRMS system. If you received this, your email configuration is working correctly.");
+            var branding = com.example.demo.base.service.BrandedEmailLayout.resolveBranding(
+                    config.getCompany(), companyRepository, fileUploadService);
+            String html = com.example.demo.base.service.BrandedEmailLayout.wrap(
+                    branding,
+                    "Email Configuration Test",
+                    "<h2 style=\"margin:0 0 12px;font-size:20px;line-height:1.3;color:#0F172A;\">SMTP Configuration Verified</h2>"
+                            + "<p style=\"margin:0 0 12px;\">This is a test email from <strong>" + org.springframework.web.util.HtmlUtils.htmlEscape(branding.orgName()) + "</strong> via GrechaHR.</p>"
+                            + "<p style=\"margin:0;color:#64748B;font-size:13.5px;\">If you received this message, your outgoing email server is configured and working properly.</p>");
+            jakarta.mail.internet.MimeMessage message = mailSender.createMimeMessage();
+            org.springframework.mail.javamail.MimeMessageHelper helper =
+                    new org.springframework.mail.javamail.MimeMessageHelper(message, true, "UTF-8");
+            String fromAddr = config.getFromEmail() != null && !config.getFromEmail().isBlank() ? config.getFromEmail() : config.getUsername();
+            String fromName = config.getFromName() != null && !config.getFromName().isBlank() ? config.getFromName() : branding.orgName();
+            helper.setFrom(fromAddr, fromName);
+            helper.setTo(testEmailTo);
+            helper.setSubject("Test Email from " + branding.orgName() + " (GrechaHR)");
+            helper.setText(html, true);
+            if (branding.hasInlineLogo() && html.contains("cid:" + com.example.demo.base.service.BrandedEmailLayout.LOGO_CID)) {
+                helper.addInline(com.example.demo.base.service.BrandedEmailLayout.LOGO_CID,
+                        new org.springframework.core.io.ByteArrayResource(branding.logoBytes()),
+                        branding.logoMimeType());
+            }
             mailSender.send(message);
 
             return ResponseEntity.ok(Map.<String, Object>of("success", true, "message", "Test email sent to " + testEmailTo));

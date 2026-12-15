@@ -100,7 +100,12 @@ public class UserRoleService {
                 .orElse(null);
         if (matchingAssignment != null
                 && matchingAssignment.isActive()
-                && matchingAssignment.getAssignmentStatus() == UserRole.AssignmentStatus.ACTIVE) {
+                && matchingAssignment.getAssignmentStatus() == UserRole.AssignmentStatus.ACTIVE
+                // A date-expired row may still have ACTIVE lifecycle flags. Reuse
+                // that row for an explicitly authorized renewal, not a duplicate.
+                // Keep current and future-dated grants protected from replacement.
+                && (matchingAssignment.getExpiresOn() == null
+                    || !matchingAssignment.getExpiresOn().isBefore(LocalDate.now()))) {
             throw new BadRequestException("User already has the " + request.getRoleName() + " role in this company");
         }
 
@@ -322,8 +327,9 @@ public class UserRoleService {
     }
 
     private void validateDates(AssignRoleRequest request) {
-        if (request.getExpiresOn() != null && request.getEffectiveFrom() != null
-                && request.getExpiresOn().isBefore(request.getEffectiveFrom())) {
+        LocalDate effectiveFrom = request.getEffectiveFrom() != null ? request.getEffectiveFrom() : LocalDate.now();
+        if (request.getExpiresOn() != null
+                && request.getExpiresOn().isBefore(effectiveFrom)) {
             throw new BadRequestException("Expiry cannot be before effective date");
         }
         if (request.getReason() == null || request.getReason().isBlank()) {

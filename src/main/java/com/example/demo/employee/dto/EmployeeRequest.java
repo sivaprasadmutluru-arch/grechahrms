@@ -56,6 +56,8 @@ public class EmployeeRequest {
 
     private Long departmentId;
     private Long jobPositionId;
+    // Omitted by legacy clients = preserve; [] = remove all additional positions.
+    private java.util.List<Long> additionalPositionIds;
     private Long jobRoleId;
     private Long workTypeId;
     private Long shiftId;

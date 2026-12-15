@@ -17,4 +17,7 @@ public class WorkType extends BaseEntity {
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "company_id", nullable = false)
     private Company company;
+
+    @Transient
+    private Long employeeCount;
 }

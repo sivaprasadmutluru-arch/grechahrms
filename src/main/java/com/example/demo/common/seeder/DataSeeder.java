@@ -318,12 +318,12 @@ public class DataSeeder implements CommandLineRunner {
     // ---------- Step 4: Platform Super Admin user ----------
 
     private void seedPlatformSuperAdmin() {
-        if (userRepository.findByUsername("admin").isPresent()) {
+        if (userRepository.findByNormalizedEmail("admin@prabhatech.com").isPresent()) {
             return; // Already seeded
         }
 
         User admin = new User();
-        admin.setUsername("admin");
+        admin.setUsername("admin@prabhatech.com");
         admin.setEmail("admin@prabhatech.com");
         admin.setPassword(passwordEncoder.encode("admin123"));
         admin.setFirstName("Platform");
@@ -555,11 +555,11 @@ public class DataSeeder implements CommandLineRunner {
     private void createSampleUser(String username, String firstName, String lastName,
                                   String email, String rawPassword,
                                   Role role, Company company, UserRole.AccessScope scope) {
-        if (userRepository.findByUsername(username).isPresent()) {
+        if (userRepository.findByNormalizedEmail(email).isPresent()) {
             return;
         }
         User user = new User();
-        user.setUsername(username);
+        user.setUsername(email);
         user.setEmail(email);
         user.setFirstName(firstName);
         user.setLastName(lastName);
@@ -878,12 +878,13 @@ public class DataSeeder implements CommandLineRunner {
 
     private WorkType seedWorkType(String name, Company company) {
         List<WorkType> existing = workTypeRepository.findByCompanyId(company.getId());
+        String key = name.trim().toLowerCase(java.util.Locale.ENGLISH).replaceAll("[\\s\\-_]+", "");
         return existing.stream()
-                .filter(w -> w.getName().equals(name))
+                .filter(w -> w.getName() != null && w.getName().trim().toLowerCase(java.util.Locale.ENGLISH).replaceAll("[\\s\\-_]+", "").equals(key))
                 .findFirst()
                 .orElseGet(() -> {
                     WorkType wt = new WorkType();
-                    wt.setName(name);
+                    wt.setName(name.trim());
                     wt.setCompany(company);
                     return workTypeRepository.save(wt);
                 });
@@ -1016,7 +1017,7 @@ public class DataSeeder implements CommandLineRunner {
             e.setWorkType(workType);
             e.setShift(shift);
             // Link to the User account created in seedSampleCompaniesAndUsers
-            userRepository.findByUsername(linkedUsername)
+            userRepository.findByNormalizedEmail(email)
                     .ifPresent(e::setUser);
             Employee saved = employeeRepository.save(e);
             log.info("Created employee: {} {} ({})", firstName, lastName, badgeId);

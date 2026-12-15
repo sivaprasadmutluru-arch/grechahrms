@@ -466,21 +466,91 @@ public class BaseExtrasController {
 
     // ---- Work Types ----
 
+    private static final List<String> STANDARD_WORK_TYPES = List.of(
+            "On-Site", "Hybrid", "Work From Home", "Full Time", "Part Time", "Contract"
+    );
+
+    private static String normalizeWorkTypeName(String raw) {
+        if (raw == null) return "";
+        return raw.trim().replaceAll("\\s+", " ");
+    }
+
+    private static String canonicalWorkTypeKey(String name) {
+        return normalizeWorkTypeName(name).toLowerCase(java.util.Locale.ENGLISH).replaceAll("[\\s\\-_]+", "");
+    }
+
+    private void assertUniqueWorkTypeName(Long companyId, String candidateName, Long excludeId) {
+        String key = canonicalWorkTypeKey(candidateName);
+        for (WorkType existing : workTypeRepository.findByCompanyId(companyId)) {
+            if (excludeId != null && excludeId.equals(existing.getId())) continue;
+            if (canonicalWorkTypeKey(existing.getName()).equals(key)) {
+                throw new BadRequestException("Work type \"" + existing.getName() + "\" already exists for this company.");
+            }
+        }
+    }
+
     @GetMapping("/work-types")
     @PreAuthorize("isAuthenticated()")
     @Transactional(readOnly = true)
     public ResponseEntity<List<WorkType>> listWorkTypes() {
         var spec = ScopeFilter.<WorkType>byCompany();
-        return ResponseEntity.ok(spec != null ? workTypeRepository.findAll(spec) : workTypeRepository.findAll());
+        List<WorkType> list = spec != null ? workTypeRepository.findAll(spec) : workTypeRepository.findAll();
+        Map<Long, Long> counts = new java.util.HashMap<>();
+        for (Object[] row : employeeRepository.countGroupedByWorkTypeId()) {
+            if (row[0] != null && row[1] != null) {
+                counts.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+            }
+        }
+        for (WorkType wt : list) {
+            wt.setEmployeeCount(counts.getOrDefault(wt.getId(), 0L));
+        }
+        list.sort(java.util.Comparator.comparing(
+                w -> w.getName() == null ? "" : w.getName().toLowerCase(java.util.Locale.ENGLISH)
+        ));
+        return ResponseEntity.ok(list);
     }
 
     @PostMapping("/work-types")
     @PreAuthorize("hasAnyRole('PLATFORM_SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER')")
     @Transactional
     public ResponseEntity<WorkType> createWorkType(@RequestBody WorkType wt) {
-        if (wt.getCompany() != null && wt.getCompany().getId() != null)
-            wt.setCompany(companyRepository.getReferenceById(wt.getCompany().getId()));
-        return ResponseEntity.ok(workTypeRepository.save(wt));
+        Company company = requireActiveCompany("work type");
+        String cleanName = normalizeWorkTypeName(requireName(wt.getName(), "Work type name"));
+        assertUniqueWorkTypeName(company.getId(), cleanName, null);
+        WorkType created = new WorkType();
+        created.setName(cleanName);
+        created.setCompany(company);
+        WorkType saved = workTypeRepository.save(created);
+        saved.setEmployeeCount(0L);
+        return ResponseEntity.ok(saved);
+    }
+
+    @PostMapping("/work-types/seed-defaults")
+    @PreAuthorize("hasAnyRole('PLATFORM_SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER')")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> seedStandardWorkTypes() {
+        Company company = requireActiveCompany("work type");
+        List<WorkType> existing = workTypeRepository.findByCompanyId(company.getId());
+        java.util.Set<String> existingKeys = new java.util.HashSet<>();
+        for (WorkType w : existing) {
+            existingKeys.add(canonicalWorkTypeKey(w.getName()));
+        }
+        List<String> added = new java.util.ArrayList<>();
+        for (String preset : STANDARD_WORK_TYPES) {
+            String key = canonicalWorkTypeKey(preset);
+            if (!existingKeys.contains(key)) {
+                WorkType wt = new WorkType();
+                wt.setName(preset);
+                wt.setCompany(company);
+                workTypeRepository.save(wt);
+                existingKeys.add(key);
+                added.add(preset);
+            }
+        }
+        return ResponseEntity.ok(Map.of(
+                "addedCount", added.size(),
+                "added", added
+        ));
     }
 
     @PutMapping("/work-types/{id}")
@@ -489,14 +559,35 @@ public class BaseExtrasController {
     public ResponseEntity<WorkType> updateWorkType(@PathVariable Long id, @RequestBody WorkType updated) {
         WorkType wt = workTypeRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("WorkType", id));
-        wt.setName(updated.getName());
-        return ResponseEntity.ok(workTypeRepository.save(wt));
+        Company company = requireActiveCompany("work type");
+        requireOwnedByActiveCompany(wt.getCompany().getId(), company.getId(), "Work type");
+        String cleanName = normalizeWorkTypeName(requireName(updated.getName(), "Work type name"));
+        assertUniqueWorkTypeName(company.getId(), cleanName, id);
+        wt.setName(cleanName);
+        WorkType saved = workTypeRepository.save(wt);
+        saved.setEmployeeCount(employeeRepository.countByWorkTypeId(saved.getId()));
+        return ResponseEntity.ok(saved);
     }
 
     @DeleteMapping("/work-types/{id}")
     @PreAuthorize("hasAnyRole('PLATFORM_SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER')")
+    @Transactional
     public ResponseEntity<Map<String, String>> deleteWorkType(@PathVariable Long id) {
-        workTypeRepository.deleteById(id);
+        WorkType wt = workTypeRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("WorkType", id));
+        Company company = requireActiveCompany("work type");
+        requireOwnedByActiveCompany(wt.getCompany().getId(), company.getId(), "Work type");
+        long assigned = employeeRepository.countByWorkTypeId(id);
+        if (assigned > 0) {
+            throw new BadRequestException("Cannot delete \"" + wt.getName() + "\" because " + assigned
+                    + (assigned == 1 ? " employee is" : " employees are") + " currently assigned to it. Reassign them first.");
+        }
+        try {
+            workTypeRepository.delete(wt);
+            workTypeRepository.flush();
+        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+            throw new BadRequestException("Cannot delete \"" + wt.getName() + "\" because it is referenced by existing contracts, attendance, or request records.");
+        }
         return ResponseEntity.ok(Map.of("message", "Deleted"));
     }
 
@@ -542,6 +633,8 @@ public class BaseExtrasController {
                 .orElseThrow(() -> new ResourceNotFoundException("JobPosition", id));
         Company company = requireActiveCompany("job position");
         requireOwnedByActiveCompany(jp.getCompany().getId(), company.getId(), "Job position");
+        if (employeeRepository.countAssignedToPosition(id) > 0)
+            throw new BadRequestException("This position is assigned to employees. Remove or replace their position assignments before deleting it.");
         jobPositionRepository.delete(jp);
         return ResponseEntity.ok(Map.of("message", "Deleted"));
     }

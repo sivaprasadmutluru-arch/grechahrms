@@ -3,6 +3,7 @@ package com.example.demo.common.controller;
 import com.example.demo.base.repository.CompanyRepository;
 import com.example.demo.common.context.AccessScopeContext;
 import com.example.demo.common.service.FileUploadService;
+import com.example.demo.common.service.StoredFileAccess;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +28,7 @@ public class FileUploadController {
 
     private final FileUploadService fileUploadService;
     private final CompanyRepository companyRepository;
+    private final StoredFileAccess storedFileAccess;
 
     /**
      * Generic file upload endpoint.
@@ -85,6 +87,9 @@ public class FileUploadController {
     @Operation(summary = "Serve a stored file")
     public ResponseEntity<Resource> serveFile(@PathVariable String filePath) throws IOException {
         String relativePath = filePath.startsWith("/") ? filePath.substring(1) : filePath;
+        StoredFileAccess.canonicalPath(relativePath);
+        boolean publicImage = StoredFileAccess.publicImage(relativePath);
+        if (!publicImage) storedFileAccess.requirePrivateRead(relativePath);
         Path resolvedPath = fileUploadService.resolve(relativePath);
         Path uploadRoot = fileUploadService.resolve("").toAbsolutePath().normalize();
         Path absolutePath = resolvedPath.toAbsolutePath().normalize();
@@ -94,12 +99,23 @@ public class FileUploadController {
         if (!resource.exists() || !resource.isReadable()) {
             return ResponseEntity.notFound().build();
         }
+        if (!java.nio.file.Files.isRegularFile(resolvedPath)
+                || !resolvedPath.toRealPath().startsWith(uploadRoot.toRealPath())) {
+            return ResponseEntity.status(403).build();
+        }
         String contentType = java.nio.file.Files.probeContentType(resolvedPath);
         if (contentType == null) contentType = "application/octet-stream";
         String filename = resolvedPath.getFileName().toString();
+        // Never render uploaded HTML/SVG/scripts in the application's origin.
+        boolean preview = java.util.Set.of("application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp").contains(contentType);
+        if (publicImage && !contentType.startsWith("image/")) return ResponseEntity.status(403).build();
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(contentType))
-                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + filename + "\"")
+                .header(HttpHeaders.CACHE_CONTROL, publicImage ? "private, max-age=300" : "private, no-store")
+                .header("X-Content-Type-Options", "nosniff")
+                .header("Content-Security-Policy", "sandbox")
+                .header(HttpHeaders.CONTENT_DISPOSITION, (preview ? org.springframework.http.ContentDisposition.inline()
+                        : org.springframework.http.ContentDisposition.attachment()).filename(filename, java.nio.charset.StandardCharsets.UTF_8).build().toString())
                 .body(resource);
     }
 }

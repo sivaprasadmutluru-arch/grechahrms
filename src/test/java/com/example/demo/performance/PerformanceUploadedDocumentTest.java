@@ -26,7 +26,8 @@ class PerformanceUploadedDocumentTest {
   var record=object().put("name","Employee").put("designation","HR Manager");record.putObject("jd").putArray("versions").add(version);
   when(service.record(auth,20L,null)).thenReturn(record);
   var response=new PerformanceController(service,drafts).document(auth,20L,null);
-  String html=new String(response.getBody(),StandardCharsets.UTF_8);
-  assertTrue(html.contains("Qualifications: None"));assertTrue(html.contains("&lt;script&gt;"));assertFalse(html.contains("<script>"));
+  assertEquals("application/pdf",response.getHeaders().getContentType().toString());
+  assertEquals("%PDF-",new String(response.getBody(),0,5,StandardCharsets.US_ASCII));
+  assertTrue(response.getBody().length>500);
  }
 }

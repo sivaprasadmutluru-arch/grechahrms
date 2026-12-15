@@ -48,6 +48,9 @@ public class Organization extends BaseEntity {
     @Column(name = "logo_path")
     private String logoPath;
 
+    @Column(name = "industry", length = 80)
+    private String industry = "GENERAL";
+
     public enum OrgStatus {
         ACTIVE,
         INACTIVE,

@@ -10,8 +10,7 @@ import lombok.Setter;
 @Setter
 public class RegisterRequest {
 
-    @NotBlank
-    @Size(min = 3, max = 50)
+    // Accepted for older clients, but ignored: username is always the normalized email.
     private String username;
 
     @NotBlank

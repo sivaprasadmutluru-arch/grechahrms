@@ -4,12 +4,15 @@ import com.example.demo.base.entity.DynamicEmailConfig;
 import com.example.demo.base.entity.EmailLog;
 import com.example.demo.base.entity.MailTemplate;
 import com.example.demo.base.entity.Company;
+import com.example.demo.base.repository.CompanyRepository;
 import com.example.demo.base.repository.DynamicEmailConfigRepository;
 import com.example.demo.base.repository.EmailLogRepository;
 import com.example.demo.base.repository.MailTemplateRepository;
+import com.example.demo.common.service.FileUploadService;
 import com.example.demo.employee.entity.Employee;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.JavaMailSenderImpl;
 import org.springframework.mail.javamail.MimeMessageHelper;
@@ -40,6 +43,12 @@ public class EmailService {
     private final MailTemplateRepository mailTemplateRepository;
     private final ObjectProvider<JavaMailSender> platformSenders;
 
+    @Autowired(required = false)
+    private CompanyRepository companyRepository;
+
+    @Autowired(required = false)
+    private FileUploadService fileUploadService;
+
     @Value("${spring.mail.host:}") private String platformHost;
     @Value("${spring.mail.port:587}") private int platformPort = 587;
     @Value("${spring.mail.username:}") private String platformUsername;
@@ -51,13 +60,23 @@ public class EmailService {
     @Transactional
     public void ensureOnboardingTemplates(Company company) {
         ensureTemplate(company, ACCOUNT_READY_TEMPLATE, "Account ready", "Your {{companyName}} workspace is ready",
-                "<p>Hello {{recipientName}},</p><p>Your <strong>{{companyName}}</strong> GRECHA.AI workspace is ready.</p>"
-                        + "<p>You can sign in at <a href=\"{{loginUrl}}\">GRECHA.AI</a> using <strong>{{username}}</strong>.</p>"
-                        + "<p>For security, use <a href=\"{{passwordResetUrl}}\">Forgot password</a> to set or reset your password.</p>");
-        ensureTemplate(company, EMPLOYEE_ACCOUNT_CREATED_TEMPLATE, "Employee account created", "Your GRECHA.AI employee account is ready",
-                "<p>Hello {{recipientName}},</p><p>Your employee account for <strong>{{companyName}}</strong> has been created.</p>"
-                        + "<p>Username: <strong>{{username}}</strong></p><p>Set your password securely using "
-                        + "<a href=\"{{passwordResetUrl}}\">Forgot password</a>, then sign in at <a href=\"{{loginUrl}}\">GRECHA.AI</a>.</p>");
+                "<h2 style=\"margin:0 0 12px;font-size:20px;line-height:1.3;color:#0F172A;\">Your workspace is ready</h2>"
+                        + "<p style=\"margin:0 0 12px;\">Hello {{recipientName}},</p>"
+                        + "<p style=\"margin:0 0 14px;\">Your <strong>{{companyName}}</strong> GrechaHR workspace is ready to use.</p>"
+                        + "<div style=\"margin:16px 0;padding:14px 16px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;\">"
+                        + "<div style=\"font-size:11.5px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#64748B;\">Username</div>"
+                        + "<div style=\"margin-top:4px;font-size:15px;font-weight:700;color:#0F172A;\">{{username}}</div></div>"
+                        + "<p style=\"margin:18px 0;\"><a href=\"{{loginUrl}}\" style=\"display:inline-block;padding:12px 24px;background:#2563EB;color:#FFFFFF;text-decoration:none;font-weight:600;border-radius:8px;font-size:14px;\">Sign in to GrechaHR</a></p>"
+                        + "<p style=\"margin:0;font-size:13px;color:#64748B;\">For security, use <a href=\"{{passwordResetUrl}}\" style=\"color:#2563EB;font-weight:600;text-decoration:none;\">Forgot password</a> to set or reset your password.</p>");
+        ensureTemplate(company, EMPLOYEE_ACCOUNT_CREATED_TEMPLATE, "Employee account created", "Welcome to {{companyName}} — Your GrechaHR account is ready",
+                "<h2 style=\"margin:0 0 12px;font-size:20px;line-height:1.3;color:#0F172A;\">Welcome to {{companyName}}</h2>"
+                        + "<p style=\"margin:0 0 12px;\">Hello {{recipientName}},</p>"
+                        + "<p style=\"margin:0 0 14px;\">Your employee account for <strong>{{companyName}}</strong> has been created on GrechaHR.</p>"
+                        + "<div style=\"margin:16px 0;padding:14px 16px;background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;\">"
+                        + "<div style=\"font-size:11.5px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#64748B;\">Username</div>"
+                        + "<div style=\"margin-top:4px;font-size:15px;font-weight:700;color:#0F172A;\">{{username}}</div></div>"
+                        + "<p style=\"margin:18px 0;\"><a href=\"{{passwordResetUrl}}\" style=\"display:inline-block;padding:12px 24px;background:#2563EB;color:#FFFFFF;text-decoration:none;font-weight:600;border-radius:8px;font-size:14px;\">Set Your Password</a></p>"
+                        + "<p style=\"margin:0;font-size:13px;color:#64748B;\">Once your password is set, <a href=\"{{loginUrl}}\" style=\"color:#2563EB;font-weight:600;text-decoration:none;\">sign in to GrechaHR</a> to access your profile, attendance, and payslips.</p>");
     }
 
     private void ensureTemplate(Company company, String type, String title, String subject, String body) {
@@ -95,13 +114,20 @@ public class EmailService {
         emailLogRepository.save(emailLog);
 
         try {
-            Delivery delivery = delivery(companyId);
+            Company company = resolveCompany(companyId, employee);
+            BrandedEmailLayout.OrgBranding branding = BrandedEmailLayout.resolveBranding(company, companyRepository, fileUploadService);
+            String finalHtml = BrandedEmailLayout.isAlreadyWrapped(htmlBody)
+                    ? htmlBody
+                    : BrandedEmailLayout.wrap(branding, inferCategory(subject), htmlBody);
+
+            Delivery delivery = delivery(companyId, branding.orgName());
             JavaMailSender sender = delivery.sender();
             MimeMessage message = sender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
             helper.setTo(to);
             helper.setSubject(subject);
-            helper.setText(htmlBody, true);
+            helper.setText(finalHtml, true);
+            attachInlineLogoIfReferenced(helper, finalHtml, branding);
 
             // Set from address from config
             setFrom(helper, delivery);
@@ -133,13 +159,20 @@ public class EmailService {
         emailLogRepository.save(emailLog);
 
         try {
-            Delivery delivery = delivery(companyId);
+            Company company = resolveCompany(companyId, employee);
+            BrandedEmailLayout.OrgBranding branding = BrandedEmailLayout.resolveBranding(company, companyRepository, fileUploadService);
+            String finalHtml = BrandedEmailLayout.isAlreadyWrapped(htmlBody)
+                    ? htmlBody
+                    : BrandedEmailLayout.wrap(branding, inferCategory(subject), htmlBody);
+
+            Delivery delivery = delivery(companyId, branding.orgName());
             JavaMailSender sender = delivery.sender();
             MimeMessage message = sender.createMimeMessage();
             MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
             helper.setTo(to);
             helper.setSubject(subject);
-            helper.setText(htmlBody, true);
+            helper.setText(finalHtml, true);
+            attachInlineLogoIfReferenced(helper, finalHtml, branding);
             setFrom(helper, delivery);
             helper.addAttachment(filename, new ByteArrayResource(attachment));
             sender.send(message);
@@ -155,9 +188,53 @@ public class EmailService {
         }
     }
 
+    private Company resolveCompany(Long companyId, Employee employee) {
+        if (companyId != null && companyRepository != null) {
+            try {
+                Company found = companyRepository.findByIdPublic(companyId).orElse(null);
+                if (found != null) return found;
+            } catch (Exception ignored) {
+                // Fall back to employee company below
+            }
+        }
+        return employee != null ? employee.getCompany() : null;
+    }
+
+    private void attachInlineLogoIfReferenced(MimeMessageHelper helper,
+                                              String html,
+                                              BrandedEmailLayout.OrgBranding branding) {
+        if (html == null || branding == null || !branding.hasInlineLogo()) return;
+        if (!html.contains("cid:" + BrandedEmailLayout.LOGO_CID)) return;
+        try {
+            helper.addInline(BrandedEmailLayout.LOGO_CID,
+                    new ByteArrayResource(branding.logoBytes()),
+                    branding.logoMimeType());
+        } catch (Exception ex) {
+            log.debug("Could not attach inline org logo: {}", ex.getMessage());
+        }
+    }
+
+    private static String inferCategory(String subject) {
+        if (subject == null || subject.isBlank()) return "HR Portal";
+        String lower = subject.toLowerCase();
+        if (lower.contains("password")) return "Account Security";
+        if (lower.contains("attendance")) return "Attendance Report";
+        if (lower.contains("payslip") || lower.contains("payroll")) return "Payroll";
+        if (lower.contains("job description")) return "Position Description";
+        if (lower.contains("leave")) return "Leave Management";
+        if (lower.contains("offer")) return "Onboarding";
+        if (lower.contains("account") || lower.contains("workspace") || lower.contains("welcome")) return "Workspace Onboarding";
+        if (lower.contains("disciplinary")) return "HR Notice";
+        return "HR Portal";
+    }
+
     /** Configuration readiness only; a real send can still fail and must be logged as FAILED. */
     public boolean hasActiveSmtpConfig(Long companyId) {
         return resolveActiveConfig(companyId).isPresent() || platformConfigured();
+    }
+
+    public BrandedEmailLayout.OrgBranding brandingFor(Company company) {
+        return BrandedEmailLayout.resolveBranding(company, companyRepository, fileUploadService);
     }
 
     private java.util.Optional<DynamicEmailConfig> resolveActiveConfig(Long companyId) {
@@ -236,7 +313,7 @@ public class EmailService {
      * Falls back only to the configured platform sender. Never retries a failed company send
      * through another sender: an ambiguous delivery failure could otherwise duplicate email.
      */
-    private Delivery delivery(Long companyId) {
+    private Delivery delivery(Long companyId, String defaultFromName) {
         DynamicEmailConfig config = resolveActiveConfig(companyId).orElse(null);
         if (config != null) {
             JavaMailSenderImpl sender = createCompanySender();
@@ -257,10 +334,12 @@ public class EmailService {
             if (Boolean.TRUE.equals(config.getUseSsl())) {
                 props.put("mail.smtp.ssl.enable", "true");
             }
-            return new Delivery(sender, present(config.getFromEmail()) ? config.getFromEmail() : config.getUsername(), config.getFromName());
+            return new Delivery(sender, present(config.getFromEmail()) ? config.getFromEmail() : config.getUsername(),
+                    present(config.getFromName()) ? config.getFromName() : defaultFromName);
         }
         if (!platformConfigured()) throw new IllegalStateException("No usable company or platform SMTP is configured. Contact Support.");
-        return new Delivery(platformSenders.getIfAvailable(), present(platformFrom) ? platformFrom : platformUsername, null);
+        return new Delivery(platformSenders.getIfAvailable(), present(platformFrom) ? platformFrom : platformUsername,
+                present(defaultFromName) ? defaultFromName : "GrechaHR");
     }
 
     JavaMailSenderImpl createCompanySender() { return new JavaMailSenderImpl(); }

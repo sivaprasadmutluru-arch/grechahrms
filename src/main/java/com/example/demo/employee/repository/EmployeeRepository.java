@@ -33,4 +33,9 @@ public interface EmployeeRepository extends JpaRepository<Employee, Long>, JpaSp
     Optional<Employee> findByUserId(Long userId);
     List<Employee> findByDepartmentId(Long departmentId);
     List<Employee> findByReportingManagerId(Long managerId);
+    long countByWorkTypeId(Long workTypeId);
+    @Query("select count(distinct e.id) from Employee e left join e.additionalPositions p where e.jobPosition.id = :positionId or p.id = :positionId")
+    long countAssignedToPosition(@Param("positionId") Long positionId);
+    @Query("select e.workType.id, count(e) from Employee e where e.workType is not null group by e.workType.id")
+    List<Object[]> countGroupedByWorkTypeId();
 }

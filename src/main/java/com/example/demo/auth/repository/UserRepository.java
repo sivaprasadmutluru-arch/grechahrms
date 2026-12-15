@@ -17,14 +17,15 @@ public interface UserRepository extends JpaRepository<User, Long>, JpaSpecificat
     Optional<User> findByEmail(String email);
     @Query("select u from User u where lower(trim(u.email)) = lower(trim(:email))")
     Optional<User> findByNormalizedEmail(@Param("email") String email);
+    @Query("select u from User u where lower(trim(u.username)) = lower(trim(:username))")
+    Optional<User> findByNormalizedUsername(@Param("username") String username);
     Optional<User> findByUsernameOrEmail(String username, String email);
 
-    /** Preserve exact usernames while accepting email casing and surrounding whitespace. */
+    /** Login accepts the current email only, never historical usernames or phone aliases. */
     default Optional<User> findForLogin(String suppliedIdentifier) {
         String identifier = suppliedIdentifier == null ? "" : suppliedIdentifier.trim();
-        if (identifier.isEmpty()) return Optional.empty();
-        return findByUsername(identifier)
-                .or(() -> findByNormalizedEmail(identifier));
+        if (identifier.isEmpty() || !identifier.contains("@")) return Optional.empty();
+        return findByNormalizedEmail(identifier);
     }
     boolean existsByUsername(String username);
     boolean existsByEmail(String email);

@@ -10,7 +10,10 @@ import com.example.demo.auth.repository.RoleRepository;
 import com.example.demo.auth.repository.UserRepository;
 import com.example.demo.auth.repository.UserRoleRepository;
 import com.example.demo.auth.security.JwtTokenProvider;
+import com.example.demo.auth.security.UserDetailsServiceImpl;
 import com.example.demo.auth.security.UserPrincipal;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import com.example.demo.base.entity.Company;
 import com.example.demo.base.entity.Organization;
 import com.example.demo.base.repository.CompanyRepository;
@@ -47,10 +50,16 @@ public class AuthService {
     private final EmployeeRepository employeeRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtTokenProvider jwtTokenProvider;
+    private final RefreshTokenService refreshTokenService;
+    private final UserDetailsServiceImpl userDetailsService;
     private final EmployeeCompanyGuard employeeCompanyGuard;
     private final EmailService emailService;
 
     public LoginResponse login(LoginRequest request) {
+        return login(request, null);
+    }
+
+    public LoginResponse login(LoginRequest request, String deviceInfo) {
         String loginIdentifier = resolveLoginIdentifier(request.getUsernameOrEmail());
         Authentication auth = authenticationManager.authenticate(
                 new UsernamePasswordAuthenticationToken(loginIdentifier, request.getPassword()));
@@ -63,6 +72,29 @@ public class AuthService {
             u.setLastLogin(LocalDateTime.now());
             userRepository.save(u);
         }
+        String refreshToken = refreshTokenService.issue(principal.getId(), deviceInfo);
+        return buildLoginResponse(principal, loginUser, token, refreshToken, hasNeverLoggedIn);
+    }
+
+    public LoginResponse refresh(String rawRefreshToken, String deviceInfo) {
+        RefreshTokenService.RotatedToken rotated = refreshTokenService.rotate(rawRefreshToken, deviceInfo);
+        User user = userRepository.findById(rotated.userId())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Please sign in to continue."));
+        if (!user.isActive()) {
+            refreshTokenService.revokeAllForUser(user.getId());
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Please sign in to continue.");
+        }
+        UserPrincipal principal = (UserPrincipal) userDetailsService.loadUserById(user.getId());
+        String token = jwtTokenProvider.generateToken(principal.getUsername(), principal.getTokenVersion(), principal.getId());
+        return buildLoginResponse(principal, user, token, rotated.rawRefreshToken(), false);
+    }
+
+    public void logout(String rawRefreshToken) {
+        refreshTokenService.revokeToken(rawRefreshToken);
+    }
+
+    private LoginResponse buildLoginResponse(UserPrincipal principal, User loginUser, String token,
+                                             String refreshToken, boolean hasNeverLoggedIn) {
         List<String> roles = principal.getAuthorities().stream()
                 .map(a -> a.getAuthority())
                 .filter(a -> a.startsWith("ROLE_"))
@@ -128,35 +160,14 @@ public class AuthService {
             userRepository.save(loginUser);
             mustChangePassword = true;
         }
-        return new LoginResponse(token, principal.getId(), principal.getUsername(), principal.getEmail(), roles, companyId, companyName, employeeId, mustChangePassword);
+        return new LoginResponse(token, refreshToken, jwtTokenProvider.getExpirationMs(),
+                principal.getId(), principal.getUsername(), principal.getEmail(), roles,
+                companyId, companyName, employeeId, mustChangePassword);
     }
 
     /** Allows employee phone-number login without duplicating phone data in the public users table. */
     private String resolveLoginIdentifier(String suppliedIdentifier) {
-        String identifier = suppliedIdentifier == null ? "" : suppliedIdentifier.trim();
-        var directMatch = userRepository.findForLogin(identifier);
-        if (directMatch.isPresent()) return directMatch.get().getUsername();
-
-        String matchedUsername = null;
-        for (Company company : companyRepository.findAllHeadOfficesActivePublic().stream()
-                .sorted(java.util.Comparator.comparing(Company::getId)).toList()) {
-            try {
-                TenantContext.setTenant(company.getSchemaName());
-                Employee employee = employeeRepository.findByPhone(identifier).orElse(null);
-                if (employee == null || employee.getUser() == null) continue;
-                String username = employee.getUser().getUsername();
-                if (matchedUsername != null && !matchedUsername.equals(username)) {
-                    log.warn("Phone login is ambiguous across tenant schemas: {}", identifier);
-                    return identifier;
-                }
-                matchedUsername = username;
-            } catch (Exception e) {
-                log.debug("Phone login lookup skipped schema='{}': {}", company.getSchemaName(), e.getMessage());
-            } finally {
-                TenantContext.clear();
-            }
-        }
-        return matchedUsername != null ? matchedUsername : identifier;
+        return suppliedIdentifier == null ? "" : suppliedIdentifier.trim();
     }
 
     /** Looks up a linked Employee by userId inside a specific tenant schema, restoring the
@@ -176,16 +187,8 @@ public class AuthService {
 
     @Transactional
     public User register(RegisterRequest request) {
-        if (userRepository.existsByUsername(request.getUsername())) {
-            throw new BadRequestException("Username already taken");
-        }
-        if (userRepository.existsByEmail(request.getEmail())) {
-            throw new BadRequestException("Email already in use");
-        }
-
         User user = new User();
-        user.setUsername(request.getUsername());
-        user.setEmail(request.getEmail());
+        LoginEmailIdentity.apply(user, request.getEmail(), userRepository);
         user.setPassword(passwordEncoder.encode(request.getPassword()));
         user.setFirstName(request.getFirstName());
         user.setLastName(request.getLastName());
@@ -222,11 +225,12 @@ public class AuthService {
         userRepository.save(user);
 
         String resetUrl = "https://grecha.ai/forgot-password?token=" + token;
-        String body = "<p>Hello " + escapeHtml(user.getFirstName()) + ",</p>"
-                + "<p>We received a request to reset your GRECHA.AI password.</p>"
-                + "<p><a href=\"" + resetUrl + "\">Reset your password</a></p>"
-                + "<p>This secure link expires in 15 minutes and can be used only once. If you did not request this, you can ignore this email.</p>";
-        if (!emailService.sendEmail(companyId, user.getEmail(), "Reset your GRECHA.AI password", body, null)) {
+        String body = "<h2 style=\"margin:0 0 12px;font-size:20px;line-height:1.3;color:#0F172A;\">Reset your password</h2>"
+                + "<p style=\"margin:0 0 12px;\">Hello " + escapeHtml(user.getFirstName()) + ",</p>"
+                + "<p style=\"margin:0 0 14px;\">We received a request to reset your GrechaHR account password.</p>"
+                + com.example.demo.base.service.BrandedEmailLayout.primaryButton(resetUrl, "Reset your password")
+                + "<p style=\"margin:0;font-size:13px;color:#64748B;\">This secure link expires in 15 minutes and can be used only once. If you did not request this, you can safely ignore this email.</p>";
+        if (!emailService.sendEmail(companyId, user.getEmail(), "Reset your GrechaHR password", body, null)) {
             user.setResetToken(null);
             user.setResetTokenExpiry(null);
             userRepository.save(user);
@@ -246,7 +250,11 @@ public class AuthService {
         user.setMustChangePassword(false);
         user.setResetToken(null);
         user.setResetTokenExpiry(null);
+        user.setTokenVersion(user.getTokenVersion() + 1);
         userRepository.save(user);
+        if (refreshTokenService != null) {
+            refreshTokenService.revokeAllForUser(user.getId());
+        }
     }
 
     private String escapeHtml(String value) {
@@ -257,12 +265,11 @@ public class AuthService {
 
     @Transactional
     public void changeUsername(Long userId, String newUsername) {
-        if (userRepository.existsByUsername(newUsername)) {
-            throw new BadRequestException("Username already taken");
-        }
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User", userId));
-        user.setUsername(newUsername);
+        if (!LoginEmailIdentity.normalize(user.getEmail()).equals(LoginEmailIdentity.normalize(newUsername)))
+            throw new BadRequestException("Your username is your email. Change the employee email to update your login.");
+        LoginEmailIdentity.apply(user, user.getEmail(), userRepository);
         userRepository.save(user);
     }
 
@@ -275,7 +282,13 @@ public class AuthService {
         }
         user.setPassword(passwordEncoder.encode(newPassword));
         user.setMustChangePassword(false);
+        user.setTokenVersion(user.getTokenVersion() + 1);
+        user.setResetToken(null);
+        user.setResetTokenExpiry(null);
         userRepository.save(user);
+        if (refreshTokenService != null) {
+            refreshTokenService.revokeAllForUser(user.getId());
+        }
     }
 
     @Transactional
@@ -298,6 +311,10 @@ public class AuthService {
 
         target.setPassword(passwordEncoder.encode(newPassword));
         target.setMustChangePassword(true);
+        target.setTokenVersion(target.getTokenVersion() + 1);
         userRepository.save(target);
+        if (refreshTokenService != null) {
+            refreshTokenService.revokeAllForUser(target.getId());
+        }
     }
 }

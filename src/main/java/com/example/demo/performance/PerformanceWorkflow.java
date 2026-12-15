@@ -20,8 +20,123 @@ final class PerformanceWorkflow {
     static final List<String> JD_FIELDS = List.of("purpose", "reportingTo", "responsibleFor", "responsibilities",
             "qualifications", "experience", "skills", "workConditions", "successMeasures");
     static final List<String> REQUIRED_JD_FIELDS = List.of("purpose", "reportingTo", "responsibilities");
-    private static final Set<String> PROGRESS = Set.of("ON_TRACK", "AT_RISK", "OFF_TRACK");
+    private static final Set<String> PROGRESS = Set.of("NOT_STARTED", "ON_TRACK", "AT_RISK", "COMPLETED", "NOT_COMPLETED", "BLOCKED", "OFF_TRACK");
+    private static final Set<String> LEGACY_DEFAULT_PROGRESS = Set.of("ON_TRACK", "COMPLETED", "AT_RISK", "BLOCKED", "OFF_TRACK");
+    private static final Set<String> PROGRESS_TONES = Set.of("emerald", "blue", "amber", "rose", "slate");
     private static final JsonNodeFactory JSON = JsonNodeFactory.instance;
+
+    static ArrayNode defaultProgressStatuses() {
+        ArrayNode list = JSON.arrayNode();
+        list.add(progressStatusNode("NOT_STARTED", "Not started", "slate", true, true, false, false, false));
+        list.add(progressStatusNode("ON_TRACK", "On track", "emerald", true, true, false, false, false));
+        list.add(progressStatusNode("AT_RISK", "At risk", "amber", true, true, false, false, true));
+        list.add(progressStatusNode("COMPLETED", "Completed", "emerald", true, true, false, true, false));
+        list.add(progressStatusNode("NOT_COMPLETED", "Not completed", "rose", true, true, false, false, true));
+        return list;
+    }
+
+    private static ObjectNode progressStatusNode(String code, String label, String tone, boolean enabled,
+                                                 boolean employeeAllowed, boolean requiresComment,
+                                                 boolean isCompleted, boolean isAlert) {
+        return JSON.objectNode()
+                .put("code", code)
+                .put("label", label)
+                .put("tone", tone)
+                .put("enabled", enabled)
+                .put("employeeAllowed", employeeAllowed)
+                .put("requiresComment", requiresComment)
+                .put("isCompleted", isCompleted)
+                .put("isAlert", isAlert);
+    }
+
+    static ObjectNode ensureProgressSettings(ObjectNode settings) {
+        if (settings == null) return object();
+        if (!settings.has("showProgressPercentage") || !settings.path("showProgressPercentage").isBoolean()) {
+            settings.put("showProgressPercentage", true);
+        }
+        JsonNode current = settings.path("progressStatuses");
+        if (!current.isArray() || current.isEmpty() || isLegacyDefaultProgress(current)) {
+            settings.set("progressStatuses", defaultProgressStatuses());
+        }
+        return settings;
+    }
+
+    private static boolean isLegacyDefaultProgress(JsonNode list) {
+        if (list == null || !list.isArray() || list.size() != LEGACY_DEFAULT_PROGRESS.size()) return false;
+        Set<String> codes = new HashSet<>();
+        for (JsonNode item : list) {
+            codes.add(item.path("code").asText(""));
+        }
+        return codes.equals(LEGACY_DEFAULT_PROGRESS);
+    }
+
+    static ArrayNode cleanProgressStatuses(JsonNode input) {
+        if (input == null || !input.isArray() || input.isEmpty() || input.size() > 12) {
+            throw invalid("Configure between 1 and 12 KPI progress statuses.");
+        }
+        ArrayNode result = JSON.arrayNode();
+        Set<String> usedCodes = new HashSet<>();
+        int enabledCount = 0;
+        for (JsonNode raw : input) {
+            if (!raw.isObject()) throw invalid("Each progress status must be an object.");
+            String label = text(raw, "label", 40, true);
+            String rawCode = raw.path("code").isTextual() ? raw.path("code").asText("").strip() : "";
+            String baseCode = normalizeStatusCode(rawCode.isBlank() ? label : rawCode);
+            if (baseCode.isBlank()) baseCode = "STATUS";
+            String code = baseCode;
+            int suffix = 2;
+            while (!usedCodes.add(code)) {
+                String tail = "_" + suffix++;
+                int maxPrefix = Math.max(1, 30 - tail.length());
+                code = baseCode.substring(0, Math.min(baseCode.length(), maxPrefix)) + tail;
+            }
+            String tone = raw.path("tone").isTextual() ? raw.path("tone").asText("slate").strip().toLowerCase() : "slate";
+            if (!PROGRESS_TONES.contains(tone)) tone = "slate";
+            boolean enabled = raw.path("enabled").asBoolean(true);
+            boolean employeeAllowed = raw.path("employeeAllowed").asBoolean(true);
+            boolean requiresComment = raw.path("requiresComment").asBoolean(false);
+            boolean isCompleted = raw.path("isCompleted").asBoolean(false);
+            boolean isAlert = raw.path("isAlert").asBoolean(false);
+            if (enabled) enabledCount++;
+            result.add(progressStatusNode(code, label, tone, enabled, employeeAllowed, requiresComment, isCompleted, isAlert));
+        }
+        if (enabledCount == 0) {
+            throw invalid("Enable at least one KPI progress status.");
+        }
+        return result;
+    }
+
+    private static String normalizeStatusCode(String value) {
+        if (value == null) return "";
+        String cleaned = value.trim().toUpperCase().replaceAll("[^A-Z0-9]+", "_").replaceAll("^_+|_+$", "");
+        return cleaned.length() > 30 ? cleaned.substring(0, 30) : cleaned;
+    }
+
+    static JsonNode findProgressStatus(JsonNode settings, String code) {
+        if (code == null || code.isBlank()) return null;
+        JsonNode list = settings != null && settings.path("progressStatuses").isArray() && !settings.path("progressStatuses").isEmpty()
+                ? settings.path("progressStatuses")
+                : defaultProgressStatuses();
+        for (JsonNode item : list) {
+            if (code.equals(item.path("code").asText(""))) return item;
+        }
+        return null;
+    }
+
+    static String progressStatusLabel(JsonNode settings, String code) {
+        JsonNode found = findProgressStatus(settings, code);
+        if (found != null && !found.path("label").asText("").isBlank()) return found.path("label").asText();
+        return switch (code == null ? "" : code) {
+            case "NOT_STARTED" -> "Not started";
+            case "ON_TRACK" -> "On track";
+            case "AT_RISK" -> "At risk";
+            case "COMPLETED" -> "Completed";
+            case "NOT_COMPLETED" -> "Not completed";
+            case "BLOCKED" -> "Blocked";
+            case "OFF_TRACK" -> "Off track";
+            default -> code == null || code.isBlank() ? "" : code.replace('_', ' ');
+        };
+    }
 
     private PerformanceWorkflow() {}
 
@@ -132,6 +247,32 @@ final class PerformanceWorkflow {
         return result;
     }
 
+    static ArrayNode templateItems(JsonNode input, boolean custom) {
+        JsonNode supplied = input.path("items");
+        if (!supplied.isArray() || supplied.isEmpty() || supplied.size() > 30)
+            throw invalid("Provide between 1 and 30 KPIs for a template.");
+        BigDecimal total = BigDecimal.ZERO;
+        ArrayNode result = JSON.arrayNode();
+        for (JsonNode row : supplied) {
+            ObjectNode item = object()
+                    .put("id", uid())
+                    .put("description", text(row, "description", 280, true))
+                    .put("target", text(row, "target", 3000, true));
+            if (custom) {
+                JsonNode number = row.path("weight");
+                if (!number.isNumber() || number.decimalValue().signum() <= 0
+                        || number.decimalValue().compareTo(BigDecimal.valueOf(100)) > 0)
+                    throw invalid("Enter a positive weight of up to 100% for every template KPI.");
+                total = total.add(number.decimalValue());
+                item.put("weight", number.decimalValue());
+            }
+            result.add(item);
+        }
+        if (custom && total.compareTo(BigDecimal.valueOf(100)) != 0)
+            throw invalid("Custom template KPI weights must total 100%.");
+        return result;
+    }
+
     /** Dates are cycle-scoped. Extensions are proposals until the normal approval completes. */
     static void scheduleKpis(ArrayNode items, JsonNode settings, JsonNode active, boolean complete) {
         LocalDate cycleStart = LocalDate.parse(settings.path("start").asText()), cycleEnd = LocalDate.parse(settings.path("end").asText());
@@ -198,17 +339,83 @@ final class PerformanceWorkflow {
         return denominator.signum() == 0 ? null : numerator.divide(denominator, MathContext.DECIMAL128);
     }
 
-    static void addProgress(ObjectNode cycle, JsonNode payload, long actor) {
+    static ObjectNode addProgress(ObjectNode cycle, JsonNode payload, long actor) {
+        return addProgress(cycle, payload, actor, "MANAGER", "", null);
+    }
+
+    static ObjectNode addProgress(ObjectNode cycle, JsonNode payload, long actor, String actorRole, String actorName) {
+        return addProgress(cycle, payload, actor, actorRole, actorName, null);
+    }
+
+    static ObjectNode addProgress(ObjectNode cycle, JsonNode payload, long actor, String actorRole, String actorName, JsonNode settings) {
         JsonNode approved = latest(cycle.path("approved"));
+        if (approved.isMissingNode()) throw invalid("Approve the KPI set before posting progress updates.");
         String id = text(payload, "id", 80, true);
+        String kpiTitle = "";
         boolean found = false;
-        for (JsonNode item : approved.path("items")) if (id.equals(item.path("id").asText())) found = true;
+        for (JsonNode item : approved.path("items")) {
+            if (id.equals(item.path("id").asText())) {
+                found = true;
+                kpiTitle = item.path("description").asText("");
+                break;
+            }
+        }
         if (!found) throw invalid("This KPI is no longer active.");
         String status = text(payload, "status", 30, true);
-        if (!PROGRESS.contains(status)) throw invalid("Select On Track, At Risk, or Off Track.");
+        JsonNode configuredList = settings != null && settings.path("progressStatuses").isArray() && !settings.path("progressStatuses").isEmpty()
+                ? settings.path("progressStatuses")
+                : defaultProgressStatuses();
+        JsonNode matchedStatus = null;
+        boolean anyEmployeeAllowed = false;
+        for (JsonNode candidate : configuredList) {
+            if (!candidate.path("enabled").asBoolean(true)) continue;
+            if (candidate.path("employeeAllowed").asBoolean(true)) anyEmployeeAllowed = true;
+            if (status.equals(candidate.path("code").asText(""))) {
+                matchedStatus = candidate;
+            }
+        }
+        if (matchedStatus == null) {
+            throw invalid("Select an enabled KPI progress status.");
+        }
+        if ("EMPLOYEE".equals(actorRole) && anyEmployeeAllowed && !matchedStatus.path("employeeAllowed").asBoolean(true)) {
+            throw invalid("This progress status is only available to managers and HR.");
+        }
+        String statusLabel = matchedStatus.path("label").asText(progressStatusLabel(settings, status));
+        boolean requiresComment = matchedStatus.path("requiresComment").asBoolean("BLOCKED".equals(status));
+        boolean isCompleted = matchedStatus.path("isCompleted").asBoolean("COMPLETED".equals(status));
+        boolean isAlert = matchedStatus.path("isAlert").asBoolean("BLOCKED".equals(status) || "AT_RISK".equals(status) || "OFF_TRACK".equals(status));
+        String comment = text(payload, "comment", 3000, false);
+        if ("EMPLOYEE".equals(actorRole) && requiresComment && comment.isBlank()) {
+            throw invalid("Please add a note explaining this " + statusLabel.toLowerCase() + " status so your reporting manager can help.");
+        }
+        boolean showPercentage = settings == null || settings.path("showProgressPercentage").asBoolean(true);
+        Integer progressPercent = null;
+        if (showPercentage) {
+            if ("NOT_STARTED".equals(status)) {
+                progressPercent = 0;
+            } else if (isCompleted) {
+                progressPercent = 100;
+            } else {
+                JsonNode pctNode = payload.path("progressPercent");
+                if (pctNode.isNumber()) {
+                    int pct = pctNode.intValue();
+                    if (pct < 0 || pct > 100) throw invalid("Progress percentage must be between 0 and 100.");
+                    progressPercent = pct;
+                }
+            }
+        }
         ObjectNode entry = event(actor).put("id", id).put("status", status)
-                .put("version", approved.path("version").asInt()).put("comment", text(payload, "comment", 3000, false))
+                .put("statusLabel", statusLabel)
+                .put("version", approved.path("version").asInt()).put("comment", comment)
+                .put("actorRole", actorRole == null || actorRole.isBlank() ? "MANAGER" : actorRole)
+                .put("actorName", actorName == null ? "" : actorName.strip())
                 .put("date", LocalDate.now(ZONE).toString());
+        if (progressPercent != null) entry.put("progressPercent", progressPercent);
         array(cycle, "progress").add(entry);
+        ObjectNode summary = object().put("status", status).put("statusLabel", statusLabel)
+                .put("isCompleted", isCompleted).put("isAlert", isAlert).put("requiresComment", requiresComment)
+                .put("comment", comment).put("kpiTitle", kpiTitle);
+        if (progressPercent != null) summary.put("progressPercent", progressPercent);
+        return summary;
     }
 }

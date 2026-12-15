@@ -26,5 +26,6 @@ public interface EmployeeDocumentRepository extends JpaRepository<EmployeeDocume
     List<EmployeeDocument> findAll();
 
     List<EmployeeDocument> findByDocumentRequestId(Long documentRequestId);
+    List<EmployeeDocument> findByFilePath(String filePath);
     Optional<EmployeeDocument> findByEmployeeIdAndDocumentRequestId(Long employeeId, Long documentRequestId);
 }

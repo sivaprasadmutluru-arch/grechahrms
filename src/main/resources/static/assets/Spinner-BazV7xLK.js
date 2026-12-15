@@ -1,0 +1,1 @@
+import{t as e}from"./vendor-react-D_8EL8GL.js";import{t}from"./loader-circle-9Bi8DYFx.js";var n=e(),r={sm:`h-4 w-4`,md:`h-7 w-7`,lg:`h-10 w-10`};function i({size:e=`md`,className:i=``}){return(0,n.jsx)(`div`,{className:`flex items-center justify-center ${i}`,children:(0,n.jsx)(t,{className:`animate-spin text-[#2563EB] ${r[e]||r.md}`,strokeWidth:2})})}export{i as t};

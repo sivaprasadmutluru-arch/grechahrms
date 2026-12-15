@@ -57,6 +57,8 @@ public class EmployeeResponse {
     private String departmentName;
     private Long jobPositionId;
     private String jobPositionName;
+    private java.util.List<com.example.demo.employee.service.EmployeePositions.Position> positions = java.util.List.of();
+    private java.util.List<Long> additionalPositionIds = java.util.List.of();
     private Long jobRoleId;
     private String jobRoleName;
     private Long workTypeId;
@@ -130,6 +132,8 @@ public class EmployeeResponse {
         }
         if (e.getDepartment() != null) { r.setDepartmentId(e.getDepartment().getId()); r.setDepartmentName(e.getDepartment().getName()); }
         if (e.getJobPosition() != null) { r.setJobPositionId(e.getJobPosition().getId()); r.setJobPositionName(e.getJobPosition().getName()); }
+        r.setPositions(com.example.demo.employee.service.EmployeePositions.summaries(e));
+        r.setAdditionalPositionIds(r.getPositions().stream().filter(p -> !p.primary()).map(p -> p.id()).toList());
         if (e.getJobRole() != null) { r.setJobRoleId(e.getJobRole().getId()); r.setJobRoleName(e.getJobRole().getName()); }
         if (e.getWorkType() != null) { r.setWorkTypeId(e.getWorkType().getId()); r.setWorkTypeName(e.getWorkType().getName()); }
         if (e.getShift() != null) { r.setShiftId(e.getShift().getId()); r.setShiftName(e.getShift().getName()); }

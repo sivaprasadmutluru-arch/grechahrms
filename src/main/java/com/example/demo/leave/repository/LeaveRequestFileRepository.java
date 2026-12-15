@@ -10,4 +10,5 @@ import java.util.List;
 @Repository
 public interface LeaveRequestFileRepository extends JpaRepository<LeaveRequestFile, Long>, JpaSpecificationExecutor<LeaveRequestFile> {
     List<LeaveRequestFile> findByLeaveRequestId(Long leaveRequestId);
+    List<LeaveRequestFile> findByFilePath(String filePath);
 }

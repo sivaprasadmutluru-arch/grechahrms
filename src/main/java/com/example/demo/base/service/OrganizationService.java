@@ -55,6 +55,7 @@ public class OrganizationService {
     private final CompanyService companyService;
     private final SchemaProvisioningService schemaProvisioningService;
     private final DataSource dataSource;
+    private final IndustryTemplateService industryTemplateService;
 
     public OrganizationService(OrganizationRepository organizationRepository,
                                 CompanyRepository companyRepository,
@@ -66,7 +67,8 @@ public class OrganizationService {
                                 CrossBranchAccessGrantRepository crossBranchAccessGrantRepository,
                                 @Lazy CompanyService companyService,
                                 SchemaProvisioningService schemaProvisioningService,
-                                DataSource dataSource) {
+                                DataSource dataSource,
+                                IndustryTemplateService industryTemplateService) {
         this.organizationRepository = organizationRepository;
         this.companyRepository = companyRepository;
         this.employeeRepository = employeeRepository;
@@ -78,6 +80,7 @@ public class OrganizationService {
         this.companyService = companyService;
         this.schemaProvisioningService = schemaProvisioningService;
         this.dataSource = dataSource;
+        this.industryTemplateService = industryTemplateService;
     }
 
     // Self-reference so deleteOrganization can call @Transactional sub-methods through the proxy
@@ -125,6 +128,7 @@ public class OrganizationService {
         organization.setContactPhone(request.getContactPhone());
         organization.setSubscriptionPlan(
                 request.getSubscriptionPlan() != null ? request.getSubscriptionPlan() : SubscriptionPlan.STANDARD);
+        organization.setIndustry(IndustryTemplateCatalog.resolveStoredIndustry(request.getIndustry()));
         organization.setStatus(Organization.OrgStatus.ACTIVE);
         if (request.getMaxBranches() != null) {
             organization.setMaxBranches(request.getMaxBranches());
@@ -204,10 +208,25 @@ public class OrganizationService {
         org.setContactEmail(updated.getContactEmail());
         org.setContactPhone(updated.getContactPhone());
         org.setSubscriptionPlan(newPlan);
+        if (updated.getIndustry() != null && !updated.getIndustry().isBlank()) {
+            org.setIndustry(IndustryTemplateCatalog.resolveStoredIndustry(updated.getIndustry()));
+        }
         if (updated.getMaxBranches() != null) {
             org.setMaxBranches(updated.getMaxBranches());
         }
         return organizationRepository.save(org);
+    }
+
+    public IndustryTemplateService.SeedResult seedIndustryTemplates(Long orgId, String industryCode) {
+        Organization org = getOrganizationById(orgId);
+        String resolved = (industryCode != null && !industryCode.isBlank())
+                ? IndustryTemplateCatalog.resolveStoredIndustry(industryCode)
+                : IndustryTemplateCatalog.resolveStoredIndustry(org.getIndustry());
+        if (!resolved.equals(org.getIndustry()) && IndustryTemplateCatalog.isBuiltInCode(resolved)) {
+            org.setIndustry(resolved);
+            organizationRepository.save(org);
+        }
+        return industryTemplateService.seedForOrganization(org, resolved);
     }
 
     @Transactional

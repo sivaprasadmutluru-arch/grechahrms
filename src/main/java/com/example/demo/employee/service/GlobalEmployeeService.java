@@ -201,6 +201,10 @@ public class GlobalEmployeeService {
                 "o.name AS organization_name, " +
                 "e.department_id, d.name AS department_name, " +
                 "e.job_position_id, jp.name AS job_position_name, " +
+                "(SELECT COALESCE(jsonb_agg(jsonb_build_object('id', ap.id, 'name', ap.name, 'departmentId', ad.id, 'departmentName', ad.name) ORDER BY ap.name), '[]'::jsonb)::text " +
+                "FROM " + schema + ".employee_additional_positions ep JOIN " + schema + ".job_positions ap ON ap.id = ep.job_position_id " +
+                "LEFT JOIN " + schema + ".departments ad ON ad.id = ap.department_id " +
+                "WHERE ep.employee_id = e.id AND ap.company_id = e.company_id AND ap.id IS DISTINCT FROM e.job_position_id) AS additional_positions, " +
                 "e.job_role_id, jr.name AS job_role_name, " +
                 "e.qualification, e.experience, e.children, " +
                 "e.emergency_contact, e.emergency_contact_name, e.emergency_contact_relation " +
@@ -259,6 +263,17 @@ public class GlobalEmployeeService {
             r.setJobPositionId(rs.getLong("job_position_id"));
         }
         r.setJobPositionName(rs.getString("job_position_name"));
+        var positions = new java.util.ArrayList<EmployeePositions.Position>();
+        if (r.getJobPositionId() != null) positions.add(new EmployeePositions.Position(r.getJobPositionId(), r.getJobPositionName(), r.getDepartmentId(), r.getDepartmentName(), true));
+        String additional = rs.getString("additional_positions");
+        if (additional != null) try {
+            for (var position : new com.fasterxml.jackson.databind.ObjectMapper().readTree(additional))
+                positions.add(new EmployeePositions.Position(position.path("id").asLong(), position.path("name").asText(),
+                        position.path("departmentId").isNull() ? null : position.path("departmentId").asLong(),
+                        position.path("departmentName").asText(null), false));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException ex) { throw new SQLException("Unable to read employee positions", ex); }
+        r.setPositions(positions);
+        r.setAdditionalPositionIds(positions.stream().filter(p -> !p.primary()).map(EmployeePositions.Position::id).toList());
         if (rs.getObject("job_role_id") != null) {
             r.setJobRoleId(rs.getLong("job_role_id"));
         }

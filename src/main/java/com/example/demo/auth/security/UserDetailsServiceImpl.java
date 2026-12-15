@@ -25,6 +25,16 @@ public class UserDetailsServiceImpl implements UserDetailsService {
     public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
         User user = userRepository.findForLogin(username)
                 .orElseThrow(() -> new UsernameNotFoundException("User not found: " + username));
+        return principalFor(user);
+    }
+
+    @Transactional(readOnly = true)
+    public UserDetails loadUserById(Long id) {
+        return principalFor(userRepository.findById(id)
+                .orElseThrow(() -> new UsernameNotFoundException("Login account no longer exists")));
+    }
+
+    private UserDetails principalFor(User user) {
 
         // An active Platform Super Admin role gets every permission in the system
         // so that all hasAuthority() checks pass without requiring explicit

@@ -372,7 +372,7 @@ public class AttendanceService {
             setPayableOvertime(att, 0);
             att.setReviewableOvertimeSeconds(0);
             att.setUnapprovedWorkSeconds(0);
-            att.setCheckoutNeedsReview(true);
+            att.setCheckoutNeedsReview(false);
             return;
         }
         var policy = overtimePolicy(att);
@@ -474,9 +474,15 @@ public class AttendanceService {
         // Skip re-evaluation if already regularised
         if (att.getAttendanceStatus() == Attendance.AttendanceQualityStatus.REGULARISED) return;
 
+        boolean autoCheckedOut = att.isAutoCheckedOut();
+
         ShiftSchedule shift = att.getShift();
         if (shift == null || att.getCheckIn() == null) {
-            att.setAttendanceStatus(Attendance.AttendanceQualityStatus.REGULAR);
+            if (autoCheckedOut) {
+                att.setAttendanceStatus(Attendance.AttendanceQualityStatus.IRREGULAR);
+            } else {
+                att.setAttendanceStatus(Attendance.AttendanceQualityStatus.REGULAR);
+            }
             att.setDeductionMinutes(0);
             att.setDeductionAmount(0.0);
             return;
@@ -504,7 +510,7 @@ public class AttendanceService {
 
         int totalDeductionMinutes = lateMinutes + earlyMinutes + shortageMinutes;
 
-        if (totalDeductionMinutes > 0) {
+        if (totalDeductionMinutes > 0 || autoCheckedOut) {
             att.setAttendanceStatus(Attendance.AttendanceQualityStatus.IRREGULAR);
             att.setDeductionMinutes(totalDeductionMinutes);
         } else {
@@ -967,13 +973,19 @@ public class AttendanceService {
                 .findByEmployeeIdAndStatus(resolvedEmployeeId, LeaveRequest.LeaveStatus.APPROVED);
         // Build a map of date → leaveTypeName for quick lookup
         Map<LocalDate, String> leaveDayMap = new HashMap<>();
+        Map<LocalDate, Boolean> halfDayLeaveMap = new HashMap<>();
         for (LeaveRequest lr : approvedLeaves) {
             if (lr.getStartDate() == null || lr.getEndDate() == null) continue;
             LocalDate lStart = lr.getStartDate().isBefore(first) ? first : lr.getStartDate();
             LocalDate lEnd = lr.getEndDate().isAfter(last) ? last : lr.getEndDate();
             String typeName = lr.getLeaveType() != null ? lr.getLeaveType().getName() : "Leave";
+            boolean isHalfDay = lr.getLeaveDuration() == LeaveRequest.LeaveDuration.FIRST_HALF
+                    || lr.getLeaveDuration() == LeaveRequest.LeaveDuration.SECOND_HALF;
             for (LocalDate d = lStart; !d.isAfter(lEnd); d = d.plusDays(1)) {
                 leaveDayMap.put(d, typeName);
+                if (isHalfDay) {
+                    halfDayLeaveMap.put(d, true);
+                }
             }
         }
 
@@ -1060,6 +1072,9 @@ public class AttendanceService {
             } else {
                 dto.setAttendanceId(att.getId());
                 dto.setCheckIn(att.getCheckIn());
+                dto.setAutoCheckedOut(att.isAutoCheckedOut());
+                dto.setCheckoutNeedsReview(OvertimeReview.checkoutNeedsReview(att));
+                dto.setLateCheckoutSeconds(OvertimeReview.lateCheckoutSeconds(att));
                 dto.setCheckInDate(att.getCheckInDate());
                 dto.setCheckOut(att.getCheckOut());
                 dto.setCheckOutDate(att.getCheckOutDate());
@@ -1081,8 +1096,8 @@ public class AttendanceService {
                 dto.setTypes(les.stream().map(le -> le.getType().name()).collect(Collectors.toList()));
                 dto.setPenalties(les.size());
 
-                // Determine status & dayType from auto-evaluated attendanceStatus
-                Attendance.AttendanceQualityStatus qs = att.getAttendanceStatus();
+                // Determine status & dayType from effective attendanceStatus (auto-checkout counts as IRREGULAR)
+                Attendance.AttendanceQualityStatus qs = att.effectiveAttendanceStatus();
                 if (qs == Attendance.AttendanceQualityStatus.REGULARISED) {
                     dto.setStatus("regularised"); dto.setRowClass("blue"); dto.setDayType("present");
                 } else if (qs == Attendance.AttendanceQualityStatus.IRREGULAR) {
@@ -1093,6 +1108,13 @@ public class AttendanceService {
                     }
                 } else {
                     dto.setStatus("on_time"); dto.setRowClass("green"); dto.setDayType("present");
+                }
+            }
+
+            if (halfDayLeaveMap.getOrDefault(cur, false)) {
+                dto.setHalfDayLeave(true);
+                if (dto.getLeaveTypeName() == null && leaveDayMap.containsKey(cur)) {
+                    dto.setLeaveTypeName(leaveDayMap.get(cur));
                 }
             }
 
@@ -1425,6 +1447,12 @@ public class AttendanceService {
         return effectiveWeekdayShift(resolveAssignedShift(employee), date);
     }
 
+    /** The employee's assigned schedule name, separate from day-specific timing variants. */
+    public String assignedShiftName(Employee employee) {
+        ShiftSchedule assigned = resolveAssignedShift(employee);
+        return assigned == null ? null : assigned.getName();
+    }
+
     /** Resolve the captured attendance shift and its explicit daily override without changing the record. */
     public ShiftSchedule shiftForAttendance(Attendance attendance) {
         var base = attendance.getShift() != null ? attendance.getShift() : resolveAssignedShift(attendance.getEmployee());
@@ -1622,7 +1650,7 @@ public class AttendanceService {
                            && !Boolean.TRUE.equals(le.getIsRegularised()))
                 .count();
         long irregularToday = dayAttendances.stream()
-                .filter(a -> a.getAttendanceStatus() == Attendance.AttendanceQualityStatus.IRREGULAR)
+                .filter(a -> a.effectiveAttendanceStatus() == Attendance.AttendanceQualityStatus.IRREGULAR)
                 .count();
 
         // Hours by department breakdown — last 7 days ending at targetDate
@@ -1664,16 +1692,16 @@ public class AttendanceService {
     public void exportToExcel(Long companyId, List<Long> employeeIds, LocalDate from, LocalDate to, HttpServletResponse response) throws IOException {
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader("Content-Disposition", "attachment; filename=attendance.xlsx");
-        response.getOutputStream().write(exportToExcelBytes(companyId, employeeIds, from, to, true));
+        response.getOutputStream().write(exportToExcelBytes(companyId, employeeIds, from, to, true, false));
     }
 
     @Transactional(readOnly = true)
     public byte[] exportToExcelBytes(Long companyId, List<Long> employeeIds, LocalDate from, LocalDate to) throws IOException {
-        return exportToExcelBytes(companyId, employeeIds, from, to, false);
+        return exportToExcelBytes(companyId, employeeIds, from, to, false, true);
     }
 
     private byte[] exportToExcelBytes(Long companyId, List<Long> employeeIds, LocalDate from, LocalDate to,
-                                     boolean clampToToday) throws IOException {
+                                     boolean clampToToday, boolean compactColumns) throws IOException {
         // Build full-view rows (same logic as getFullView) so export mirrors the web
         LocalDate today = LocalDate.now();
         LocalDate start = from != null ? from : today;
@@ -1745,15 +1773,20 @@ public class AttendanceService {
             leaveStyle.setWrapText(true);
             XSSFCellStyle holidayStyle     = xlBadgeStyle(wb, "9CA3AF");
 
-            String[] columns = {
-                    "Employee ID", "Employee Name", "Branch", "Date", "In Time", "In Lat", "In Long", "In Address",
-                    "Out Time", "Out Lat", "Out Long", "Out Address", "Worked Hours", "OT Hours", "Status", "Source", "Device"
-            };
+            String[] columns = compactColumns
+                    ? new String[]{
+                            "Employee ID", "Employee Name", "Branch", "Date", "In Time", "In Address",
+                            "Out Time", "Out Address", "Worked Hours", "Status"
+                    }
+                    : new String[]{
+                            "Employee ID", "Employee Name", "Branch", "Date", "In Time", "In Lat", "In Long", "In Address",
+                            "Out Time", "Out Lat", "Out Long", "Out Address", "Worked Hours", "OT Hours", "Status", "Source", "Device"
+                    };
 
             Row titleRow = sheet.createRow(0);
             titleRow.setHeightInPoints(30);
             Cell titleCell = titleRow.createCell(0);
-            titleCell.setCellValue("HRMS Pro  |  Attendance Export");
+            titleCell.setCellValue(compactColumns ? "GrechaHR  |  Attendance Report" : "GrechaHR  |  Attendance Export");
             titleCell.setCellStyle(titleStyle);
             sheet.addMergedRegion(new CellRangeAddress(0, 0, 0, columns.length - 1));
             for (int i = 1; i < columns.length; i++) titleRow.createCell(i).setCellStyle(titleStyle);
@@ -1766,24 +1799,15 @@ public class AttendanceService {
                 cell.setCellStyle(headerStyle);
             }
 
+            java.time.format.DateTimeFormatter timeFmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss");
             int rowNum = 2;
             for (AttendanceResponse r : rows) {
                 Row row = sheet.createRow(rowNum);
                 row.setHeightInPoints(18);
                 XSSFCellStyle base = rowNum % 2 == 0 ? evenStyle : oddStyle;
 
-                xlCell(row, 0, r.getEmployeeBadgeId() != null ? r.getEmployeeBadgeId() : "", base);
-                xlCell(row, 1, r.getEmployeeName() != null ? r.getEmployeeName() : "", base);
-                xlCell(row, 2, r.getCompanyName() != null ? r.getCompanyName() : "", base);
-                xlCell(row, 3, r.getAttendanceDate() != null ? r.getAttendanceDate().toString() : "", base);
-                xlCell(row, 4, r.getCheckIn()  != null ? r.getCheckIn().toString()  : "", base);
-                xlCell(row, 5, r.getCheckInLatitude()  != null ? r.getCheckInLatitude().toString()  : "", base);
-                xlCell(row, 6, r.getCheckInLongitude() != null ? r.getCheckInLongitude().toString() : "", base);
-                xlCell(row, 7, r.getCheckInAddress() != null ? r.getCheckInAddress() : "", base);
-                xlCell(row, 8, r.getCheckOut() != null ? r.getCheckOut().toString() : "", base);
-                xlCell(row, 9, r.getCheckOutLatitude()  != null ? r.getCheckOutLatitude().toString()  : "", base);
-                xlCell(row, 10, r.getCheckOutLongitude() != null ? r.getCheckOutLongitude().toString() : "", base);
-                xlCell(row, 11, r.getCheckOutAddress() != null ? r.getCheckOutAddress() : "", base);
+                String inTimeStr  = r.getCheckIn()  != null ? (compactColumns ? r.getCheckIn().format(timeFmt)  : r.getCheckIn().toString())  : "";
+                String outTimeStr = r.getCheckOut() != null ? (compactColumns ? r.getCheckOut().format(timeFmt) : r.getCheckOut().toString()) : "";
 
                 // Worked hours as "Xh Ym"
                 Double wh = r.getWorkedHour();
@@ -1793,17 +1817,6 @@ public class AttendanceService {
                     int m = (int) Math.round((wh - h) * 60);
                     hoursLabel = m > 0 ? h + "h " + m + "m" : h + "h";
                 }
-                xlCell(row, 12, hoursLabel, base);
-
-                // OT hours as "Xh Ym"
-                Double ot = r.getAttendanceOvertime();
-                String otLabel = "";
-                if (ot != null && ot > 0) {
-                    int h = (int) Math.floor(ot);
-                    int m = (int) Math.round((ot - h) * 60);
-                    otLabel = m > 0 ? h + "h " + m + "m" : h + "h";
-                }
-                xlCell(row, 13, otLabel, base);
 
                 // Status label — use displayStatus, show leave type name for ON_LEAVE
                 String ds = r.getDisplayStatus() != null ? r.getDisplayStatus() : "REGULAR";
@@ -1826,23 +1839,66 @@ public class AttendanceService {
                     case "WEEK_OFF"    -> weekOffStyle;
                     default            -> holidayStyle;
                 };
-                Cell statusCell = row.createCell(14);
-                statusCell.setCellValue(statusLabel);
-                statusCell.setCellStyle(statusStyle);
-                if ("ON_LEAVE".equals(ds)) row.setHeightInPoints(statusLabel.length() > 75 ? 45 : 30);
 
-                // Source — prefer the checkout source (latest known), fall back to check-in source
-                String source = r.getClockOutSource() != null ? r.getClockOutSource() : r.getClockInSource();
-                xlCell(row, 15, source != null ? source : "", base);
+                if (compactColumns) {
+                    xlCell(row, 0, r.getEmployeeBadgeId() != null ? r.getEmployeeBadgeId() : "", base);
+                    xlCell(row, 1, r.getEmployeeName() != null ? r.getEmployeeName() : "", base);
+                    xlCell(row, 2, r.getCompanyName() != null ? r.getCompanyName() : "", base);
+                    xlCell(row, 3, r.getAttendanceDate() != null ? r.getAttendanceDate().toString() : "", base);
+                    xlCell(row, 4, inTimeStr, base);
+                    xlCell(row, 5, r.getCheckInAddress() != null ? r.getCheckInAddress() : "", base);
+                    xlCell(row, 6, outTimeStr, base);
+                    xlCell(row, 7, r.getCheckOutAddress() != null ? r.getCheckOutAddress() : "", base);
+                    xlCell(row, 8, hoursLabel, base);
+                    Cell statusCell = row.createCell(9);
+                    statusCell.setCellValue(statusLabel);
+                    statusCell.setCellStyle(statusStyle);
+                    if ("ON_LEAVE".equals(ds)) row.setHeightInPoints(statusLabel.length() > 75 ? 45 : 30);
+                } else {
+                    xlCell(row, 0, r.getEmployeeBadgeId() != null ? r.getEmployeeBadgeId() : "", base);
+                    xlCell(row, 1, r.getEmployeeName() != null ? r.getEmployeeName() : "", base);
+                    xlCell(row, 2, r.getCompanyName() != null ? r.getCompanyName() : "", base);
+                    xlCell(row, 3, r.getAttendanceDate() != null ? r.getAttendanceDate().toString() : "", base);
+                    xlCell(row, 4, inTimeStr, base);
+                    xlCell(row, 5, r.getCheckInLatitude()  != null ? r.getCheckInLatitude().toString()  : "", base);
+                    xlCell(row, 6, r.getCheckInLongitude() != null ? r.getCheckInLongitude().toString() : "", base);
+                    xlCell(row, 7, r.getCheckInAddress() != null ? r.getCheckInAddress() : "", base);
+                    xlCell(row, 8, outTimeStr, base);
+                    xlCell(row, 9, r.getCheckOutLatitude()  != null ? r.getCheckOutLatitude().toString()  : "", base);
+                    xlCell(row, 10, r.getCheckOutLongitude() != null ? r.getCheckOutLongitude().toString() : "", base);
+                    xlCell(row, 11, r.getCheckOutAddress() != null ? r.getCheckOutAddress() : "", base);
+                    xlCell(row, 12, hoursLabel, base);
 
-                // Device — prefer the checkout device, fall back to check-in device
-                String device = r.getClockOutDeviceName() != null ? r.getClockOutDeviceName() : r.getClockInDeviceName();
-                xlCell(row, 16, device != null ? device : "", base);
+                    // OT hours as "Xh Ym"
+                    Double ot = r.getAttendanceOvertime();
+                    String otLabel = "";
+                    if (ot != null && ot > 0) {
+                        int h = (int) Math.floor(ot);
+                        int m = (int) Math.round((ot - h) * 60);
+                        otLabel = m > 0 ? h + "h " + m + "m" : h + "h";
+                    }
+                    xlCell(row, 13, otLabel, base);
+
+                    Cell statusCell = row.createCell(14);
+                    statusCell.setCellValue(statusLabel);
+                    statusCell.setCellStyle(statusStyle);
+                    if ("ON_LEAVE".equals(ds)) row.setHeightInPoints(statusLabel.length() > 75 ? 45 : 30);
+
+                    // Source — prefer the checkout source (latest known), fall back to check-in source
+                    String source = r.getClockOutSource() != null ? r.getClockOutSource() : r.getClockInSource();
+                    xlCell(row, 15, source != null ? source : "", base);
+
+                    // Device — prefer the checkout device, fall back to check-in device
+                    String device = r.getClockOutDeviceName() != null ? r.getClockOutDeviceName() : r.getClockInDeviceName();
+                    xlCell(row, 16, device != null ? device : "", base);
+                }
 
                 rowNum++;
             }
 
-            int[] widths = {3500, 6500, 4500, 3000, 3000, 3200, 3200, 6500, 3000, 3200, 3200, 6500, 3500, 3000, 11000, 3200, 4000};
+            int[] widths = compactColumns
+                    ? new int[]{3500, 6500, 5000, 3200, 3200, 9500, 3200, 9500, 3600, 11000}
+                    : new int[]{3500, 6500, 4500, 3000, 3000, 3200, 3200, 6500, 3000, 3200, 3200, 6500, 3500, 3000, 11000, 3200, 4000};
             for (int i = 0; i < widths.length; i++) sheet.setColumnWidth(i, widths[i]);
 
             sheet.createFreezePane(0, 2);
@@ -2118,9 +2174,9 @@ public class AttendanceService {
                         boolean hasLateCome = les.stream().anyMatch(le -> le.getType() == AttendanceLateComeEarlyOut.EntryType.LATE_COME);
                         cell.setLate(hasLateCome);
 
-                        // Mirror calendar dayType logic
+                        // Mirror calendar dayType logic (auto-checkout counts as IRREGULAR)
                         String dayType;
-                        Attendance.AttendanceQualityStatus qs = att.getAttendanceStatus();
+                        Attendance.AttendanceQualityStatus qs = att.effectiveAttendanceStatus();
                         if (qs == Attendance.AttendanceQualityStatus.REGULARISED) {
                             dayType = "present";
                         } else if (qs == Attendance.AttendanceQualityStatus.IRREGULAR) {
@@ -2498,6 +2554,7 @@ public class AttendanceService {
     }
 
     private Attendance buildAttendance(Attendance att, AttendanceRequest req) {
+        ManualAttendanceSources.apply(att, req);
         att.setEmployee(employeeRepository.findById(req.getEmployeeId())
                 .orElseThrow(() -> new ResourceNotFoundException("Employee", req.getEmployeeId())));
         att.setCompany(companyRepository.findById(req.getCompanyId())

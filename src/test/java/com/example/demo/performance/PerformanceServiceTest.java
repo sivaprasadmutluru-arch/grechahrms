@@ -49,6 +49,8 @@ class PerformanceServiceTest {
 
     @BeforeEach
     void fixture() {
+        when(store.get(anyLong(), eq("kpi_template"), anyString()))
+                .thenReturn(new PerformanceStore.Document(0, object()));
         company.setId(1L);
         worker.setId(20L);
         lead.setId(30L);
@@ -113,15 +115,16 @@ class PerformanceServiceTest {
         when(store.get(1L,"library","position-5")).thenReturn(new PerformanceStore.Document(version,master));
     }
 
-    @Test void guardedAssignmentCopiesExactVersionWithoutChangingEmployeeProfile() {
+    @Test void guardedAssignmentCopiesExactVersionAndPublishesDirectlyWithoutChangingEmployeeProfile() {
         publishedMasterForAssignment(2);
         var result=action(hr,"jd-assign",object().put("roleId","position-5").put("expectedMasterVersion",2).put("preserveProfile",true));
         assertEquals(2,result.path("jd").path("masterVersion").asInt());
-        assertTrue(result.path("jd").has("draft"));
+        assertFalse(result.path("jd").has("draft"));
+        assertEquals(2,PerformanceWorkflow.latest(result.path("jd")).path("masterVersion").asInt());
         verify(employees,never()).save(any());verifyNoInteractions(reportingManagers);
     }
 
-    @Test void historicalAssignmentCopiesRequestedVersionAndRetainsItsSource() {
+    @Test void historicalAssignmentCopiesRequestedVersionAndPublishesDirectlyWithSource() {
         publishedMasterForAssignment(1);
         var master=store.get(1L,"library","position-5").data();
         var newer=master.path("versions").get(0).deepCopy();
@@ -130,20 +133,18 @@ class PerformanceServiceTest {
         ((com.fasterxml.jackson.databind.node.ArrayNode)master.path("versions")).add(newer);
         var result=action(hr,"jd-assign",object().put("roleId","position-5").put("masterVersion",1).put("expectedMasterVersion",1).put("preserveProfile",true));
         assertEquals(1,result.path("jd").path("masterVersion").asInt());
-        assertEquals("Lead HR",result.path("jd").path("draft").path("purpose").asText());
+        var employeeVersion=PerformanceWorkflow.latest(result.path("jd"));
+        assertEquals("Lead HR",employeeVersion.path("fields").path("purpose").asText());
+        assertEquals(1,employeeVersion.path("masterVersion").asInt());
         verify(employees,never()).save(any());verifyNoInteractions(reportingManagers);
-        var published=action(hr,"jd-publish",result.path("jd").path("draft"));
-        assertEquals(1,PerformanceWorkflow.latest(published.path("jd")).path("masterVersion").asInt());
     }
-    @Test void uploadedMasterCanBeAssignedAndPublishedWithoutLosingFullDocument() {
+    @Test void uploadedMasterCanBeAssignedAndPublishedDirectlyWithoutLosingFullDocument() {
         publishedMasterForAssignment(1);
         var master=store.get(1L,"library","position-5").data();
         String text="Existing HR Manager JD\nResponsibilities and qualifications from original document";
         ((com.fasterxml.jackson.databind.node.ObjectNode)master.path("versions").get(0)).set("fields",object().put("documentText",text));
         var assigned=action(hr,"jd-assign",object().put("roleId","position-5").put("masterVersion",1).put("preserveProfile",true));
-        assertEquals(text,assigned.path("jd").path("draft").path("documentText").asText());
-        var published=action(hr,"jd-publish",assigned.path("jd").path("draft"));
-        var employeeVersion=PerformanceWorkflow.latest(published.path("jd"));
+        var employeeVersion=PerformanceWorkflow.latest(assigned.path("jd"));
         assertEquals(text,employeeVersion.path("fields").path("documentText").asText());
         assertEquals(1,employeeVersion.path("masterVersion").asInt());
         verify(employees,never()).save(any());verifyNoInteractions(emailService);
@@ -187,11 +188,13 @@ class PerformanceServiceTest {
         assertThrows(ResponseStatusException.class,()->action(hr,"jd-assign",payload));
         assertEquals("Employee custom draft",saved.data().path("jd").path("draft").path("purpose").asText());
         payload.put("replaceDraft",true);
-        assertEquals("Lead HR",action(hr,"jd-assign",payload).path("jd").path("draft").path("purpose").asText());
+        var replaced=action(hr,"jd-assign",payload);
+        assertFalse(replaced.path("jd").has("draft"));
+        assertEquals("Lead HR",PerformanceWorkflow.latest(replaced.path("jd")).path("fields").path("purpose").asText());
     }
 
     @Test
-    void requiresCrossRoleApprovalKeepsDraftsPrivateAndPreservesAReleasedReviewSnapshot() {
+    void publishesKpisDirectlyWithoutApprovalKeepsDraftsPrivateAndPreservesAReleasedReviewSnapshot() {
         action(hr, "jd-publish", object().put("purpose", "Financial reporting")
                 .put("reportingTo", "Finance manager").put("responsibleFor", "Monthly accounts")
                 .put("responsibilities", "Reconcile bank statements")
@@ -202,14 +205,18 @@ class PerformanceServiceTest {
                 .put("successMeasures", "Accurate reconciliations completed by agreed deadlines"));
         var proposal = object();
         proposal.putArray("items").add(object().put("description", "Close accounts").put("target", "Sign-off by agreed deadline"));
-        action(hr, "kpi-submit", proposal);
-        assertThrows(ResponseStatusException.class, () -> action(hr, "kpi-approve", object()));
-        assertThrows(ResponseStatusException.class, () -> action(employee, "kpi-approve", object()));
+        action(hr, "kpi-save", proposal);
         assertFalse(service.record(employee, 20L, cycle).path("cycle").has("draft"));
-        action(manager, "kpi-request-changes", object().put("comment", "Add the evidence source"));
-        action(hr, "kpi-submit", proposal);
-        var approved = action(manager, "kpi-approve", object());
-        String id = PerformanceWorkflow.latest(approved.path("cycle").path("approved")).path("items").get(0).path("id").asText();
+
+        // Submitting KPIs publishes them immediately for the employee without needing approval
+        var published = action(hr, "kpi-submit", proposal);
+        assertEquals("APPROVED", published.path("cycle").path("status").asText());
+        assertFalse(published.path("cycle").has("draft"));
+        String id = PerformanceWorkflow.latest(published.path("cycle").path("approved")).path("items").get(0).path("id").asText();
+        assertEquals("Close accounts", PerformanceWorkflow.latest(service.record(employee, 20L, cycle).path("cycle").path("approved")).path("items").get(0).path("description").asText());
+
+        // Employee can post progress immediately after KPIs are assigned
+        action(employee, "progress", object().put("id", id).put("status", "ON_TRACK").put("comment", "Started reconciliation"));
         action(employee, "kpi-acknowledge", object().put("version", 1));
         action(manager, "progress", object().put("id", id).put("status", "ON_TRACK"));
         assertEquals("ON_TRACK", service.record(employee, 20L, cycle).path("cycle").path("progress").get(0).path("status").asText());
@@ -239,7 +246,7 @@ class PerformanceServiceTest {
     private String approvedKpiFixture() {
         action(hr,"jd-publish",object().put("purpose","QA role").put("responsibilities","QA duties"));
         var plan=object();plan.putArray("items").addObject().put("description","Quality").put("target","95% monthly");
-        action(hr,"kpi-submit",plan);var record=action(manager,"kpi-approve",object());
+        var record=action(hr,"kpi-submit",plan);
         String id=latest(record.path("cycle").path("approved")).path("items").get(0).path("id").asText();
         action(employee,"kpi-acknowledge",object().put("version",1));
         action(manager,"progress",object().put("id",id).put("status","ON_TRACK").put("comment","v1 evidence"));
@@ -263,6 +270,13 @@ class PerformanceServiceTest {
 
     @Test void targetAgreementDoesNotBypassTheReviewDateOrReviewerPermissions() {
         approvedKpiFixture();
+        var record = service.record(manager,20L,cycle);
+        assertFalse(record.has("nextUpdate"), "Completed manager check-ins must not show a pending date");
+        ((com.fasterxml.jackson.databind.node.ObjectNode)saved.data().path("cycles").path(cycle)).remove("progress");
+        record = service.record(manager,20L,cycle);
+        var expectedCheckIn = PerformanceService.monitoringDue(record.path("settings"), record.path("cycle"));
+        assertNotNull(expectedCheckIn);
+        assertEquals(expectedCheckIn.toString(), record.path("nextUpdate").asText());
         ((com.fasterxml.jackson.databind.node.ObjectNode)saved.data().path("cycles").path(cycle)).putObject("review");
         assertTrue(service.record(manager,20L,cycle).path("reviewOpen").asBoolean());
         var configured=(com.fasterxml.jackson.databind.node.ObjectNode)service.record(manager,20L,cycle).path("settings").deepCopy();
@@ -279,7 +293,7 @@ class PerformanceServiceTest {
         assertEquals("DRAFT",reviewed.path("cycle").path("review").path("status").asText());
     }
 
-    @Test void approvedRevisionStaysPrivateAndInactiveUntilCrossRoleApprovalThenCreatesVersionTwo() {
+    @Test void revisionDraftStaysPrivateUntilPublishedThenCreatesVersionTwoDirectly() {
         String id=approvedKpiFixture();
         JsonNode original=latest(service.record(hr,20L,cycle).path("cycle").path("approved")).deepCopy();
         var proposal=object();proposal.putArray("items")
@@ -290,15 +304,7 @@ class PerformanceServiceTest {
         var own=service.record(employee,20L,cycle).path("cycle");
         assertFalse(own.has("draft"));assertEquals("APPROVED",own.path("status").asText());
         assertEquals(original,latest(own.path("approved")));
-        action(hr,"kpi-submit",proposal);
-        assertThrows(ResponseStatusException.class,()->action(hr,"kpi-approve",object()));
-        assertThrows(ResponseStatusException.class,()->action(employee,"kpi-approve",object()));
-        assertThrows(ResponseStatusException.class,()->action(manager,"review-save",object()));
-        action(manager,"kpi-request-changes",object().put("comment","Confirm new delivery evidence"));
-        assertEquals(original,latest(service.record(employee,20L,cycle).path("cycle").path("approved")));
-        action(hr,"kpi-submit",proposal);long oldRevision=revision;
-        var accepted=action(manager,"kpi-approve",object());
-        assertEquals(409,assertThrows(ResponseStatusException.class,()->service.act(manager,20L,"kpi-approve",oldRevision,object())).getStatusCode().value());
+        var accepted=action(hr,"kpi-submit",proposal);
         JsonNode versions=accepted.path("cycle").path("approved").path("versions");
         assertEquals(2,versions.size());assertEquals(original,versions.get(0));
         assertEquals(id,versions.get(1).path("items").get(0).path("id").asText());
@@ -307,21 +313,18 @@ class PerformanceServiceTest {
         action(employee,"kpi-acknowledge",object().put("version",2));
     }
 
-    @Test void deadlineExtensionIsVersionedAndRequiresAnIndependentApproval() {
+    @Test void deadlineExtensionIsVersionedAndRequiresReasonWhenPublishedDirectly() {
         String id=approvedKpiFixture();
         LocalDate today=LocalDate.now(PerformanceWorkflow.ZONE);
         var proposal=object();var item=proposal.putArray("items").addObject().put("id",id)
                 .put("description","Quality").put("target","95% monthly")
                 .put("deadline",today.toString());
-        action(hr,"kpi-submit",proposal);action(manager,"kpi-approve",object());
+        action(hr,"kpi-submit",proposal);
         JsonNode before=latest(service.record(hr,20L,cycle).path("cycle").path("approved")).deepCopy();
         item.put("deadline",today.plusDays(1).toString());
         assertThrows(ResponseStatusException.class,()->action(hr,"kpi-submit",proposal));
         item.put("extensionReason","Dependency moved by the client");
-        var pending=action(hr,"kpi-submit",proposal);
-        assertEquals(before,latest(pending.path("cycle").path("approved")));
-        assertThrows(ResponseStatusException.class,()->action(hr,"kpi-approve",object()));
-        var accepted=action(manager,"kpi-approve",object());
+        var accepted=action(hr,"kpi-submit",proposal);
         var latest=latest(accepted.path("cycle").path("approved"));
         assertEquals(today.plusDays(1).toString(),latest.path("items").get(0).path("deadline").asText());
         assertEquals(today.toString(),latest.path("deadlineChanges").get(0).path("from").asText());
@@ -330,17 +333,15 @@ class PerformanceServiceTest {
         assertThrows(ResponseStatusException.class,()->action(employee,"kpi-submit",proposal));
     }
 
-    @Test void legacyAmendActionCannotBypassApprovalAndManagerRevisionNeedsDifferentHrReviewer() {
+    @Test void managerAmendActionPublishesVersionTwoDirectly() {
         String id=approvedKpiFixture();var proposal=object();proposal.putArray("items")
                 .add(object().put("id",id).put("description","Quality").put("target","New agreed target"));
-        var pending=action(manager,"kpi-amend",proposal);
-        assertEquals("SUBMITTED",pending.path("cycle").path("status").asText());
-        assertEquals(1,pending.path("cycle").path("approved").path("versions").size());
-        assertThrows(ResponseStatusException.class,()->action(manager,"kpi-approve",object()));
-        assertEquals(2,action(hr,"kpi-approve",object()).path("cycle").path("approved").path("versions").size());
+        var updated=action(manager,"kpi-amend",proposal);
+        assertEquals("APPROVED",updated.path("cycle").path("status").asText());
+        assertEquals(2,updated.path("cycle").path("approved").path("versions").size());
     }
 
-    @Test void unsubmittedRevisionCanBeDiscardedWithoutChangingApprovedPlanButSubmittedRevisionCannot() {
+    @Test void unsubmittedRevisionCanBeDiscardedWithoutChangingActivePlan() {
         String id=approvedKpiFixture();var original=service.record(hr,20L,cycle).path("cycle").path("approved").deepCopy();
         var proposal=object();proposal.putArray("items").add(object().put("id",id).put("description","Quality").put("target","98%"));
         assertThrows(ResponseStatusException.class,()->action(employee,"kpi-save",proposal));
@@ -408,5 +409,56 @@ class PerformanceServiceTest {
         assertTrue(result.path("message").asText().contains("candidate@external.com"));
         assertTrue(result.path("message").asText().contains("recruiter@external.com"));
         verify(emailService, times(2)).sendEmail(eq(1L), anyString(), contains("QA Engineer"), anyString(), isNull());
+    }
+
+    @Test
+    void companyCanCustomizeProgressStatusesAndDisablePercentageBar() {
+        String kpiId = approvedKpiFixture();
+        var settingsDoc = new java.util.concurrent.atomic.AtomicReference<>(store.get(1L, "settings", "company"));
+        when(store.get(1L, "settings", "company")).thenAnswer(call ->
+                new PerformanceStore.Document(settingsDoc.get().revision(), settingsDoc.get().data().deepCopy()));
+        when(store.save(eq(1L), eq("settings"), eq("company"), anyLong(), any())).thenAnswer(call -> {
+            var nextDoc = new PerformanceStore.Document(call.<Long>getArgument(3) + 1,
+                    call.<com.fasterxml.jackson.databind.node.ObjectNode>getArgument(4).deepCopy());
+            settingsDoc.set(nextDoc);
+            return nextDoc;
+        });
+
+        var current = service.settings(hr);
+        var values = (com.fasterxml.jackson.databind.node.ObjectNode) current.path("settings").deepCopy();
+        values.put("frequency", "QUARTERLY");
+        var scale = values.putArray("scale");
+        scale.add(object().put("value", 1).put("label", "Developing").put("definition", "Below target"));
+        scale.add(object().put("value", 2).put("label", "Dependable").put("definition", "Meets target"));
+        scale.add(object().put("value", 3).put("label", "High Impact").put("definition", "Exceeds target"));
+        values.put("showProgressPercentage", false);
+        var statuses = values.putArray("progressStatuses");
+        statuses.add(object().put("code", "").put("label", "Pending").put("tone", "amber")
+                .put("enabled", true).put("employeeAllowed", true).put("requiresComment", false).put("isCompleted", false).put("isAlert", false));
+        statuses.add(object().put("code", "").put("label", "Delayed").put("tone", "rose")
+                .put("enabled", true).put("employeeAllowed", true).put("requiresComment", true).put("isCompleted", false).put("isAlert", true));
+        statuses.add(object().put("code", "OFF_TRACK").put("label", "Off track").put("tone", "rose")
+                .put("enabled", false).put("employeeAllowed", false).put("requiresComment", false).put("isCompleted", false).put("isAlert", true));
+
+        var savedResp = service.updateSettings(hr, current.path("revision").asLong(), values);
+        assertFalse(savedResp.path("settings").path("showProgressPercentage").asBoolean(true));
+        assertEquals("PENDING", savedResp.path("settings").path("progressStatuses").get(0).path("code").asText());
+
+        // Disabled status is rejected
+        assertThrows(ResponseStatusException.class, () -> action(manager, "progress",
+                object().put("id", kpiId).put("status", "OFF_TRACK").put("comment", "test")));
+
+        // Custom status requiring comment blocks employee without comment
+        assertThrows(ResponseStatusException.class, () -> action(employee, "progress",
+                object().put("id", kpiId).put("status", "DELAYED").put("comment", "")));
+
+        // Custom status succeeds and omits progressPercent when percentage tracking is disabled
+        var updated = action(employee, "progress",
+                object().put("id", kpiId).put("status", "PENDING").put("progressPercent", 65).put("comment", "Waiting on vendor"));
+        var progressList = updated.path("cycle").path("progress");
+        var entry = progressList.get(progressList.size() - 1);
+        assertEquals("PENDING", entry.path("status").asText());
+        assertEquals("Pending", entry.path("statusLabel").asText());
+        assertFalse(entry.has("progressPercent"));
     }
 }

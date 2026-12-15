@@ -27,6 +27,25 @@ public class Attendance extends BaseEntity {
 
     public static final String AUTO_CHECKOUT_SOURCE = "auto_checkout";
 
+    public boolean isAutoCheckedOut() {
+        return AUTO_CHECKOUT_SOURCE.equalsIgnoreCase(this.clockOutSource);
+    }
+
+    /**
+     * Effective attendance quality status. An automatic checkout means the employee
+     * checked in without clocking out (e.g., left early at lunch or forgot to punch out),
+     * so it is always treated as IRREGULAR until replaced by a real punch or approved regularisation.
+     */
+    public AttendanceQualityStatus effectiveAttendanceStatus() {
+        if (this.attendanceStatus == AttendanceQualityStatus.REGULARISED) {
+            return AttendanceQualityStatus.REGULARISED;
+        }
+        if (isAutoCheckedOut()) {
+            return AttendanceQualityStatus.IRREGULAR;
+        }
+        return this.attendanceStatus != null ? this.attendanceStatus : AttendanceQualityStatus.REGULAR;
+    }
+
     // ─── Enums ────────────────────────────────────────────────────────────────
 
     /** Quality of the attendance record — set automatically on checkout. */

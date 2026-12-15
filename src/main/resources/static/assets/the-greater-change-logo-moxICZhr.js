@@ -1,0 +1,1 @@
+var e=`/assets/the-greater-change-logo-BOWy3rmz.png`;export{e as t};

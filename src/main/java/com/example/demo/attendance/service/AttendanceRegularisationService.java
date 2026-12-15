@@ -100,9 +100,9 @@ public class AttendanceRegularisationService {
                 .orElseThrow(() -> new ResourceNotFoundException("Attendance", req.getAttendanceId()));
 
         boolean reviewRequest = requestType.isLatePunchReason() || requestType == RequestType.OVERTIME_REQUEST
-                || (requestType == RequestType.WORKING_HOURS_CORRECTION && Boolean.TRUE.equals(att.getCheckoutNeedsReview()))
+                || (requestType == RequestType.WORKING_HOURS_CORRECTION && OvertimeReview.checkoutNeedsReview(att))
                 || (requestType == RequestType.MISSING_PUNCH && OvertimeReview.missingCheckout(att, LocalDate.now(DUBAI_ZONE)));
-        if (!reviewRequest && att.getAttendanceStatus() != Attendance.AttendanceQualityStatus.IRREGULAR) {
+        if (!reviewRequest && att.effectiveAttendanceStatus() != Attendance.AttendanceQualityStatus.IRREGULAR) {
             throw new BadRequestException("Only IRREGULAR attendance records can be regularised");
         }
 
@@ -258,7 +258,7 @@ public class AttendanceRegularisationService {
         var shift = att.getShift();
         int graceMinutes = attendanceService.resolveGraceMinutes(att);
 
-        boolean missingPunch = att.getCheckIn() == null || att.getCheckOut() == null;
+        boolean missingPunch = att.getCheckIn() == null || att.getCheckOut() == null || att.isAutoCheckedOut();
         boolean lateArrival = shift != null && shift.getStartTime() != null && att.getCheckIn() != null
                 && att.getCheckIn().isAfter(shift.getStartTime().plusMinutes(graceMinutes));
         boolean earlyCheckout = shift != null && shift.getEndTime() != null && att.getCheckOut() != null
@@ -290,7 +290,7 @@ public class AttendanceRegularisationService {
                 }
             }
             case WORKING_HOURS_CORRECTION -> {
-                if (!earlyCheckout && !shortHours && !lateArrival && !Boolean.TRUE.equals(att.getCheckoutNeedsReview())) {
+                if (!earlyCheckout && !shortHours && !lateArrival && !OvertimeReview.checkoutNeedsReview(att) && !att.isAutoCheckedOut()) {
                     throw new BadRequestException("Working Hours Correction requires a late arrival, early checkout, or short-hours record.");
                 }
                 if (requestedCheckIn == null && requestedCheckOut == null) {
@@ -389,9 +389,9 @@ public class AttendanceRegularisationService {
                         employee.getId(), today.minusMonths(REGULARISATION_LOOKBACK_MONTHS), today)
                 .stream()
                 .filter(a -> a.getRegularisationStatus() != Attendance.RegularisationStatus.HAS_PENDING
-                        && (a.getAttendanceStatus() == Attendance.AttendanceQualityStatus.IRREGULAR
+                        && (a.effectiveAttendanceStatus() == Attendance.AttendanceQualityStatus.IRREGULAR
                                 && a.getRegularisationStatus() == Attendance.RegularisationStatus.NONE
-                            || Boolean.TRUE.equals(a.getCheckoutNeedsReview())
+                            || OvertimeReview.checkoutNeedsReview(a)
                             || OvertimeReview.missingCheckout(a, today)))
                 .filter(a -> attendanceService.attendanceRequired(employee, a.getAttendanceDate()))
                 .map(UnresolvedIrregularAttendanceDto::from)

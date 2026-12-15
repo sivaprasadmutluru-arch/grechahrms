@@ -27,6 +27,24 @@ public class DepartmentController {
     private final DepartmentRepository departmentRepository;
     private final CompanyRepository companyRepository;
     private final EmployeeRepository employeeRepository;
+    private final com.example.demo.base.service.IndustryTemplateService industryTemplateService;
+
+    @PostMapping("/seed-industry")
+    @PreAuthorize("hasAuthority('department:create')")
+    public ResponseEntity<com.example.demo.base.service.IndustryTemplateService.SeedResult> seedIndustry(
+            @RequestParam(required = false) Long companyId,
+            @RequestParam(required = false) String industry) {
+        Long effectiveCompanyId = companyId != null ? companyId : CompanyContext.get();
+        if (effectiveCompanyId == null) {
+            throw new IllegalArgumentException("companyId is required — pass it as a request parameter or send X-Company-Id header");
+        }
+        Company company = companyRepository.findById(effectiveCompanyId)
+                .orElseThrow(() -> new ResourceNotFoundException("Company", effectiveCompanyId));
+        String resolvedIndustry = (industry != null && !industry.isBlank())
+                ? industry
+                : (company.getOrganization() != null ? company.getOrganization().getIndustry() : "GENERAL");
+        return ResponseEntity.ok(industryTemplateService.seedForCompany(company, resolvedIndustry));
+    }
 
     @GetMapping
     @PreAuthorize("hasAuthority('department:view')")

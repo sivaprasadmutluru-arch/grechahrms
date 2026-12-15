@@ -51,4 +51,27 @@ class ReportingManagerServiceTest {
         assertThrows(BadRequestException.class, () -> service.assign(e,2L));
         assertThrows(BadRequestException.class, () -> service.assign(e,3L));
     }
+    @Test void explainsDirectAndIndirectReportingConflictWithoutSaving() {
+        Employee peter = person(1,1), surya = person(2,1), intermediate = person(3,1);
+        peter.setFirstName("Peter"); peter.setLastName("John Rodrigues");
+        surya.setFirstName("Surya"); surya.setLastName("Thoyakkavu Sasi");
+        when(employees.findById(2L)).thenReturn(Optional.of(surya));
+        surya.setReportingManager(peter);
+        String expected = "Cannot select Surya Thoyakkavu Sasi as reporting manager: Surya Thoyakkavu Sasi already reports to Peter John Rodrigues directly or through another manager. Choose someone outside this employee's reporting team.";
+        assertEquals(expected, assertThrows(BadRequestException.class, () -> service.assign(peter,2L)).getMessage());
+        surya.setReportingManager(intermediate); intermediate.setReportingManager(peter);
+        assertEquals(expected, assertThrows(BadRequestException.class, () -> service.assign(peter,2L)).getMessage());
+        verify(employees, never()).save(any());
+        verify(profiles, never()).save(any());
+    }
+    @Test void distinguishesSelfAssignmentFromExistingBrokenHierarchy() {
+        Employee e = person(1,1), m = person(2,1), other = person(3,1);
+        when(employees.findById(1L)).thenReturn(Optional.of(e));
+        when(employees.findById(2L)).thenReturn(Optional.of(m));
+        assertEquals("An employee cannot be their own reporting manager. Choose another employee.",
+                assertThrows(BadRequestException.class, () -> service.validate(e,1L)).getMessage());
+        m.setReportingManager(other); other.setReportingManager(m);
+        assertTrue(assertThrows(BadRequestException.class, () -> service.validate(e,2L)).getMessage()
+                .contains("existing reporting hierarchy contains a loop"));
+    }
 }

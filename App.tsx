@@ -9,6 +9,7 @@ import AdminScreen from './src/screens/AdminScreen';
 import CheckInScreen from './src/screens/CheckInScreen';
 import HomeScreen from './src/screens/HomeScreen';
 import LoginScreen from './src/screens/LoginScreen';
+import PerformanceScreen from './src/screens/PerformanceScreen';
 import ProfileScreen from './src/screens/ProfileScreen';
 import MyTeamScreen from './src/screens/MyTeamScreen';
 import {colors} from './src/theme/colors';
@@ -100,6 +101,7 @@ function Shell() {
       <StatusBar barStyle="dark-content" backgroundColor={colors.surface} />
       <Animated.View style={[styles.content, {opacity: fadeAnim}]}>
         {tab === 'home' && <HomeScreen onRootChange={setHomeAtRoot} />}
+        {tab === 'performance' && <PerformanceScreen key={String(profile?.companyId || user?.companyId || '')} onBack={() => handleTabChange('home')} />}
         {tab === 'admin' && showAdmin && <AdminScreen />}
         {tab === 'team' && showTeam && <MyTeamScreen />}
         {tab === 'checkin' && <CheckInScreen onRootChange={setCheckInAtRoot} />}

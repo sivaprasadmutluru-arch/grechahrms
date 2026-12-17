@@ -161,3 +161,51 @@ it('shows dates and requires a reason before submitting a deadline extension', a
   await press('Submit KPIs for approval');await press('Confirm Performance action');
   expect(update).toHaveBeenCalledWith('64',1,'kpi-submit',7,expect.objectContaining({items:[expect.objectContaining({deadline:'2026-12-10',extensionReason:'Client postponed delivery'})]}));
 });
+it('shows only started/current cycles and excludes future unstarted cycles', async () => {
+  jest.mocked(api.performanceOverview).mockResolvedValue({
+    selfId: 1, editor: false, activeCycleId: '2026-Q4',
+    cycles: [
+      {id: '2026-Q4', shortLabel: 'Q1', label: 'Q1 2026 (Oct–Dec)', state: 'CURRENT', annual: false},
+      {id: '2027-01-01', shortLabel: 'Q2', label: 'Q2 2027 (Jan–Mar)', state: 'FUTURE', annual: false},
+      {id: 'ANNUAL_2026', shortLabel: 'Annual', label: 'Annual 2026', state: 'FUTURE', annual: true},
+    ],
+    employees: [own],
+  });
+  await mount();
+  const txt = textTree(renderer.toJSON());
+  expect(txt).toContain('Q1 2026 (Oct–Dec)');
+  expect(txt).not.toContain('Q2 2027 (Jan–Mar)');
+});
+it('allows employee to update KPI progress percent and blocker when enabled, and blocks when MANAGER_ONLY', async () => {
+  const empEditable = {...own, settings: {...period, progressUpdateMode: 'EMPLOYEE_AND_MANAGER', showProgressPercentage: true}};
+  jest.mocked(api.performanceRecord).mockResolvedValue(empEditable);
+  const update = jest.spyOn(api, 'performanceAction').mockResolvedValue({...empEditable, revision: 8});
+  await mount();
+  await ReactTestRenderer.act(async () => renderer.root.findAllByProps({accessibilityLabel: 'Progress percent for Service quality'})[0].props.onChangeText('75'));
+  await ReactTestRenderer.act(async () => renderer.root.findAllByProps({accessibilityLabel: 'Evidence for Service quality'})[0].props.onChangeText('Blocked on API'));
+  await press('AT RISK'); await press('Confirm Performance action');
+  expect(update).toHaveBeenCalledWith('64', 1, 'progress', 7, {cycleId: period.id, id: 'k1', status: 'AT_RISK', comment: 'Blocked on API', progressPercent: 75});
+
+  jest.mocked(api.performanceRecord).mockResolvedValue({...own, settings: {...period, progressUpdateMode: 'MANAGER_ONLY'}});
+  await mount();
+  expect(nodes('ON TRACK')).toHaveLength(0);
+});
+it('supports manager review submission and employee review acknowledgement in Review tab', async () => {
+  const revRecord = {...manager, canDecide: false, reviewOpen: true, cycle: own.cycle};
+  jest.mocked(api.performanceOverview).mockResolvedValue({selfId: 1, editor: true, employees: [revRecord]});
+  jest.mocked(api.performanceRecord).mockResolvedValue(revRecord);
+  const update = jest.spyOn(api, 'performanceAction').mockResolvedValue({...revRecord, revision: 8});
+  await mount(); await press('Review');
+  await press('3 · Exceeds');
+  await ReactTestRenderer.act(async () => renderer.root.findAllByProps({accessibilityLabel: 'Review comment for Service quality'})[0].props.onChangeText('Great delivery'));
+  await press('Submit review to HR'); await press('Confirm Performance action');
+  expect(update).toHaveBeenCalledWith('64', 1, 'review-submit', 7, {cycleId: period.id, ratings: {k1: {rating: 3, comment: 'Great delivery'}}});
+
+  const releasedOwn = {...own, cycle: {...own.cycle, review: {status: 'RELEASED', finalRating: 3, cycleOutcome: 'COMPLETED', ratings: {k1: {rating: 3, comment: 'Great delivery'}}}}};
+  jest.mocked(api.performanceOverview).mockResolvedValue({selfId: 1, editor: false, employees: [releasedOwn]});
+  jest.mocked(api.performanceRecord).mockResolvedValue(releasedOwn);
+  await mount(); await press('Review');
+  await ReactTestRenderer.act(async () => renderer.root.findAllByProps({accessibilityLabel: 'Review acknowledgement comment'})[0].props.onChangeText('Thank you'));
+  await press('Acknowledge review'); await press('Confirm Performance action');
+  expect(update).toHaveBeenLastCalledWith('64', 1, 'review-acknowledge', 7, {cycleId: period.id, comment: 'Thank you'});
+});

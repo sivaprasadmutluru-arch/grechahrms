@@ -1,4 +1,73 @@
-export type PerformanceTarget = {companyId?: number; employeeId?: number; tab: 'JD' | 'KPIs' | 'Approvals'};
+export type PerformanceTarget = {companyId?: number; employeeId?: number; tab: 'JD' | 'KPIs' | 'Review' | 'Approvals'};
+
+export type ProgressStatusOption = {
+  code: string;
+  label: string;
+  employeeAllowed?: boolean;
+  requiresComment?: boolean;
+  isCompleted?: boolean;
+  isAlert?: boolean;
+};
+
+const DEFAULT_PROGRESS_STATUSES: ProgressStatusOption[] = [
+  {code: 'NOT_STARTED', label: 'Not started', employeeAllowed: true, requiresComment: false, isCompleted: false, isAlert: false},
+  {code: 'ON_TRACK', label: 'On track', employeeAllowed: true, requiresComment: false, isCompleted: false, isAlert: false},
+  {code: 'AT_RISK', label: 'At risk', employeeAllowed: true, requiresComment: true, isCompleted: false, isAlert: true},
+  {code: 'COMPLETED', label: 'Completed', employeeAllowed: true, requiresComment: false, isCompleted: true, isAlert: false},
+  {code: 'NOT_COMPLETED', label: 'Not completed', employeeAllowed: false, requiresComment: true, isCompleted: false, isAlert: true},
+];
+
+export function configuredProgressStatuses(settings: any, isEmployeeOnly = false): ProgressStatusOption[] {
+  const list: ProgressStatusOption[] = Array.isArray(settings?.progressStatuses) && settings.progressStatuses.length
+    ? settings.progressStatuses
+    : DEFAULT_PROGRESS_STATUSES;
+  if (!isEmployeeOnly) return list;
+  const anyAllowed = list.some(s => s.employeeAllowed !== false);
+  return anyAllowed ? list.filter(s => s.employeeAllowed !== false) : list;
+}
+
+export function activeCycleMeta(overview: any, selectedCycleId?: string) {
+  const cycles = (Array.isArray(overview?.cycles) ? overview.cycles : []).filter((c: any) => !c.annual && c.state !== 'FUTURE');
+  const activeId = selectedCycleId || overview?.activeCycleId || overview?.settings?.id || '';
+  const cur = cycles.find((c: any) => c.id === activeId) || cycles.find((c: any) => c.state === 'CURRENT') || cycles[0];
+  return {cycles, cur, activeId: cur?.id || activeId};
+}
+
+export function progressHistory(cycle: any, version: number, id: string): any[] {
+  return (Array.isArray(cycle?.progress) ? cycle.progress : [])
+    .filter((item: any) => item.version === version && String(item.id) === String(id))
+    .slice()
+    .reverse();
+}
+
+export function overallKpiProgressPct(cycle: any, approvedVersion: number, items: any[], settings?: any): number {
+  if (!Array.isArray(items) || !items.length) return 0;
+  const statuses = configuredProgressStatuses(settings, false);
+  let sum = 0;
+  for (const item of items) {
+    const latest = currentProgress(cycle, approvedVersion, item.id);
+    if (!latest) continue;
+    const st = latest.status || 'NOT_STARTED';
+    const cfg = statuses.find(s => s.code === st);
+    const isCompleted = cfg ? !!cfg.isCompleted : st === 'COMPLETED';
+    const pct = st === 'NOT_STARTED'
+      ? 0
+      : typeof latest.progressPercent === 'number'
+        ? latest.progressPercent
+        : isCompleted ? 100 : 0;
+    sum += pct;
+  }
+  return Math.round(sum / items.length);
+}
+
+export function canUpdateKpiProgress(record: any): boolean {
+  if (!record || record.currentCycle !== true || record.cycle?.review?.status === 'RELEASED') return false;
+  if (record.managerEdit === true) return true;
+  if (record.own === true) {
+    return String(record.settings?.progressUpdateMode || 'EMPLOYEE_AND_MANAGER').toUpperCase() !== 'MANAGER_ONLY';
+  }
+  return false;
+}
 
 export function validKpiSchedule(items: any[], period: any, approvedItems: any[] = []) {
   const iso = (value: any) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)

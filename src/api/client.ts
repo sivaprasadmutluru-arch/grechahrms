@@ -190,8 +190,8 @@ function performanceHeaders(selectedCompanyId: number | string) {
 }
 
 export const api = {
-  performanceOverview: (selectedCompanyId: number | string) =>
-    request<any>('/smart-performance/overview', {headers: performanceHeaders(selectedCompanyId)}),
+  performanceOverview: (selectedCompanyId: number | string, cycleId?: string) =>
+    request<any>(`/smart-performance/overview${cycleId ? queryString({cycleId}) : ''}`, {headers: performanceHeaders(selectedCompanyId)}),
   performanceRecord: (selectedCompanyId: number | string, employeeId: number | string, cycleId?: string) =>
     request<any>(`/smart-performance/employees/${encodeURIComponent(String(employeeId))}${queryString({cycleId})}`, {headers: performanceHeaders(selectedCompanyId)}),
   performanceApprovals: (selectedCompanyId: number | string) =>
@@ -199,6 +199,14 @@ export const api = {
   performanceAction: (selectedCompanyId: number | string, employeeId: number | string, action: string, revision: number, values: Record<string, any>) =>
     request<any>(`/smart-performance/employees/${encodeURIComponent(String(employeeId))}/${encodeURIComponent(action)}`, {
       method: 'POST', headers: performanceHeaders(selectedCompanyId), body: JSON.stringify({revision, values}),
+    }),
+  moodStatus: (selectedCompanyId?: number | string | null) =>
+    request<any>('/mood/status', selectedCompanyId ? {headers: {'X-Company-Id': String(selectedCompanyId)}} : undefined),
+  moodRespond: (body: {moodScore?: number; enpsScore?: number; comment?: string}, selectedCompanyId?: number | string | null) =>
+    request<any>('/mood/respond', {
+      method: 'POST',
+      ...(selectedCompanyId ? {headers: {'X-Company-Id': String(selectedCompanyId)}} : {}),
+      body: JSON.stringify(body),
     }),
   leaveRequestFiles: (requestId: number | string, selectedCompanyId: number | string) =>
     request<any[]>(`/leave/requests/${encodeURIComponent(String(requestId))}/files`, {

@@ -16,6 +16,7 @@ import {captureCurrentLocation, Position, reverseGeocode} from '../utils/locatio
 import {dateText, employeeName, workDuration} from '../utils/format';
 import AttendanceRecordsScreen from './AttendanceRecordsScreen';
 import AttendanceRegularisationModal from '../components/AttendanceRegularisationModal';
+import MoodCheckInModal from '../components/MoodCheckInModal';
 import {AttendanceCategory, attendanceCounts, loadAttendanceCheckouts} from '../utils/attendanceRecords';
 
 const DEFAULT_REQUEST_TYPE = 'MISSING_PUNCH';
@@ -244,6 +245,7 @@ export default function CheckInScreen({onRootChange}: {onRootChange?: (isRoot: b
   const monthRequestId = useRef(0);
   const monthSummary = useMemo(() => attendanceCounts(monthRecords), [monthRecords]);
   const [loadingMonth, setLoadingMonth] = useState(false);
+  const [moodPrompt, setMoodPrompt] = useState<any>(null);
 
   const loadStatus = useCallback(async () => {
     setMessage('');
@@ -454,6 +456,17 @@ export default function CheckInScreen({onRootChange}: {onRootChange?: (isRoot: b
       await loadStatus();
       await loadMonthSummary(monthCursor);
       setMessage(kind === 'in' ? 'Check-in synced with HRMS.' : 'Check-out synced with HRMS.');
+      if (kind === 'in') {
+        try {
+          const cid = profile?.companyId || user?.companyId;
+          const moodStatus = await api.moodStatus(cid);
+          if (moodStatus?.moodDue || moodStatus?.enpsDue) {
+            setMoodPrompt(moodStatus);
+          }
+        } catch {
+          // Mood prompt is optional and must never block attendance check-in.
+        }
+      }
     } catch (err: any) {
       Alert.alert('Attendance', err.message || 'Unable to submit attendance.');
       setMessage(err.message || 'Unable to submit attendance.');
@@ -742,6 +755,16 @@ export default function CheckInScreen({onRootChange}: {onRootChange?: (isRoot: b
           <PrimaryButton title="Cancel" variant="outline" disabled={submittingRegularisation} onPress={() => setSelectedRegularisation(null)} />
         </View>
       </SheetModal>
+
+      <MoodCheckInModal
+        visible={!!moodPrompt}
+        status={moodPrompt}
+        companyId={profile?.companyId || user?.companyId}
+        onClose={submitted => {
+          setMoodPrompt(null);
+          if (submitted) setMessage('Check-in & team mood pulse saved.');
+        }}
+      />
 
     </View>
   );

@@ -7,10 +7,11 @@ import {fonts} from '../theme/typography';
 
 export type TabKey = 'home' | 'checkin' | 'profile';
 
-export type AvailableTabKey = TabKey | 'admin' | 'team';
+export type AvailableTabKey = TabKey | 'performance' | 'admin' | 'team';
 
 const baseTabs: Array<{key: AvailableTabKey; label: string; icon: string; activeIcon: string}> = [
   {key: 'home', label: 'Home', icon: 'home-outline', activeIcon: 'home'},
+  {key: 'performance', label: 'Performance', icon: 'trending-up-outline', activeIcon: 'trending-up'},
   {key: 'checkin', label: 'Check In', icon: 'finger-print-outline', activeIcon: 'finger-print'},
   {key: 'profile', label: 'Profile', icon: 'person-outline', activeIcon: 'person'},
 ];
@@ -77,7 +78,7 @@ export default function BottomTabs({
   showTeam?: boolean;
 }) {
   const insets = useSafeInsets();
-  const tabs = [baseTabs[0], ...(showAdmin ? [adminTab] : []), ...(showTeam ? [teamTab] : []), baseTabs[1], baseTabs[2]];
+  const tabs = [baseTabs[0], baseTabs[1], ...(showAdmin ? [adminTab] : []), ...(showTeam ? [teamTab] : []), baseTabs[2], baseTabs[3]];
   const bottomPad = Math.max(insets.bottom, 10);
 
   return (
@@ -126,9 +127,9 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   iconPill: {
-    width: 50,
-    height: 32,
-    borderRadius: 16,
+    width: 44,
+    height: 30,
+    borderRadius: 15,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: 'transparent',
@@ -138,8 +139,8 @@ const styles = StyleSheet.create({
   },
   label: {
     fontFamily: fonts.medium,
-    fontSize: 11,
-    lineHeight: 14,
+    fontSize: 10,
+    lineHeight: 13,
     letterSpacing: 0.1,
     color: colors.muted,
     includeFontPadding: false,

@@ -74,6 +74,7 @@ public class EmployeeController {
     private final EmployeeWorkInformationRepository employeeWorkInformationRepository;
     private final ReportingManagerService reportingManagerService;
     private final com.example.demo.attendance.repository.AttendanceRepository attendanceRepository;
+    private final jakarta.persistence.EntityManager em;
 
     @GetMapping
     @PreAuthorize("hasAuthority('employee:view')")
@@ -108,12 +109,19 @@ public class EmployeeController {
     public ResponseEntity<Map<String, Object>> getOnlineStatus(@RequestParam(required = false) Long companyId) {
         Set<Long> onlineIds;
         if (companyId != null) {
-            java.time.LocalDate today = java.time.LocalDate.now();
-            onlineIds = attendanceRepository
+            java.time.LocalDate today = java.time.LocalDate.now(java.time.ZoneId.of("Asia/Dubai"));
+            @SuppressWarnings("unchecked")
+            List<Number> actIds = em.createNativeQuery(
+                    "SELECT DISTINCT aa.employee_id FROM attendance_activities aa " +
+                    "JOIN employees e ON e.id = aa.employee_id " +
+                    "WHERE e.company_id = :cid AND aa.attendance_date = :dt AND aa.clock_out IS NULL")
+                    .setParameter("cid", companyId)
+                    .setParameter("dt", java.sql.Date.valueOf(today))
+                    .getResultList();
+            onlineIds = actIds.stream().map(Number::longValue).collect(Collectors.toSet());
+            attendanceRepository
                     .findByCompanyIdAndAttendanceDateAndCheckInIsNotNullAndCheckOutIsNull(companyId, today)
-                    .stream()
-                    .map(a -> a.getEmployee().getId())
-                    .collect(Collectors.toSet());
+                    .forEach(a -> onlineIds.add(a.getEmployee().getId()));
         } else {
             onlineIds = globalEmployeeService.getOnlineEmployeeIdsAcrossOrgs();
         }

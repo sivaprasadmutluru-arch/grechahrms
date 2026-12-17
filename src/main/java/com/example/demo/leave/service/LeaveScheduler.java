@@ -31,6 +31,7 @@ public class LeaveScheduler {
     private final AvailableLeaveRepository availableLeaveRepository;
     private final LeaveTypeRepository leaveTypeRepository;
     private final LeaveAccrualService leaveAccrualService;
+    private final LeaveService leaveService;
     private final CompanyRepository companyRepository;
     private volatile boolean ready;
 
@@ -38,6 +39,7 @@ public class LeaveScheduler {
     public void onApplicationReady() {
         ready = true;
         monthlyAccrualCatchUp();
+        activateScheduledAllocationsAcrossTenants();
     }
 
     // Local installations may be off at midnight. Retry while the application is running.
@@ -98,6 +100,7 @@ public class LeaveScheduler {
     @Scheduled(cron = "0 1 0 * * *") // 00:01 daily — runs AFTER monthEndAccrual to avoid reset wiping accrual credit
     @Transactional
     public void leaveReset() {
+        activateScheduledAllocationsAcrossTenants();
         LocalDate today = LocalDate.now();
 
         List<LeaveType> resetTypes = leaveTypeRepository.findByResetTrue();
@@ -135,6 +138,28 @@ public class LeaveScheduler {
                     leaveType.setCarryforwardExpireDate(computeNewExpiredDate(leaveType, today));
                     leaveTypeRepository.save(leaveType);
                 }
+            }
+        }
+    }
+
+    private void activateScheduledAllocationsAcrossTenants() {
+        int currentYear = LocalDate.now(java.time.ZoneId.of("Asia/Dubai")).getYear();
+        String previousTenant = TenantContext.getTenant();
+        List<Company> tenants = companyRepository.findAllHeadOfficesActivePublic();
+        for (Company tenant : tenants) {
+            String schema = tenant.getSchemaName();
+            if (schema == null || schema.isBlank()) continue;
+            try {
+                TenantContext.setTenant(schema);
+                int activated = leaveService.activateScheduledAllocations(currentYear);
+                if (activated > 0) {
+                    log.info("[LeaveScheduler] Activated {} scheduled allocations for tenant={} year={}",
+                            activated, schema, currentYear);
+                }
+            } catch (Exception ex) {
+                log.error("[LeaveScheduler] Failed activating scheduled allocations for tenant={}", schema, ex);
+            } finally {
+                TenantContext.setTenant(previousTenant);
             }
         }
     }

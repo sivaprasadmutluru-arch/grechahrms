@@ -1082,7 +1082,8 @@ public class AttendanceService {
                 dto.setCheckOutUtc(att.getCheckOutUtc());
                 dto.setMinimumHour(att.getMinimumHour());
                 dto.setWorkedHour(att.getWorkedHour());
-                if (att.getShift() != null) dto.setShiftName(att.getShift().getName());
+                String resolvedShiftName = displayShiftName(att);
+                if (resolvedShiftName != null) dto.setShiftName(resolvedShiftName);
                 if (att.getWorkType() != null) dto.setWorkTypeName(att.getWorkType().getName());
                 if (att.getAttendanceOvertime() != null && att.getAttendanceOvertime() > 0)
                     dto.setOvertime(att.getAttendanceOvertime());
@@ -1207,7 +1208,11 @@ public class AttendanceService {
                 true);
 
         AttendanceResponse res = AttendanceResponse.from(att);
-        if (firstCheckInOfDay && res.isLateCheckIn()) {
+        long clockInGraceSeconds = resolveConfiguredGraceSeconds(att, true);
+        boolean beyondClockInGrace = att.getShift() != null && att.getShift().getStartTime() != null
+                && att.getCheckIn() != null
+                && att.getCheckIn().isAfter(att.getShift().getStartTime().plusSeconds(clockInGraceSeconds));
+        if (firstCheckInOfDay && res.isLateCheckIn() && beyondClockInGrace) {
             res.setPunchReasonType(AttendanceRegularisationRequest.RequestType.LATE_CHECK_IN_REASON);
         }
         if (activity.getInDatetime() != null) {
@@ -1291,7 +1296,8 @@ public class AttendanceService {
                 latitude, longitude, false, true);
 
         AttendanceResponse res = AttendanceResponse.from(att);
-        if (newCheckout && res.isLateCheckOut()) {
+        long clockOutGraceSeconds = resolveConfiguredGraceSeconds(att, false);
+        if (newCheckout && res.isLateCheckOut() && OvertimeReview.lateCheckoutSeconds(att) > clockOutGraceSeconds) {
             res.setPunchReasonType(AttendanceRegularisationRequest.RequestType.LATE_CHECK_OUT_REASON);
         }
         return res;
@@ -1312,7 +1318,8 @@ public class AttendanceService {
         LocalDateTime end = CheckoutReminderService.scheduledEnd(att.getAttendanceDate(), shiftForAttendance(att));
         if (end == null) return;
         ZonedDateTime checkout = end.atZone(DUBAI_ZONE);
-        if (!automaticCheckoutDue(checkout, enabledSince, now)) return;
+        long graceSeconds = resolveClockOutGraceSeconds(att);
+        if (!automaticCheckoutDue(checkout, enabledSince, now, graceSeconds)) return;
 
         List<AttendanceActivity> activities = attendanceActivityRepository
                 .findByEmployeeIdAndAttendanceDate(att.getEmployee().getId(), att.getAttendanceDate());
@@ -1354,9 +1361,41 @@ public class AttendanceService {
     }
 
     static boolean automaticCheckoutDue(ZonedDateTime shiftEnd, Instant enabledSince, Instant now) {
+        return automaticCheckoutDue(shiftEnd, enabledSince, now, AUTO_CHECKOUT_GRACE_MINUTES * 60L);
+    }
+
+    static boolean automaticCheckoutDue(ZonedDateTime shiftEnd, Instant enabledSince, Instant now, long graceSeconds) {
         Instant end = shiftEnd.toInstant();
-        return !end.isBefore(enabledSince) && !now.isBefore(end.plusSeconds(AUTO_CHECKOUT_GRACE_MINUTES * 60L))
+        return !end.isBefore(enabledSince) && !now.isBefore(end.plusSeconds(Math.max(0L, graceSeconds)))
                 && now.isBefore(end.plusSeconds(24 * 60 * 60L));
+    }
+
+    /** Resolve clock-out grace seconds for auto-checkout (falls back to AUTO_CHECKOUT_GRACE_MINUTES if unconfigured). */
+    private long resolveClockOutGraceSeconds(Attendance att) {
+        long configured = resolveConfiguredGraceSeconds(att, false);
+        return configured > 0 ? configured : AUTO_CHECKOUT_GRACE_MINUTES * 60L;
+    }
+
+    /** Resolve configured GraceTime seconds from company -> org default when Apply on Clock In/Out is enabled. */
+    private long resolveConfiguredGraceSeconds(Attendance att, boolean forClockIn) {
+        if (att.getCompany() == null) return 0L;
+        Long companyId = att.getCompany().getId();
+        var companyGrace = graceTimeRepository.findFirstByCompanyIdAndIsDefaultTrue(companyId)
+                .filter(g -> Boolean.TRUE.equals(forClockIn ? g.getAllowedClockIn() : g.getAllowedClockOut())
+                        && g.getAllowedTimeInSeconds() != null && g.getAllowedTimeInSeconds() > 0);
+        if (companyGrace.isPresent()) {
+            return companyGrace.get().getAllowedTimeInSeconds();
+        }
+        Organization org = att.getCompany().getOrganization();
+        if (org != null) {
+            var orgGrace = graceTimeRepository.findFirstByOrganizationIdAndIsDefaultTrue(org.getId())
+                    .filter(g -> Boolean.TRUE.equals(forClockIn ? g.getAllowedClockIn() : g.getAllowedClockOut())
+                            && g.getAllowedTimeInSeconds() != null && g.getAllowedTimeInSeconds() > 0);
+            if (orgGrace.isPresent()) {
+                return orgGrace.get().getAllowedTimeInSeconds();
+            }
+        }
+        return 0L;
     }
 
     /** Identify the estimated checkout so a later real punch can replace it without losing breaks. */
@@ -1453,6 +1492,20 @@ public class AttendanceService {
         return assigned == null ? null : assigned.getName();
     }
 
+    /** Return the assigned shift's name when an attendance record uses one of its weekday timing overrides. */
+    public String displayShiftName(Attendance att) {
+        if (att == null) return null;
+        ShiftSchedule assigned = resolveAssignedShift(att.getEmployee());
+        if (att.getShift() == null) {
+            return assigned != null ? assigned.getName() : null;
+        }
+        if (assigned != null && assigned.getWeekdayShiftIds() != null
+                && assigned.getWeekdayShiftIds().containsValue(att.getShift().getId())) {
+            return assigned.getName();
+        }
+        return att.getShift().getName();
+    }
+
     /** Resolve the captured attendance shift and its explicit daily override without changing the record. */
     public ShiftSchedule shiftForAttendance(Attendance attendance) {
         var base = attendance.getShift() != null ? attendance.getShift() : resolveAssignedShift(attendance.getEmployee());
@@ -1472,7 +1525,7 @@ public class AttendanceService {
                     && shift.getEndTime().isBefore(shift.getStartTime());
             Double hours = shift.getMinimumWorkingHour() == null ? null
                     : normalizeMinimumWorkingHours(shift.getMinimumWorkingHour());
-            return new WeeklyShiftDay(current, current.getDayOfWeek().name(), shift.getName(),
+            return new WeeklyShiftDay(current, current.getDayOfWeek().name(), base.getName(),
                     off ? null : shift.getStartTime(), off ? null : shift.getEndTime(),
                     off ? null : hours, off, !off && overnight);
         }).toList();

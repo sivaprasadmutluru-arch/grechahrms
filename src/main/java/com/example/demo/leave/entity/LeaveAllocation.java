@@ -44,6 +44,6 @@ public class LeaveAllocation extends BaseEntity {
     private Company company;
 
     public enum AllocationStatus {
-        ACTIVE, EXPIRED
+        ACTIVE, SCHEDULED, EXPIRED
     }
 }

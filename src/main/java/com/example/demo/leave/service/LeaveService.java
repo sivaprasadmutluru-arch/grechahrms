@@ -738,8 +738,15 @@ public class LeaveService {
                             .orElseThrow(() -> new ResourceNotFoundException("Company", companyId)));
                     return a;
                 });
+        int currentYear = LocalDate.now(java.time.ZoneId.of("Asia/Dubai")).getYear();
         allocation.setTotalLeaveDays(days);
         allocation.setAvailableDays(days);
+        if (year > currentYear) {
+            allocation.setStatus(LeaveAllocation.AllocationStatus.SCHEDULED);
+            leaveAllocationRepository.save(allocation);
+            return;
+        }
+        allocation.setStatus(LeaveAllocation.AllocationStatus.ACTIVE);
         leaveAllocationRepository.save(allocation);
 
         // Sync AvailableLeave — preserve existing carryforward, only reset for new records
@@ -927,6 +934,57 @@ public class LeaveService {
             log.info("Annual reset: employee={} leaveType={} carryForward={} nextYearTotal={}",
                     current.getEmployee().getId(), leaveType.getName(), carryForward, totalNextYear);
         }
+    }
+
+    /**
+     * Activates any SCHEDULED future-year allocations whose year has now arrived,
+     * expiring prior-year ACTIVE allocations and updating live AvailableLeave balances.
+     */
+    @Transactional
+    public int activateScheduledAllocations(int currentYear) {
+        List<LeaveAllocation> due = leaveAllocationRepository.findByStatusAndYearLessThanEqual(
+                LeaveAllocation.AllocationStatus.SCHEDULED, currentYear);
+        if (due.isEmpty()) return 0;
+
+        int activated = 0;
+        for (LeaveAllocation alloc : due) {
+            Long empId = alloc.getEmployee().getId();
+            Long ltId = alloc.getLeaveType().getId();
+
+            List<LeaveAllocation> existing = leaveAllocationRepository.findByEmployeeId(empId);
+            for (LeaveAllocation prev : existing) {
+                if (!prev.getId().equals(alloc.getId())
+                        && prev.getLeaveType() != null && prev.getLeaveType().getId().equals(ltId)
+                        && prev.getStatus() == LeaveAllocation.AllocationStatus.ACTIVE
+                        && prev.getYear() != null && prev.getYear() < alloc.getYear()) {
+                    prev.setStatus(LeaveAllocation.AllocationStatus.EXPIRED);
+                    leaveAllocationRepository.save(prev);
+                }
+            }
+
+            double days = alloc.getTotalLeaveDays() != null ? alloc.getTotalLeaveDays() : 0.0;
+            alloc.setStatus(LeaveAllocation.AllocationStatus.ACTIVE);
+            leaveAllocationRepository.save(alloc);
+
+            AvailableLeave balance = getOrCreateAvailableLeave(empId, ltId);
+            balance.setAvailableDays(days);
+            balance.setTotalLeaveDays(days);
+            if (balance.getCarryforwardDays() == null) {
+                balance.setCarryforwardDays(0.0);
+            }
+            LocalDate jan1 = LocalDate.of(alloc.getYear(), 1, 1);
+            balance.setAssignedDate(jan1);
+            if (Boolean.TRUE.equals(alloc.getLeaveType().getReset())) {
+                balance.setResetDate(balance.computeNextResetDate(jan1));
+            }
+            if (alloc.getLeaveType().getCarryforwardType() == LeaveType.CarryforwardType.CARRYFORWARD_EXPIRE) {
+                balance.setExpiredDate(computeCarryforwardExpireDate(alloc.getLeaveType(), alloc.getYear()));
+            }
+            availableLeaveRepository.save(balance);
+            activated++;
+        }
+        log.info("Activated {} scheduled leave allocations for year <= {}", activated, currentYear);
+        return activated;
     }
 
     // ─── Working Days Calculation ─────────────────────────────────────────────

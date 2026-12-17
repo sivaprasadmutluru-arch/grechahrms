@@ -77,7 +77,12 @@ class LeaveSchedulerTest {
     }
 
     private LeaveScheduler scheduler() {
-        return new LeaveScheduler(availableLeaveRepository, leaveTypeRepository, leaveAccrualService, companyRepository);
+        return new LeaveScheduler(
+                availableLeaveRepository,
+                leaveTypeRepository,
+                leaveAccrualService,
+                org.mockito.Mockito.mock(LeaveService.class),
+                companyRepository);
     }
 
     @Test

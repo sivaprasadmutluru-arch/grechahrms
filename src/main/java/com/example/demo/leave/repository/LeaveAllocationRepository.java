@@ -14,4 +14,5 @@ public interface LeaveAllocationRepository extends JpaRepository<LeaveAllocation
     Optional<LeaveAllocation> findByEmployeeIdAndLeaveTypeIdAndYear(Long employeeId, Long leaveTypeId, Integer year);
     List<LeaveAllocation> findByCompanyId(Long companyId);
     List<LeaveAllocation> findByCompanyIdAndYear(Long companyId, Integer year);
+    List<LeaveAllocation> findByStatusAndYearLessThanEqual(LeaveAllocation.AllocationStatus status, Integer year);
 }

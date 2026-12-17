@@ -33,8 +33,16 @@ public class PerformanceController {
         return service.assignManager(authentication, employeeId, managerId);
     }
 
-    @GetMapping("/overview") public Object overview(Authentication authentication) {
-        return service.overview(authentication);
+    @GetMapping("/overview") public Object overview(Authentication authentication,
+            @RequestParam(required = false) String cycleId) {
+        return service.overview(authentication, cycleId);
+    }
+
+    @PostMapping("/employees/{employeeId}/remind") public Object remind(Authentication authentication,
+            @PathVariable long employeeId, @RequestBody(required = false) JsonNode body) {
+        String target = body != null ? body.path("target").asText("EMPLOYEE") : "EMPLOYEE";
+        String message = body != null ? body.path("message").asText("") : "";
+        return service.sendReminder(authentication, employeeId, target, message);
     }
 
     @GetMapping("/approvals") public Object approvals(Authentication authentication) {
@@ -207,6 +215,16 @@ public class PerformanceController {
         String slug = PerformancePdfExport.safeFileSlug(record.path("name").asText(""), "employee-" + employeeId);
         return binary("performance-" + slug + ".pdf", MediaType.APPLICATION_PDF,
                 PerformancePdfExport.employeePerformancePdf(record, service.branding(authentication)));
+    }
+
+    @GetMapping("/self-assign-settings")
+    public Object getSelfAssignSettings(Authentication authentication) {
+        return service.getSelfAssignSettings(authentication);
+    }
+
+    @PutMapping("/self-assign-settings")
+    public Object saveSelfAssignSettings(Authentication authentication, @RequestBody JsonNode body) {
+        return service.saveSelfAssignSettings(authentication, required(body));
     }
 
     private static JsonNode required(JsonNode node) {

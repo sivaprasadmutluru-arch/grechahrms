@@ -8,7 +8,7 @@ import com.example.demo.common.tenant.TenantContext;
 import com.example.demo.employee.entity.Employee;
 import com.example.demo.employee.repository.EmployeeRepository;
 import com.example.demo.employee.service.ReportingManagerService;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Component;
@@ -19,21 +19,43 @@ import java.util.Objects;
 import java.util.Set;
 
 @Component
-@RequiredArgsConstructor
 class PerformanceAccess {
     static final Set<String> HR = Set.of("ROLE_PLATFORM_SUPER_ADMIN", "ROLE_SUPER_ADMIN",
             "ROLE_ENTERPRISE_ADMIN", "ROLE_COMPANY_ADMIN", "ROLE_BRANCH_ADMIN", "ROLE_HR_MANAGER");
 
+    static final Set<String> SENIOR_ROLES = Set.of(
+            "ROLE_DEPARTMENT_MANAGER", "ROLE_CEO", "ROLE_CTO", "ROLE_CFO", "ROLE_COO",
+            "ROLE_DIRECTOR", "ROLE_VP", "ROLE_HEAD", "ROLE_PARTNER", "ROLE_FOUNDER");
+    private static final List<String> SENIOR_KEYWORDS = List.of(
+            "ceo", "cto", "cfo", "coo", "chief", "director", "head", "hod",
+            "vice president", "president", "founder", "partner", "general manager", "managing director");
+
     private final EmployeeRepository employees;
     private final CompanyRepository companies;
     private final ReportingManagerService reporting;
+    private final PerformanceStore store;
 
-    record Scope(long user, Company company, Employee self, boolean hr) {
+    PerformanceAccess(EmployeeRepository employees, CompanyRepository companies, ReportingManagerService reporting) {
+        this(employees, companies, reporting, null);
+    }
+
+    @Autowired
+    PerformanceAccess(EmployeeRepository employees, CompanyRepository companies, ReportingManagerService reporting, PerformanceStore store) {
+        this.employees = employees;
+        this.companies = companies;
+        this.reporting = reporting;
+        this.store = store;
+    }
+
+    record Scope(long user, Company company, Employee self, boolean hr, boolean selfAssign) {
+        Scope(long user, Company company, Employee self, boolean hr) {
+            this(user, company, self, hr, hr);
+        }
         long companyId() { return company.getId(); }
     }
 
     record RecordAccess(Scope scope, Employee employee, Employee manager, boolean own, boolean manages) {
-        boolean edit() { return !own && (scope.hr() || manages); }
+        boolean edit() { return scope.hr() || manages || (own && scope.selfAssign()); }
         boolean calibrate() { return scope.hr() && !own; }
     }
 
@@ -57,7 +79,37 @@ class PerformanceAccess {
         boolean hr = !requestScope.isSelfScope()
                 && requestScope.getScope() != com.example.demo.auth.entity.UserRole.AccessScope.DEPARTMENT
                 && auth.getAuthorities().stream().anyMatch(authority -> HR.contains(authority.getAuthority()));
-        return new Scope(principal.getId(), company, self, hr);
+        var cfg = store != null
+                ? store.get(company.getId(), "settings", "self-assign").data()
+                : com.fasterxml.jackson.databind.node.MissingNode.getInstance();
+        boolean enabled = !cfg.has("enabled") || cfg.path("enabled").asBoolean(true);
+        boolean allowHigherRoles = !cfg.has("allowHigherRoles") || cfg.path("allowHigherRoles").asBoolean(true);
+        Set<Long> allowedPosIds = new java.util.HashSet<>();
+        if (cfg.path("positionIds").isArray()) {
+            for (var node : cfg.path("positionIds")) {
+                if (node.isIntegralNumber()) allowedPosIds.add(node.asLong());
+            }
+        }
+        boolean byPosition = self != null && self.getJobPosition() != null
+                && allowedPosIds.contains(self.getJobPosition().getId());
+        boolean selfAssign = enabled && (byPosition || (allowHigherRoles && (hr || isHigherPosition(auth, self))));
+        return new Scope(principal.getId(), company, self, hr, selfAssign);
+    }
+
+    private boolean isHigherPosition(Authentication auth, Employee self) {
+        boolean roleMatch = auth.getAuthorities().stream().anyMatch(a -> {
+            String name = a.getAuthority();
+            if (HR.contains(name) || SENIOR_ROLES.contains(name)) return true;
+            String lower = name.toLowerCase();
+            return SENIOR_KEYWORDS.stream().anyMatch(lower::contains);
+        });
+        if (roleMatch) return true;
+        if (self == null) return false;
+        String pos = self.getJobPosition() != null ? self.getJobPosition().getName() : "";
+        String role = self.getJobRole() != null ? self.getJobRole().getName() : "";
+        String combined = (pos + " " + role).toLowerCase();
+        if (SENIOR_KEYWORDS.stream().anyMatch(combined::contains)) return true;
+        return !reporting.directReports(self).isEmpty();
     }
 
     RecordAccess record(Scope scope, long employeeId) {

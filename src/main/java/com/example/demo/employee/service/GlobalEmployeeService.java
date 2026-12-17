@@ -167,16 +167,26 @@ public class GlobalEmployeeService {
         }
 
         Set<Long> onlineIds = new HashSet<>();
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(java.time.ZoneId.of("Asia/Dubai"));
         for (String schema : schemas) {
-            Integer tableCount = jdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND table_name = 'attendance'",
+            Integer actCount = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND table_name = 'attendance_activities'",
                     Integer.class, schema);
-            if (tableCount == null || tableCount == 0) continue;
-            String sql = "SELECT employee_id FROM " + schema + ".attendance " +
-                         "WHERE attendance_date = ? AND check_in IS NOT NULL AND check_out IS NULL";
-            List<Long> ids = jdbcTemplate.queryForList(sql, Long.class, today);
-            onlineIds.addAll(ids);
+            if (actCount != null && actCount > 0) {
+                onlineIds.addAll(jdbcTemplate.queryForList(
+                        "SELECT DISTINCT employee_id FROM " + schema + ".attendance_activities " +
+                        "WHERE attendance_date = ? AND clock_out IS NULL",
+                        Long.class, today));
+            }
+            Integer attCount = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = ? AND table_name = 'attendances'",
+                    Integer.class, schema);
+            if (attCount != null && attCount > 0) {
+                onlineIds.addAll(jdbcTemplate.queryForList(
+                        "SELECT employee_id FROM " + schema + ".attendances " +
+                        "WHERE attendance_date = ? AND check_in IS NOT NULL AND check_out IS NULL",
+                        Long.class, today));
+            }
         }
         return onlineIds;
     }

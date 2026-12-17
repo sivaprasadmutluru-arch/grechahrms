@@ -62,12 +62,31 @@ class PerformanceService {
     record RoleOption(String id, String name, String department, String kind) {}
 
     ObjectNode overview(Authentication auth) {
+        return overview(auth, null);
+    }
+
+    ObjectNode overview(Authentication auth, String requestedCycleId) {
         var scope = access.scope(auth);
         var records = store.list(scope.companyId(), "employee");
         var settings = currentSettings(scope.companyId());
-        ObjectNode result = object().put("company", scope.company().getName()).put("hr", scope.hr());
+        String currentCycleId = settings.path("id").asText();
+        String activeCycleId = (requestedCycleId == null || requestedCycleId.isBlank()) ? currentCycleId : requestedCycleId.trim();
+        boolean isAnnualView = activeCycleId.startsWith("ANNUAL");
+        LocalDate today = LocalDate.now(ZONE);
+        LocalDate cycleStart = date(settings, "start");
+        LocalDate cycleEnd = date(settings, "end");
+        int cycleYear = cycleStart != null ? cycleStart.getYear() : today.getYear();
+        String freq = settings.path("frequency").asText("QUARTERLY");
+
+        // Build year cycles matching company's review frequency + Annual summary option
+        List<ObjectNode> yearCycles = buildYearCycles(cycleYear, freq, settings, today);
+        ObjectNode result = object().put("company", scope.company().getName()).put("hr", scope.hr())
+                .put("activeCycleId", activeCycleId).put("annualView", isAnnualView);
         if (scope.self() != null) result.put("selfId", scope.self().getId());
         result.set("settings", settings);
+        ArrayNode cyclesArr = result.putArray("cycles");
+        yearCycles.forEach(cyclesArr::add);
+
         ArrayNode employees = result.putArray("employees");
         List<ObjectNode> alertList = new ArrayList<>();
         boolean editor = scope.hr();
@@ -76,10 +95,14 @@ class PerformanceService {
             editor |= rights.edit();
             var saved = records.get(employee.getId().toString());
             var data = saved == null ? object() : saved.data();
-            var cycle = data.path("cycles").path(settings.path("id").asText());
+            var allCycles = data.path("cycles");
+            var cycle = isAnnualView ? allCycles.path(currentCycleId) : allCycles.path(activeCycleId);
+            if (!isAnnualView && cycle.isMissingNode() && activeCycleId.equals(currentCycleId)) {
+                cycle = allCycles.path(currentCycleId);
+            }
             var approved = latest(cycle.path("approved"));
             ObjectNode row = identity(rights);
-            row.put("jdStatus", jdStatus(data.path("jd"), rights.own()));
+            row.put("jdStatus", jdStatus(data.path("jd"), !rights.edit()));
             var employeeJd = data.path("jd");
             var publishedJd = latest(employeeJd);
             row.put("jdHasDraft", !rights.own() && employeeJd.has("draft"));
@@ -87,20 +110,58 @@ class PerformanceService {
             var sourceJd = !rights.own() && employeeJd.has("draft") ? employeeJd : publishedJd;
             if (sourceJd.hasNonNull("masterRole")) row.put("jdMasterRole", sourceJd.path("masterRole").asText());
             if (sourceJd.hasNonNull("masterVersion")) row.put("jdMasterVersion", sourceJd.path("masterVersion").asInt());
-            row.put("kpiStatus", kpiStatus(cycle, rights.own()));
+            row.put("kpiStatus", kpiStatus(cycle, !rights.edit()));
             row.put("kpiChangesPending", !rights.own() && cycle.path("draft").isObject());
+            if (!approved.isMissingNode()) {
+                String appAt = approved.path("at").asText(approved.path("approved").path("at").asText(""));
+                if (appAt.isBlank() && cycle.path("approvalEvents").isArray() && !cycle.path("approvalEvents").isEmpty()) {
+                    appAt = cycle.path("approvalEvents").get(cycle.path("approvalEvents").size() - 1).path("at").asText("");
+                }
+                row.put("kpiApprovedAt", appAt);
+                row.put("kpiAcceptedAt", approved.path("acknowledgement").path("at").asText(""));
+            }
             var review = cycle.path("review");
             if (!rights.own() || released(review)) row.put("reviewStatus", review.path("status").asText("NOT_STARTED"));
             else row.put("reviewStatus", "NOT_RELEASED");
+            row.put("reviewSubmittedAt", review.path("submittedAt").asText(review.path("submitted").path("at").asText("")));
+            row.put("reviewReleasedAt", review.path("release").path("at").asText(""));
+            row.put("reviewAcknowledgedAt", review.path("acknowledgement").path("at").asText(""));
             if (released(review)) {
                 row.set("finalRating", review.path("finalRating"));
                 row.set("score", review.path("score"));
+            }
+            // Per-employee Q1..Q4 (or H1..H2) cycle badges for the year
+            ArrayNode empBadges = row.putArray("cycleBadges");
+            int annualDone = 0, annualCount = 0, ratingSum = 0, ratingCount = 0;
+            for (ObjectNode yc : yearCycles) {
+                if (yc.path("annual").asBoolean(false)) continue;
+                annualCount++;
+                String yId = yc.path("id").asText();
+                JsonNode yCycle = allCycles.path(yId);
+                JsonNode yRev = yCycle.path("review");
+                boolean yDone = released(yRev);
+                if (yDone) {
+                    annualDone++;
+                    int fr = yRev.path("finalRating").asInt(0);
+                    if (fr > 0) { ratingSum += fr; ratingCount++; }
+                }
+                String bState = yDone ? "DONE" : yc.path("state").asText("FUTURE");
+                empBadges.add(object()
+                        .put("id", yId)
+                        .put("shortLabel", yc.path("shortLabel").asText())
+                        .put("state", bState)
+                        .put("finalRating", yRev.path("finalRating").asInt(0)));
+            }
+            if (isAnnualView) {
+                row.put("annualCyclesDone", annualDone);
+                row.put("annualCyclesTotal", annualCount);
+                if (ratingCount > 0) row.put("annualAvgRating", Math.round(((double) ratingSum / ratingCount) * 10.0) / 10.0);
             }
             if (!approved.isMissingNode()) {
                 LocalDate due = monitoringDue(settings, cycle);
                 if (due != null) row.put("nextUpdate", due.toString());
                 row.put("overdue", due != null && LocalDate.now(ZONE).isAfter(due) && !released(review));
-                row.put("reviewDue", settings.path("reviewDate").asText());
+                row.put("reviewDue", settings.path("reviewEndDate").asText(settings.path("reviewDate").asText("")));
 
                 int approvedVersion = approved.path("version").asInt(-1);
                 JsonNode progressLog = cycle.path("progress");
@@ -295,7 +356,7 @@ class PerformanceService {
     @Transactional
     ObjectNode emailMasterJobDescription(Authentication auth, String roleId, String recipient, String note, String recipientName, Integer selectedVersion) {
         var scope = access.scope(auth);
-        require(scope.hr() || hasReports(scope));
+        require(scope.hr() || scope.selfAssign() || hasReports(scope));
         RoleOption option = roleOptions(scope).stream().filter(row -> row.id().equals(roleId)).findFirst()
                 .orElseThrow(PerformanceAccess::denied);
         JsonNode version = publishedVersion(store.get(scope.companyId(), "library", roleId).data(), selectedVersion);
@@ -311,7 +372,7 @@ class PerformanceService {
 
     ObjectNode masterJdDocument(Authentication auth, String roleId, Integer selectedVersion, boolean includeDraft) {
         var scope = access.scope(auth);
-        require(scope.hr() || hasReports(scope));
+        require(scope.hr() || scope.selfAssign() || hasReports(scope));
         RoleOption option = roleOptions(scope).stream().filter(row -> row.id().equals(roleId)).findFirst()
                 .orElseThrow(PerformanceAccess::denied);
         ObjectNode data = store.get(scope.companyId(), "library", roleId).data();
@@ -346,7 +407,7 @@ class PerformanceService {
     ObjectNode assignMasterJobDescription(Authentication auth, String roleId, List<Long> employeeIds,
                                           boolean publish, boolean sendEmail, String note, Integer selectedVersion) {
         var scope = access.scope(auth);
-        require(scope.hr() || hasReports(scope));
+        require(scope.hr() || scope.selfAssign() || hasReports(scope));
         if (employeeIds == null || employeeIds.isEmpty()) {
             throw invalid("Select at least one employee to assign.");
         }
@@ -502,20 +563,66 @@ class PerformanceService {
     private ObjectNode view(PerformanceAccess.RecordAccess right, PerformanceStore.Document saved, String requestedCycle) {
         ObjectNode settings = currentSettings(right.scope().companyId());
         String currentId = settings.path("id").asText();
-        String requested = requestedCycle == null ? currentId : requestedCycle;
+        LocalDate sumToday = LocalDate.now(ZONE);
+        LocalDate sumStart = date(settings, "start");
+        int sumYear = sumStart != null ? sumStart.getYear() : sumToday.getYear();
+        String sumFreq = settings.path("frequency").asText("QUARTERLY");
+        List<ObjectNode> yearCycles = buildYearCycles(sumYear, sumFreq, settings, sumToday);
+        boolean isAnnualRequest = "annual".equalsIgnoreCase(requestedCycle);
+        String requested = (requestedCycle == null || isAnnualRequest) ? currentId : requestedCycle;
         JsonNode cycles = saved.data().path("cycles");
         JsonNode selected = cycles.path(requested);
-        if (!requested.equals(currentId) && selected.isMissingNode()) throw invalid("This performance cycle is unavailable.");
+        ObjectNode matchedYearCycle = yearCycles.stream()
+                .filter(yc -> !yc.path("annual").asBoolean(false) && requested.equals(yc.path("id").asText()))
+                .findFirst().orElse(null);
+        if (!requested.equals(currentId) && selected.isMissingNode() && matchedYearCycle == null)
+            throw invalid("This performance cycle is unavailable.");
 
-        ObjectNode result = identity(right).put("revision", saved.revision()).put("currentCycle", requested.equals(currentId));
-        ObjectNode viewSettings = requested.equals(currentId)
-                ? settings.deepCopy()
-                : (selected.path("settings").isObject() ? (ObjectNode) selected.path("settings").deepCopy() : settings.deepCopy());
+        ObjectNode result = identity(right).put("revision", saved.revision())
+                .put("currentCycle", requested.equals(currentId))
+                .put("annualView", isAnnualRequest);
+        ObjectNode viewSettings;
+        if (requested.equals(currentId)) {
+            viewSettings = settings.deepCopy();
+        } else if (selected.path("settings").isObject()) {
+            viewSettings = (ObjectNode) selected.path("settings").deepCopy();
+        } else if (matchedYearCycle != null) {
+            viewSettings = settings.deepCopy();
+            String mEnd = matchedYearCycle.path("end").asText();
+            viewSettings.put("id", requested)
+                    .put("start", matchedYearCycle.path("start").asText())
+                    .put("end", mEnd);
+            try {
+                LocalDate endDt = LocalDate.parse(mEnd);
+                viewSettings.put("reviewDate", endDt.minusDays(3).toString())
+                        .put("reviewEndDate", endDt.toString());
+            } catch (DateTimeParseException ignored) {}
+        } else {
+            viewSettings = settings.deepCopy();
+        }
         if (!viewSettings.has("showProgressPercentage")) {
             viewSettings.put("showProgressPercentage", settings.path("showProgressPercentage").asBoolean(true));
         }
         if (!viewSettings.path("progressStatuses").isArray() || viewSettings.path("progressStatuses").isEmpty()) {
             viewSettings.set("progressStatuses", settings.path("progressStatuses").deepCopy());
+        }
+        if (!viewSettings.has("reviewApprovalMode")) {
+            viewSettings.put("reviewApprovalMode", settings.path("reviewApprovalMode").asText("OVERALL"));
+        }
+        if (!viewSettings.has("progressUpdateMode")) {
+            viewSettings.put("progressUpdateMode", settings.path("progressUpdateMode").asText("EMPLOYEE_AND_MANAGER"));
+        }
+        if (!viewSettings.has("carryForwardUnresolvedKpis")) {
+            viewSettings.put("carryForwardUnresolvedKpis", settings.path("carryForwardUnresolvedKpis").asBoolean(false));
+        }
+        if (!viewSettings.has("enableRatings")) {
+            viewSettings.put("enableRatings", settings.path("enableRatings").asBoolean(true));
+        }
+        if (!viewSettings.has("employeeAcceptDays")) {
+            viewSettings.put("employeeAcceptDays", settings.path("employeeAcceptDays").asInt(3));
+        }
+        if (!viewSettings.has("employeeAckDays")) {
+            viewSettings.put("employeeAckDays", settings.path("employeeAckDays").asInt(3));
         }
         result.set("settings", ensureProgressSettings(viewSettings));
         ObjectNode jd = object();
@@ -526,8 +633,21 @@ class PerformanceService {
 
         ObjectNode cycle = selected.isObject() ? (ObjectNode) selected.deepCopy() : object();
         ArrayNode periods = result.putArray("cycles");
-        periods.add(settings);
-        cycles.properties().stream().filter(entry -> !entry.getKey().equals(currentId))
+        Set<String> addedPeriodIds = new LinkedHashSet<>();
+        for (ObjectNode yc : yearCycles) {
+            if (yc.path("annual").asBoolean(false)) continue;
+            String yId = yc.path("id").asText();
+            addedPeriodIds.add(yId);
+            if (yId.equals(currentId)) {
+                periods.add(settings);
+            } else if (cycles.path(yId).path("settings").isObject()) {
+                periods.add(cycles.path(yId).path("settings"));
+            } else {
+                periods.add(object().put("id", yId).put("start", yc.path("start").asText())
+                        .put("end", yc.path("end").asText()).put("frequency", sumFreq));
+            }
+        }
+        cycles.properties().stream().filter(entry -> !addedPeriodIds.contains(entry.getKey()))
                 .map(entry -> entry.getValue().path("settings")).forEach(periods::add);
         if (right.own()) {
             cycle.remove(List.of("draft", "approvalEvents", "submittedBy", "submittedRole", "changeComment", "lastEditedBy", "lastEditedRole"));
@@ -537,13 +657,62 @@ class PerformanceService {
         JsonNode review = cycle.path("review");
         LocalDate nextProgressUpdate = monitoringDue(result.path("settings"), cycle);
         if (nextProgressUpdate != null) result.put("nextUpdate", nextProgressUpdate.toString());
-        result.put("reviewOpen", !LocalDate.now(ZONE).isBefore(date(result.path("settings"), "reviewDate"))
-                && !approved(cycle).isMissingNode() && !cycle.path("draft").isObject()
+        result.put("reviewOpen", !approved(cycle).isMissingNode() && !cycle.path("draft").isObject()
                 && (!review.hasNonNull("status") || "DRAFT".equals(review.path("status").asText())));
         result.put("canDecide", requested.equals(currentId) && canDecide(right, cycle));
         result.put("canRelease", right.calibrate() && "SUBMITTED".equals(review.path("status").asText())
                 && review.path("submittedBy").asLong(-1) != right.scope().user());
         result.set("cycle", cycle);
+        ArrayNode annualSummary = result.putArray("annualSummary");
+        for (ObjectNode yc : yearCycles) {
+            if (yc.path("annual").asBoolean(false)) continue;
+            String yId = yc.path("id").asText();
+            JsonNode yCycle = cycles.path(yId);
+            if (yCycle.isMissingNode() && yId.equals(currentId)) yCycle = selected;
+            JsonNode yApproved = approved(yCycle);
+            JsonNode yRev = yCycle.path("review");
+            boolean yReleased = released(yRev);
+            int kpiCount = yApproved.path("items").size();
+            int pctSum = 0;
+            if (kpiCount > 0) {
+                int appVer = yApproved.path("version").asInt(-1);
+                JsonNode progLog = yCycle.path("progress");
+                for (JsonNode item : yApproved.path("items")) {
+                    JsonNode lp = PerformancePdfExport.latestProgressForItem(progLog, item.path("id").asText(""), appVer);
+                    if (lp != null) {
+                        String st = lp.path("status").asText("NOT_STARTED");
+                        JsonNode stCfg = findProgressStatus(settings, st);
+                        boolean isComp = stCfg != null ? stCfg.path("isCompleted").asBoolean(false) : "COMPLETED".equals(st);
+                        int pct = "NOT_STARTED".equals(st) ? 0
+                                : (lp.hasNonNull("progressPercent") ? lp.path("progressPercent").asInt(0) : (isComp ? 100 : 0));
+                        pctSum += pct;
+                    }
+                }
+            }
+            ObjectNode item = yc.deepCopy();
+            item.put("kpiCount", kpiCount);
+            item.put("avgPct", kpiCount > 0 ? Math.round((double) pctSum / kpiCount) : 0);
+            item.put("reviewStatus", (!right.own() || yReleased) ? yRev.path("status").asText("NOT_STARTED") : "NOT_RELEASED");
+            item.put("hasStoredCycle", !yCycle.isMissingNode() || yId.equals(currentId));
+            if (yReleased) {
+                int fr = yRev.path("finalRating").asInt(0);
+                item.put("finalRating", fr);
+                String rLabel = "";
+                for (JsonNode sc : settings.path("scale")) {
+                    if (sc.path("value").asInt(0) == fr) { rLabel = sc.path("label").asText(""); break; }
+                }
+                item.put("ratingLabel", rLabel);
+                item.put("releasedAt", yRev.path("release").path("at").asText(""));
+                item.put("managerSummary", yRev.path("summary").asText(yRev.path("calibrationReason").asText("")));
+                String yOutcome = yRev.path("cycleOutcome").asText("");
+                if (yOutcome.isBlank()) {
+                    yOutcome = (fr == 1 || yRev.path("carryForwardKpiIds").size() > 0) ? "FAILED" : "COMPLETED";
+                }
+                item.put("cycleOutcome", yOutcome);
+                item.put("carryForwardCount", yRev.path("carryForwardKpiIds").size());
+            }
+            annualSummary.add(item);
+        }
         ArrayNode mgrs = result.putArray("managers");
         try {
             employees.findByCompanyIdAndIsActiveTrue(right.scope().companyId()).stream()
@@ -754,6 +923,10 @@ class PerformanceService {
                 JsonNode currentApproved = approved(cycle);
                 if (currentApproved.isMissingNode()) throw invalid("Create and assign KPIs before posting progress updates.");
                 boolean byEmployee = right.own() && !right.manages();
+                String progMode = settings.path("progressUpdateMode").asText("EMPLOYEE_AND_MANAGER");
+                if (byEmployee && !right.edit() && "MANAGER_ONLY".equalsIgnoreCase(progMode)) {
+                    throw invalid("Only your reporting manager can update KPI progress for this company.");
+                }
                 String actorRole = byEmployee ? "EMPLOYEE" : "MANAGER";
                 String actorName = byEmployee ? name(right.employee()) : name(right.manager());
                 ObjectNode posted = addProgress(cycle, payload, scope.user(), actorRole, actorName, settings);
@@ -796,16 +969,92 @@ class PerformanceService {
                 if (submit) notifyHr(scope, "Performance review ready for HR",
                         name(right.employee()) + "’s formal review is ready for calibration.", employeeId);
             }
+            case "review-kpi-decide" -> {
+                require(right.calibrate());
+                ObjectNode review = child(cycle, "review");
+                if (!"SUBMITTED".equals(review.path("status").asText()) || review.path("submittedBy").asLong(-1) == scope.user())
+                    throw invalid("A different HR reviewer must decide submitted KPIs.");
+                String kpiId = text(payload, "kpiId", 80, true);
+                String decision = text(payload, "decision", 30, true).toUpperCase(Locale.ROOT);
+                boolean cfAllowed = (currentCycle ? settings : cycle.path("settings")).path("carryForwardUnresolvedKpis").asBoolean(false);
+                if (!"APPROVED".equals(decision) && !"CHANGES_REQUESTED".equals(decision)
+                        && !(cfAllowed && "NOT_RESOLVED".equals(decision)))
+                    throw invalid("Select Approved or Request changes.");
+                String note = text(payload, "note", 1000, "CHANGES_REQUESTED".equals(decision));
+                ObjectNode decisions = child(review, "kpiDecisions");
+                ObjectNode entry = event(scope.user()).put("decision", decision).put("note", note);
+                decisions.set(kpiId, entry);
+            }
+            case "review-return" -> {
+                require(right.calibrate());
+                ObjectNode review = child(cycle, "review");
+                if (!"SUBMITTED".equals(review.path("status").asText()) || review.path("submittedBy").asLong(-1) == scope.user())
+                    throw invalid("A different HR reviewer must return the submitted review.");
+                review.put("status", "DRAFT");
+                review.set("returned", event(scope.user()).put("note", text(payload, "note", 1000, false)));
+                notify(right.manager(), scope, "Performance review returned for updates",
+                        name(right.employee()) + "’s review was returned by HR for KPI adjustments.", employeeId);
+            }
             case "review-release" -> {
                 require(right.calibrate());
                 ObjectNode review = child(cycle, "review");
                 if (!"SUBMITTED".equals(review.path("status").asText()) || review.path("submittedBy").asLong(-1) == scope.user())
                     throw invalid("A different HR reviewer must finalise the submitted review.");
-                int finalRating = rating(payload, "finalRating", true);
+                JsonNode cycleSettings = currentCycle ? settings : cycle.path("settings");
+                String approvalMode = cycleSettings.path("reviewApprovalMode").asText("OVERALL");
+                boolean carryForwardEnabled = cycleSettings.path("carryForwardUnresolvedKpis").asBoolean(false);
+                JsonNode snapItems = review.path("snapshot").path("items");
+                if (!snapItems.isArray() || snapItems.isEmpty()) snapItems = approved(cycle).path("items");
+                JsonNode decisions = review.path("kpiDecisions");
+                Set<String> carryForwardIds = new LinkedHashSet<>();
+                if (carryForwardEnabled && payload.path("carryForwardKpiIds").isArray()) {
+                    for (JsonNode cid : payload.path("carryForwardKpiIds")) {
+                        String idStr = cid.asText("").trim();
+                        if (!idStr.isEmpty()) carryForwardIds.add(idStr);
+                    }
+                }
+                if (carryForwardEnabled) {
+                    for (JsonNode item : snapItems) {
+                        String id = item.path("id").asText();
+                        if ("NOT_RESOLVED".equals(decisions.path(id).path("decision").asText())) {
+                            carryForwardIds.add(id);
+                        }
+                    }
+                }
+                if ("INDIVIDUAL".equalsIgnoreCase(approvalMode)) {
+                    for (JsonNode item : snapItems) {
+                        String id = item.path("id").asText();
+                        String dec = decisions.path(id).path("decision").asText();
+                        if (!"APPROVED".equals(dec) && !(carryForwardEnabled && ("NOT_RESOLVED".equals(dec) || carryForwardIds.contains(id)))) {
+                            throw invalid("Approve each individual KPI before releasing the final review.");
+                        }
+                    }
+                }
+                boolean ratingsEnabled = cycleSettings.path("enableRatings").asBoolean(true);
+                int finalRating = rating(payload, "finalRating", ratingsEnabled);
                 int recommendation = review.path("recommendation").asInt();
+                String requestedOutcome = text(payload, "cycleOutcome", 20, false).toUpperCase(Locale.ROOT);
+                String cycleOutcome = ("FAILED".equals(requestedOutcome) || "COMPLETED".equals(requestedOutcome))
+                        ? requestedOutcome
+                        : ((!carryForwardIds.isEmpty() || finalRating == 1) ? "FAILED" : "COMPLETED");
                 review.put("status", "RELEASED").put("finalRating", finalRating)
-                        .put("calibrationReason", text(payload, "reason", 3000, recommendation > 0 && recommendation != finalRating));
+                        .put("cycleOutcome", cycleOutcome)
+                        .put("calibrationReason", text(payload, "reason", 3000, ratingsEnabled && recommendation > 0 && recommendation != finalRating));
+                if (!carryForwardIds.isEmpty()) {
+                    ArrayNode cfArr = review.putArray("carryForwardKpiIds");
+                    carryForwardIds.forEach(cfArr::add);
+                }
                 review.set("release", event(scope.user()));
+                if (carryForwardEnabled && !carryForwardIds.isEmpty()
+                        && !"ANNUAL".equalsIgnoreCase(cycleSettings.path("frequency").asText("QUARTERLY"))) {
+                    carryForwardKpisToNextCycle(cycles, requested, cycleSettings, snapItems, review.path("snapshot").path("custom").asBoolean(false), carryForwardIds, scope.user());
+                    if (right.manager() != null) {
+                        notify(right.manager(), scope, "Not completed KPIs carried forward",
+                                carryForwardIds.size() + " not completed KPI(s) for " + name(right.employee()) + " were carried forward and opened in the next cycle.", employeeId);
+                    }
+                    notify(right.employee(), scope, "Next cycle KPIs opened (carried forward)",
+                            carryForwardIds.size() + " not completed KPI(s) from your previous review have been opened in the next cycle. Please review and accept them.", employeeId);
+                }
                 notify(right.employee(), scope, "Performance review available", "Read your final review and acknowledge the discussion.", employeeId);
             }
             case "review-acknowledge" -> {
@@ -879,7 +1128,6 @@ class PerformanceService {
     private static void saveReview(ObjectNode cycle, JsonNode payload, JsonNode settings, long actor, boolean submit) {
         if (cycle.has("draft")) throw invalid("Approve or discard the proposed KPI revision before starting the formal review.");
         if (approved(cycle).isMissingNode()) throw invalid("Approve the KPI set before reviewing it.");
-        if (LocalDate.now(ZONE).isBefore(date(settings, "reviewDate"))) throw invalid("The formal review has not opened.");
         ObjectNode review = child(cycle, "review");
         if (review.has("status") && !"DRAFT".equals(review.path("status").asText())) throw invalid("This review is already submitted.");
         if (!review.has("snapshot")) {
@@ -888,7 +1136,8 @@ class PerformanceService {
             review.set("created", event(actor));
         }
         JsonNode snapshot = review.path("snapshot");
-        ObjectNode results = ratings(payload.path("ratings"), snapshot, submit);
+        boolean ratingsEnabled = settings.path("enableRatings").asBoolean(true);
+        ObjectNode results = ratings(payload.path("ratings"), snapshot, submit && ratingsEnabled);
         review.set("ratings", results);
         BigDecimal calculated = score(snapshot.path("items"), results, snapshot.path("custom").asBoolean());
         if (calculated != null) review.put("score", calculated); else review.remove("score");
@@ -1035,6 +1284,17 @@ class PerformanceService {
             if (activeInCompany && (preserveProfile || missingOrSelf)) {
                 fields.put("reportingManagerId", empManager.getId());
                 fields.put("reportingTo", name(empManager));
+            } else if (masterMgr.isIntegralNumber() && masterMgr.canConvertToLong()
+                    && masterMgr.asLong() == employee.getId().longValue()) {
+                fields.remove("reportingManagerId");
+                fields.put("reportingTo", "Self");
+            }
+        } else if (employee != null) {
+            JsonNode masterMgr = fields.path("reportingManagerId");
+            if (masterMgr.isIntegralNumber() && masterMgr.canConvertToLong()
+                    && masterMgr.asLong() == employee.getId().longValue()) {
+                fields.remove("reportingManagerId");
+                fields.put("reportingTo", "Self");
             }
         }
         return fields;
@@ -1050,11 +1310,21 @@ class PerformanceService {
     }
 
     private ObjectNode publishableJd(PerformanceAccess.Scope scope, JsonNode input, Long employeeId) {
+        boolean selfAssigningOwn = employeeId != null
+                && ((scope.selfAssign() && scope.self() != null && scope.self().getId().equals(employeeId)) || scope.hr());
         JsonNode selected = input.path("reportingManagerId");
-        if (!selected.isIntegralNumber() || !selected.canConvertToLong() || selected.asLong() <= 0)
-            throw invalid("Select a reporting manager before publishing the job description.");
-        if (employeeId != null && selected.asLong() == employeeId.longValue())
+        boolean missingMgr = !selected.isIntegralNumber() || !selected.canConvertToLong() || selected.asLong() <= 0;
+        boolean selfMgr = !missingMgr && employeeId != null && selected.asLong() == employeeId.longValue();
+        if (missingMgr || selfMgr) {
+            if (selfAssigningOwn) {
+                ObjectNode fields = input.deepCopy();
+                fields.remove("reportingManagerId");
+                if (fields.path("reportingTo").asText("").isBlank()) fields.put("reportingTo", "Self");
+                return cleanJd(fields, true);
+            }
+            if (missingMgr) throw invalid("Select a reporting manager before publishing the job description.");
             throw invalid("An employee cannot be their own reporting manager.");
+        }
         Employee manager = employees.findById(selected.asLong())
                 .filter(row -> row.isActive() && row.getCompany() != null
                         && Long.valueOf(scope.companyId()).equals(row.getCompany().getId()))
@@ -1143,14 +1413,40 @@ class PerformanceService {
         LocalDate start = date(body, "start");
         LocalDate end = date(body, "end");
         LocalDate reviewDate = date(body, "reviewDate");
-        if (end.isBefore(start) || reviewDate.isBefore(start) || reviewDate.isAfter(end.plusMonths(6)))
+        LocalDate reviewEndDate = body.hasNonNull("reviewEndDate") && !body.path("reviewEndDate").asText("").isBlank()
+                ? date(body, "reviewEndDate") : end;
+        if (end.isBefore(start) || reviewDate.isBefore(start) || reviewDate.isAfter(end.plusMonths(6))
+                || reviewEndDate.isBefore(reviewDate) || reviewEndDate.isAfter(end.plusMonths(6)))
             throw invalid("Set valid cycle and formal review dates.");
         boolean datesChanged = !start.equals(date(previous, "start")) || !end.equals(date(previous, "end"));
         if (datesChanged && existing.revision() > 0 && start.isBefore(LocalDate.now(ZONE)))
             throw invalid("A new cycle must start today or later.");
+        String approvalMode = body.has("reviewApprovalMode")
+                ? ("INDIVIDUAL".equalsIgnoreCase(body.path("reviewApprovalMode").asText()) ? "INDIVIDUAL" : "OVERALL")
+                : previous.path("reviewApprovalMode").asText("OVERALL");
+        String progressUpdateMode = body.has("progressUpdateMode")
+                ? ("MANAGER_ONLY".equalsIgnoreCase(body.path("progressUpdateMode").asText()) ? "MANAGER_ONLY" : "EMPLOYEE_AND_MANAGER")
+                : previous.path("progressUpdateMode").asText("EMPLOYEE_AND_MANAGER");
+        int acceptDays = body.has("employeeAcceptDays")
+                ? Math.max(1, Math.min(30, body.path("employeeAcceptDays").asInt(3)))
+                : previous.path("employeeAcceptDays").asInt(3);
+        int ackDays = body.has("employeeAckDays")
+                ? Math.max(1, Math.min(30, body.path("employeeAckDays").asInt(3)))
+                : previous.path("employeeAckDays").asInt(3);
         ObjectNode next = object().put("id", datesChanged ? uid() : previous.path("id").asText())
                 .put("monitoring", monitoring).put("frequency", review).put("start", start.toString())
                 .put("end", end.toString()).put("reviewDate", reviewDate.toString())
+                .put("reviewEndDate", reviewEndDate.toString())
+                .put("reviewApprovalMode", approvalMode)
+                .put("progressUpdateMode", progressUpdateMode)
+                .put("carryForwardUnresolvedKpis", body.has("carryForwardUnresolvedKpis")
+                        ? body.path("carryForwardUnresolvedKpis").asBoolean(false)
+                        : previous.path("carryForwardUnresolvedKpis").asBoolean(false))
+                .put("enableRatings", body.has("enableRatings")
+                        ? body.path("enableRatings").asBoolean(true)
+                        : previous.path("enableRatings").asBoolean(true))
+                .put("employeeAcceptDays", acceptDays)
+                .put("employeeAckDays", ackDays)
                 .put("showProgressPercentage", body.has("showProgressPercentage")
                         ? body.path("showProgressPercentage").asBoolean(true)
                         : previous.path("showProgressPercentage").asBoolean(true));
@@ -1176,13 +1472,34 @@ class PerformanceService {
 
     ObjectNode currentSettings(long company) {
         var existing = store.get(company, "settings", "company").data().path("current");
-        if (existing instanceof ObjectNode node) return ensureProgressSettings(node.deepCopy());
+        if (existing instanceof ObjectNode node) {
+            ObjectNode copy = node.deepCopy();
+            if (copy.path("reviewEndDate").asText("").isBlank() && !copy.path("reviewDate").asText("").isBlank()) {
+                try {
+                    copy.put("reviewEndDate", LocalDate.parse(copy.path("reviewDate").asText()).plusDays(6).toString());
+                } catch (DateTimeParseException ignored) {}
+            }
+            if (!copy.has("carryForwardUnresolvedKpis")) {
+                copy.put("carryForwardUnresolvedKpis", false);
+            }
+            if (!copy.has("enableRatings")) {
+                copy.put("enableRatings", true);
+            }
+            if (!copy.has("employeeAcceptDays")) {
+                copy.put("employeeAcceptDays", 3);
+            }
+            if (!copy.has("employeeAckDays")) {
+                copy.put("employeeAckDays", 3);
+            }
+            return ensureProgressSettings(copy);
+        }
         LocalDate today = LocalDate.now(ZONE);
         LocalDate start = today.withMonth(((today.getMonthValue() - 1) / 3) * 3 + 1).withDayOfMonth(1);
         LocalDate end = start.plusMonths(3).minusDays(1);
         ObjectNode defaults = object().put("id", start.toString()).put("monitoring", "MONTHLY")
                 .put("frequency", "QUARTERLY").put("start", start.toString()).put("end", end.toString())
-                .put("reviewDate", end.toString());
+                .put("reviewDate", end.minusDays(3).toString())
+                .put("reviewEndDate", end.toString());
         defaults.putArray("scale")
                 .add(object().put("value", 1).put("label", "Developing").put("definition", "Below agreed expectations; improvement required."))
                 .add(object().put("value", 2).put("label", "Dependable").put("definition", "Consistently meets agreed expectations."))
@@ -1192,7 +1509,7 @@ class PerformanceService {
 
     ObjectNode kpiTemplates(Authentication auth) {
         var scope = access.scope(auth);
-        require(scope.hr() || hasReports(scope));
+        require(scope.hr() || scope.selfAssign() || hasReports(scope));
         var options = roleOptions(scope);
         var savedTemplates = store.list(scope.companyId(), "kpi_template");
         ObjectNode result = object();
@@ -1215,7 +1532,7 @@ class PerformanceService {
 
     ObjectNode kpiTemplate(Authentication auth, String roleId) {
         var scope = access.scope(auth);
-        require(scope.hr() || hasReports(scope));
+        require(scope.hr() || scope.selfAssign() || hasReports(scope));
         RoleOption option = roleOptions(scope).stream().filter(r -> r.id().equals(roleId)).findFirst()
                 .orElseThrow(PerformanceAccess::denied);
         var doc = store.get(scope.companyId(), "kpi_template", roleId);
@@ -1234,7 +1551,7 @@ class PerformanceService {
     @Transactional
     ObjectNode saveKpiTemplate(Authentication auth, String roleId, long revision, JsonNode payload) {
         var scope = access.scope(auth);
-        require(scope.hr() || hasReports(scope));
+        require(scope.hr() || scope.selfAssign() || hasReports(scope));
         RoleOption option = roleOptions(scope).stream().filter(r -> r.id().equals(roleId)).findFirst()
                 .orElseThrow(PerformanceAccess::denied);
         var existing = store.get(scope.companyId(), "kpi_template", roleId);
@@ -1705,6 +2022,91 @@ class PerformanceService {
         return null;
     }
 
+    private void carryForwardKpisToNextCycle(ObjectNode cycles, String fromCycleId, JsonNode cycleSettings,
+                                             JsonNode snapItems, boolean customWeights, Set<String> carryForwardIds, long actor) {
+        LocalDate curStart = date(cycleSettings, "start");
+        String freq = cycleSettings.path("frequency").asText("QUARTERLY");
+        int stepMonths = "HALF_YEARLY".equalsIgnoreCase(freq) ? 6 : 3;
+        LocalDate nextStart = curStart.plusMonths(stepMonths);
+        LocalDate nextEnd = nextStart.plusMonths(stepMonths).minusDays(1);
+        LocalDate nextReviewDate = nextEnd.minusDays(3);
+        LocalDate nextReviewEnd = nextEnd;
+
+        String nextCycleId = nextStart.toString();
+        for (var entry : cycles.properties()) {
+            String s = entry.getValue().path("settings").path("start").asText("");
+            if (nextStart.toString().equals(s)) {
+                nextCycleId = entry.getKey();
+                break;
+            }
+        }
+        ObjectNode nextCycle = child(cycles, nextCycleId);
+        if (!nextCycle.has("settings") || !nextCycle.path("settings").isObject()) {
+            ObjectNode nextSettings = cycleSettings.deepCopy();
+            nextSettings.put("id", nextCycleId)
+                    .put("start", nextStart.toString())
+                    .put("end", nextEnd.toString())
+                    .put("reviewDate", nextReviewDate.toString())
+                    .put("reviewEndDate", nextReviewEnd.toString());
+            nextCycle.set("settings", nextSettings);
+        }
+
+        boolean hasApproved = !approved(nextCycle).isMissingNode();
+        boolean hasDraft = nextCycle.has("draft") && nextCycle.path("draft").isObject();
+
+        ObjectNode content = object().put("custom", false);
+        ArrayNode carriedCopies = content.putArray("items");
+        Set<String> existingCarriedIds = new HashSet<>();
+        if (hasApproved) {
+            for (JsonNode ex : approved(nextCycle).path("items")) {
+                String orig = ex.path("carriedFromKpiId").asText("");
+                if (!orig.isEmpty()) existingCarriedIds.add(orig);
+            }
+        }
+        if (hasDraft) {
+            for (JsonNode ex : nextCycle.path("draft").path("items")) {
+                String orig = ex.path("carriedFromKpiId").asText("");
+                if (!orig.isEmpty()) existingCarriedIds.add(orig);
+            }
+        }
+        for (JsonNode item : snapItems) {
+            String origId = item.path("id").asText("");
+            if (!carryForwardIds.contains(origId) || existingCarriedIds.contains(origId)) continue;
+            ObjectNode copy = object()
+                    .put("id", uid())
+                    .put("description", item.path("description").asText(""))
+                    .put("target", item.path("target").asText(""))
+                    .put("startDate", nextStart.toString())
+                    .put("deadline", nextEnd.toString())
+                    .put("carriedFromCycleId", fromCycleId)
+                    .put("carriedFromKpiId", origId);
+            if (customWeights && item.has("weight")) {
+                copy.put("weight", item.path("weight").asDouble());
+            }
+            carriedCopies.add(copy);
+        }
+        if (carriedCopies.isEmpty()) return;
+
+        if (!hasApproved && !hasDraft) {
+            // Auto-publish directly into next cycle so unresolved KPIs open immediately in Q2
+            publishKpis(nextCycle, content, actor);
+            nextCycle.put("status", "APPROVED");
+            array(nextCycle, "approvalEvents").add(event(actor).put("action", "APPROVED")
+                    .put("source", "CARRY_FORWARD").put("version", approved(nextCycle).path("version").asInt()));
+        } else {
+            ObjectNode nextDraft = child(nextCycle, "draft");
+            if (!nextDraft.has("custom")) nextDraft.put("custom", customWeights);
+            ArrayNode draftItems = nextDraft.has("items") && nextDraft.get("items").isArray()
+                    ? (ArrayNode) nextDraft.get("items")
+                    : nextDraft.putArray("items");
+            carriedCopies.forEach(draftItems::add);
+            String nextStatus = nextCycle.path("status").asText("");
+            if (nextStatus.isBlank() || "NOT_ASSIGNED".equals(nextStatus)) {
+                nextCycle.put("status", "DRAFT");
+            }
+        }
+    }
+
     private static void require(boolean allowed) { if (!allowed) throw PerformanceAccess.denied(); }
 
     private void notifyHr(PerformanceAccess.Scope scope, String title, String message, long employeeId) {
@@ -1730,5 +2132,124 @@ class PerformanceService {
     private void notifyUser(long userId, PerformanceAccess.Scope scope, String title, String message, long id) {
         if (userId > 0) notifications.send(userId, title, message, Notification.NotificationType.GENERAL,
                 "SMART_PERFORMANCE", id, scope.company());
+    }
+
+    private static List<ObjectNode> buildYearCycles(int year, String freq, JsonNode settings, LocalDate today) {
+        List<ObjectNode> list = new ArrayList<>();
+        String activeId = settings.path("id").asText();
+        LocalDate activeStart = date(settings, "start");
+        LocalDate activeEnd = date(settings, "end");
+        LocalDate anchor = activeStart != null ? activeStart : LocalDate.of(year, 1, 1);
+
+        if ("ANNUAL".equalsIgnoreCase(freq)) {
+            LocalDate end = activeEnd != null ? activeEnd : anchor.plusYears(1).minusDays(1);
+            list.add(object().put("id", activeId).put("shortLabel", "FY").put("label", "Annual " + anchor.getYear())
+                    .put("start", anchor.toString())
+                    .put("end", end.toString())
+                    .put("state", "CURRENT").put("annual", true));
+            return list;
+        }
+
+        int stepMonths = "HALF_YEARLY".equalsIgnoreCase(freq) ? 6 : 3;
+        int count = "HALF_YEARLY".equalsIgnoreCase(freq) ? 2 : 4;
+        String prefix = "HALF_YEARLY".equalsIgnoreCase(freq) ? "H" : "Q";
+        // Find the start of the cycle-year containing the anchor (anchor itself is Q1/H1 if it's the configured start)
+        LocalDate yearStart = anchor;
+        var fmt = java.time.format.DateTimeFormatter.ofPattern("MMM", Locale.ENGLISH);
+
+        for (int i = 0; i < count; i++) {
+            LocalDate s = yearStart.plusMonths((long) i * stepMonths);
+            LocalDate e = s.plusMonths(stepMonths).minusDays(1);
+            boolean isCur = activeStart != null && !activeStart.isAfter(e) && !activeEnd.isBefore(s);
+            LocalDate rs = isCur ? activeStart : s;
+            LocalDate re = isCur && activeEnd != null ? activeEnd : e;
+            String id = isCur ? activeId : s.toString();
+            String state = isCur ? "CURRENT" : (today.isAfter(re) ? "DONE" : "FUTURE");
+            String shortLabel = prefix + (i + 1);
+            String label = shortLabel + " " + rs.getYear() + " (" + rs.format(fmt) + "–" + re.format(fmt) + ")";
+            list.add(object().put("id", id).put("shortLabel", shortLabel).put("label", label)
+                    .put("start", rs.toString())
+                    .put("end", re.toString())
+                    .put("state", state).put("annual", false));
+        }
+
+        LocalDate annualEnd = yearStart.plusYears(1).minusDays(1);
+        list.add(object().put("id", "ANNUAL_" + yearStart.getYear())
+                .put("shortLabel", "Annual")
+                .put("label", "Annual " + yearStart.getYear() + " (" + yearStart.format(fmt) + "–" + annualEnd.format(fmt) + ")")
+                .put("start", yearStart.toString())
+                .put("end", annualEnd.toString())
+                .put("state", today.isAfter(annualEnd) ? "DONE" : "FUTURE")
+                .put("annual", true));
+        return list;
+    }
+
+    @Transactional
+    ObjectNode sendReminder(Authentication auth, long employeeId, String target, String customMessage) {
+        var scope = access.scope(auth);
+        var right = access.record(scope, employeeId);
+        require(right.edit());
+        Employee recipient = "MANAGER".equalsIgnoreCase(target) ? right.manager() : right.employee();
+        if (recipient == null) throw invalid("No " + target.toLowerCase() + " assigned to send a reminder to.");
+        String msg = (customMessage != null && !customMessage.isBlank())
+                ? customMessage.trim()
+                : ("MANAGER".equalsIgnoreCase(target)
+                    ? "Reminder: Please complete the pending performance review for " + name(right.employee()) + "."
+                    : "Reminder: Please review and accept/acknowledge your pending KPIs or performance review.");
+        notify(recipient, scope, "Performance action reminder", msg, employeeId);
+        return object().put("sent", true).put("recipient", name(recipient));
+    }
+
+    @Transactional
+    public Object getSelfAssignSettings(Authentication auth) {
+        var scope = access.scope(auth);
+        if (!scope.hr()) throw PerformanceAccess.denied();
+        var doc = store.get(scope.companyId(), "settings", "self-assign");
+        var cfg = doc.data();
+        boolean enabled = !cfg.has("enabled") || cfg.path("enabled").asBoolean(true);
+        boolean allowHigherRoles = !cfg.has("allowHigherRoles") || cfg.path("allowHigherRoles").asBoolean(true);
+        List<Long> posIds = new ArrayList<>();
+        if (cfg.path("positionIds").isArray()) {
+            for (var n : cfg.path("positionIds")) {
+                if (n.isIntegralNumber()) posIds.add(n.asLong());
+            }
+        }
+        List<Map<String, Object>> available = positions.findByCompanyId(scope.companyId()).stream()
+                .filter(JobPosition::isActive)
+                .sorted(Comparator.comparing(JobPosition::getName, String.CASE_INSENSITIVE_ORDER))
+                .map(p -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("id", p.getId());
+                    m.put("name", p.getName());
+                    m.put("department", p.getDepartment() != null ? p.getDepartment().getName() : "");
+                    return m;
+                })
+                .toList();
+        Map<String, Object> out = new LinkedHashMap<>();
+        out.put("enabled", enabled);
+        out.put("allowHigherRoles", allowHigherRoles);
+        out.put("positionIds", posIds);
+        out.put("availablePositions", available);
+        return out;
+    }
+
+    @Transactional
+    public Object saveSelfAssignSettings(Authentication auth, JsonNode body) {
+        var scope = access.scope(auth);
+        if (!scope.hr()) throw PerformanceAccess.denied();
+        var doc = store.get(scope.companyId(), "settings", "self-assign");
+        boolean enabled = body.path("enabled").asBoolean(true);
+        boolean allowHigherRoles = body.path("allowHigherRoles").asBoolean(true);
+        ObjectNode next = object()
+                .put("enabled", enabled)
+                .put("allowHigherRoles", allowHigherRoles);
+        var arr = next.putArray("positionIds");
+        if (body.path("positionIds").isArray()) {
+            for (var n : body.path("positionIds")) {
+                if (n.isIntegralNumber()) arr.add(n.asLong());
+            }
+        }
+        store.save(scope.companyId(), "settings", "self-assign", doc.revision(), next);
+        return getSelfAssignSettings(auth);
     }
 }

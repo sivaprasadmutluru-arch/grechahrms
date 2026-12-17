@@ -394,7 +394,7 @@ export function PerformanceLibrary() {
   const selected = shown.find(role => role.id === roleId)
   const visibleEmployees = previewEmployees.filter(employee => `${employee.name} ${employee.employeeCode || ''} ${employee.designation || ''} ${employee.department || ''}`.toLowerCase().includes(employeeSearch.trim().toLowerCase()))
     .sort((left, right) => Number(left.jdStatus === 'NOT_ASSIGNED') - Number(right.jdStatus === 'NOT_ASSIGNED') || left.name.localeCompare(right.name))
-  const canAssignToEmployee = employee => !employee.own && (overview.data?.hr || employee.editor)
+  const canAssignToEmployee = employee => employee.editor || (!employee.own && overview.data?.hr)
   const assignedEmployees = employees.filter(employee => employee.roleId === selected?.id)
   const eligibleEmployees = assignedEmployees.filter(canAssignToEmployee)
   const selectedPublished = latest(selected?.document)
@@ -1025,17 +1025,14 @@ export function PerformanceSettings() {
     <div className="mx-auto max-w-[1440px] space-y-5">
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <BackToPerformance />
-            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#2563EB]">
-              Performance / Settings
-            </p>
-          </div>
-          <h1 className="mt-2 text-2xl font-bold tracking-tight text-[#0F172A] sm:text-[26px]">
+          <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-[#6854E8]">
+            Performance / Settings
+          </p>
+          <h1 className="mt-0.5 text-2xl font-bold tracking-tight text-[#0F172A]">
             Performance Settings
           </h1>
-          <p className="mt-1 text-xs text-[#64748B]">
-            Configure your company’s performance cycle, progress check-in frequency, and rating scale.
+          <p className="mt-0.5 text-xs text-[#64748B]">
+            Configure cycles, HR review window, progress statuses, rating scale, and self-assignment.
           </p>
         </div>
       </header>
@@ -1062,9 +1059,24 @@ const PROGRESS_TONE_OPTIONS = [
   ['slate', 'Gray'],
 ]
 
+function addIsoDays(iso, days) {
+  if (!iso) return ''
+  const [y, m, d] = String(iso).slice(0, 10).split('-').map(Number)
+  if (!y || !m || !d) return ''
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10)
+}
+
 export function SettingsForm({ data, onSuccess }) {
   const [values, setValues] = useState(() => ({
     ...data.settings,
+    reviewDate: data.settings?.reviewDate || addIsoDays(data.settings?.end, -3),
+    reviewEndDate: data.settings?.reviewEndDate || data.settings?.end || addIsoDays(data.settings?.reviewDate, 3),
+    reviewApprovalMode: data.settings?.reviewApprovalMode || 'OVERALL',
+    progressUpdateMode: data.settings?.progressUpdateMode || 'EMPLOYEE_AND_MANAGER',
+    carryForwardUnresolvedKpis: Boolean(data.settings?.carryForwardUnresolvedKpis),
+    enableRatings: data.settings?.enableRatings !== false,
+    employeeAcceptDays: data.settings?.employeeAcceptDays ?? 3,
+    employeeAckDays: data.settings?.employeeAckDays ?? 3,
     showProgressPercentage: data.settings?.showProgressPercentage !== false,
     progressStatuses: Array.isArray(data.settings?.progressStatuses) && data.settings.progressStatuses.length
       ? data.settings.progressStatuses
@@ -1072,17 +1084,27 @@ export function SettingsForm({ data, onSuccess }) {
   }))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const [activeTab, setActiveTab] = useState('cycles')
   const [statusDraft, setStatusDraft] = useState(null)
   const [statusError, setStatusError] = useState('')
   const [statusAdded, setStatusAdded] = useState('')
-  const setValue = (key, value) => setValues(current => ({ ...current, [key]: value }))
+  const setValue = (key, value) => setValues(current => {
+    const next = { ...current, [key]: value }
+    if (key === 'end' && value) {
+      next.reviewDate = addIsoDays(value, -3)
+      next.reviewEndDate = value
+    } else if (key === 'reviewDate' && value && (!current.reviewEndDate || current.reviewEndDate < value)) {
+      next.reviewEndDate = addIsoDays(value, 3)
+    }
+    return next
+  })
   const setFrequency = frequency => setValues(current => {
     if (!current.start) return { ...current, frequency }
     const [year, month, day] = current.start.split('-').map(Number)
     const months = { QUARTERLY: 3, HALF_YEARLY: 6, ANNUAL: 12 }[frequency]
     const lastDay = new Date(Date.UTC(year, month + months, 0)).getUTCDate()
     const end = new Date(Date.UTC(year, month - 1 + months, Math.min(day, lastDay) - 1)).toISOString().slice(0, 10)
-    return { ...current, frequency, end, reviewDate: end }
+    return { ...current, frequency, end, reviewDate: addIsoDays(end, -3), reviewEndDate: end }
   })
   const setScale = (index, key, value) => setValues(current => ({
     ...current, scale: current.scale.map((entry, at) => at === index ? { ...entry, [key]: value } : entry),
@@ -1134,30 +1156,184 @@ export function SettingsForm({ data, onSuccess }) {
     }
   }
 
+  const SETTINGS_TABS = [
+    { id: 'cycles', label: 'Cycles & Dates' },
+    { id: 'progress', label: 'Progress & Statuses' },
+    { id: 'review', label: 'Review & Carry-Forward' },
+    { id: 'ratings', label: 'Rating Scale (1–3)' },
+    { id: 'self-assign', label: 'Self-Assign (JD & KPIs)' },
+  ]
+
   return (
     <>
     <form onSubmit={save} className={`${panel} max-w-5xl space-y-6 p-4 sm:p-6`}>
-      <LoadState error={error} />
-      <fieldset className="grid gap-4 sm:grid-cols-2">
-        <legend className="mb-3 text-sm font-bold text-[#0F172A]">KPI progress updates</legend>
-        <p className="text-sm text-[#64748B] sm:col-span-2">Employees update progress and comments. The reporting manager records a check-in at the frequency below; employee updates do not clear the manager’s due date.</p>
-        <Field label="Manager check-in frequency"><select className={control} value={values.monitoring} onChange={e => setValue('monitoring', e.target.value)}>
-          <option value="MONTHLY">Monthly</option><option value="QUARTERLY">Quarterly</option>
-        </select></Field>
-      </fieldset>
-      <fieldset className="grid gap-4 border-t border-[#F1F5F9] pt-5 sm:grid-cols-2">
-        <legend className="mb-3 text-sm font-bold text-[#0F172A]">Employee performance review</legend>
-        <p className="text-sm text-[#64748B] sm:col-span-2">The reporting manager rates KPIs and adds review comments. HR then approves and shares the review for employee acknowledgement.</p>
-        <Field label="Performance review cycle"><select className={control} value={values.frequency} onChange={e => setFrequency(e.target.value)}>
-          <option value="QUARTERLY">Quarterly</option><option value="HALF_YEARLY">Half-yearly</option><option value="ANNUAL">Annual</option>
-        </select></Field>
-        {[['start', 'Cycle starts'], ['end', 'Cycle ends'], ['reviewDate', 'Review opens on']].map(([key, label]) => (
-          <Field key={key} label={label}><input type="date" required className={control} value={values[key]} onChange={e => setValue(key, e.target.value)} /></Field>
+      <div className="flex flex-wrap gap-1.5 border-b border-[#E2E8F0] pb-3" role="tablist" aria-label="Performance settings sections">
+        {SETTINGS_TABS.map(tab => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors ${
+              activeTab === tab.id
+                ? 'bg-[#6854E8] text-white shadow-xs'
+                : 'bg-[#F8FAFC] text-[#475569] hover:bg-[#EDE9FE] hover:text-[#6854E8]'
+            }`}
+          >
+            {tab.label}
+          </button>
         ))}
-        <p className="text-xs text-[#64748B] sm:col-span-2">The review date defaults to the cycle end and can be changed here. A KPI deadline is its target completion date; marking a KPI completed does not open a review.</p>
-      </fieldset>
+      </div>
+      <LoadState error={error} />
+      {activeTab === 'progress' && (
+        <fieldset className="grid gap-4 sm:grid-cols-2">
+          <legend className="mb-3 text-sm font-bold text-[#0F172A]">KPI progress updates</legend>
+          <p className="text-sm text-[#64748B] sm:col-span-2">Employees update progress and comments. The reporting manager records a check-in at the frequency below; employee updates do not clear the manager’s due date.</p>
+          <Field label="Reporting manager check-in frequency"><select className={control} value={values.monitoring} onChange={e => setValue('monitoring', e.target.value)}>
+            <option value="MONTHLY">Monthly</option><option value="QUARTERLY">Quarterly</option>
+          </select></Field>
+          <Field label="Who updates KPI progress"><select className={control} value={values.progressUpdateMode || 'EMPLOYEE_AND_MANAGER'} onChange={e => setValue('progressUpdateMode', e.target.value)}>
+            <option value="EMPLOYEE_AND_MANAGER">Employee updates, reporting manager confirms</option>
+            <option value="MANAGER_ONLY">Reporting manager only</option>
+          </select></Field>
+        </fieldset>
+      )}
+      {activeTab === 'cycles' && (
+        <fieldset className="grid gap-4 sm:grid-cols-2">
+          <legend className="mb-3 text-sm font-bold text-[#0F172A]">Cycle schedule &amp; deadlines</legend>
+          <p className="text-sm text-[#64748B] sm:col-span-2">Reporting managers can monitor KPIs, add comments, and submit ratings at any time during the cycle. HR reviews, approves, and shares the final review during the customizable HR review window below.</p>
+          <Field label="Performance review cycle"><select className={control} value={values.frequency} onChange={e => setFrequency(e.target.value)}>
+            <option value="QUARTERLY">Quarterly</option><option value="HALF_YEARLY">Half-yearly</option><option value="ANNUAL">Annual</option>
+          </select></Field>
+          {[['start', 'Cycle starts'], ['end', 'Cycle ends'], ['reviewDate', 'HR review opens on'], ['reviewEndDate', 'HR review closes on (deadline)']].map(([key, label]) => (
+            <Field key={key} label={label}><input type="date" required className={control} value={values[key] || ''} onChange={e => setValue(key, e.target.value)} /></Field>
+          ))}
+          {values.reviewDate && (() => {
+            const hrClose = values.reviewEndDate || values.end || addIsoDays(values.reviewDate, 3)
+            const fmtDay = iso => {
+              if (!iso) return ''
+              const [yy, mm, dd] = iso.split('-').map(Number)
+              return new Date(Date.UTC(yy, mm - 1, dd)).toLocaleDateString('en-US', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+            }
+            return (
+              <div className="sm:col-span-2 rounded-xl border border-[#CBD5E1] bg-[#F8FAFC] px-3.5 py-2.5 text-xs text-[#334155]">
+                <span className="font-semibold text-[#0F172A]">HR Review Window: </span>
+                <span className="font-semibold text-[#6854E8]">{fmtDay(values.reviewDate)} – {fmtDay(hrClose)}</span>
+                <span> · HR reviews and finalizes KPIs during these dates before the next cycle starts.</span>
+              </div>
+            )
+          })()}
+          {values.start && (() => {
+            const [y, m, d] = values.start.split('-').map(Number)
+            if (!y || !m || !d) return null
+            const step = values.frequency === 'HALF_YEARLY' ? 6 : values.frequency === 'ANNUAL' ? 12 : 3
+            const count = values.frequency === 'HALF_YEARLY' ? 2 : values.frequency === 'ANNUAL' ? 1 : 4
+            const prefix = values.frequency === 'HALF_YEARLY' ? 'H' : values.frequency === 'ANNUAL' ? 'Annual' : 'Q'
+            const fmt = dt => dt.toLocaleDateString('en-US', { month: 'short', year: 'numeric', timeZone: 'UTC' })
+            const parts = Array.from({ length: count }, (_, i) => {
+              const s = new Date(Date.UTC(y, m - 1 + i * step, d))
+              const e = new Date(Date.UTC(y, m - 1 + (i + 1) * step, d - 1))
+              return `${prefix === 'Annual' ? 'Annual' : `${prefix}${i + 1}`} (${fmt(s)} – ${fmt(e)})`
+            })
+            return (
+              <div className="sm:col-span-2 rounded-xl border border-[#6854E8]/20 bg-[#6854E8]/[0.04] px-3.5 py-2.5 text-xs text-[#334155]">
+                <span className="font-semibold text-[#6854E8]">Cycle schedule from your start date: </span>
+                {parts.join(' · ')}
+              </div>
+            )
+          })()}
+          <p className="text-xs text-[#64748B] sm:col-span-2">The HR review window defaults to the last 4 days of the cycle (e.g. Dec 28 – Dec 31) so HR can finalize reviews before the next cycle begins. Both HR review dates can be adjusted here. A KPI deadline is its target completion date; marking a KPI completed does not open a review.</p>
+          <Field label="Employee KPI acceptance deadline (days)">
+            <input
+              type="number"
+              min="1"
+              max="30"
+              className={control}
+              value={values.employeeAcceptDays ?? 3}
+              onChange={e => setValue('employeeAcceptDays', Math.max(1, Math.min(30, Number(e.target.value) || 3)))}
+            />
+          </Field>
+          <Field label="Employee review acknowledgement deadline (days)">
+            <input
+              type="number"
+              min="1"
+              max="30"
+              className={control}
+              value={values.employeeAckDays ?? 3}
+              onChange={e => setValue('employeeAckDays', Math.max(1, Math.min(30, Number(e.target.value) || 3)))}
+            />
+          </Field>
+        </fieldset>
+      )}
+      {activeTab === 'review' && (
+        <fieldset className="grid gap-4 sm:grid-cols-2">
+          <legend className="mb-3 text-sm font-bold text-[#0F172A]">Review approval &amp; carry-forward</legend>
+          <div className="sm:col-span-2 space-y-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
+            <p className="text-sm font-semibold text-[#0F172A]">HR review approval mode</p>
+            <p className="text-xs text-[#64748B]">Choose whether HR approves the entire review at once or approves each KPI individually before sharing.</p>
+            <div className="mt-2 grid gap-2.5 sm:grid-cols-2">
+              {[
+                { value: 'OVERALL', title: 'Overall review approval', desc: 'HR approves all KPIs together in one final step.' },
+                { value: 'INDIVIDUAL', title: 'Individual KPI approval', desc: 'HR approves or requests changes on each KPI before releasing the review.' },
+              ].map(opt => (
+                <label
+                  key={opt.value}
+                  className={`flex cursor-pointer items-start gap-2.5 rounded-lg border p-3 transition-colors ${
+                    (values.reviewApprovalMode || 'OVERALL') === opt.value
+                      ? 'border-[#6854E8] bg-[#6854E8]/[0.06]'
+                      : 'border-[#CBD5E1] bg-white hover:border-[#94A3B8]'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="reviewApprovalMode"
+                    value={opt.value}
+                    checked={(values.reviewApprovalMode || 'OVERALL') === opt.value}
+                    onChange={() => setValue('reviewApprovalMode', opt.value)}
+                    className="mt-0.5 h-4 w-4 text-[#6854E8] focus:ring-[#6854E8]"
+                  />
+                  <span>
+                    <span className="block text-sm font-semibold text-[#0F172A]">{opt.title}</span>
+                    <span className="block text-xs text-[#64748B]">{opt.desc}</span>
+                  </span>
+                </label>
+              ))}
+            </div>
+          </div>
+          <label className="sm:col-span-2 flex cursor-pointer items-start gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 hover:border-[#CBD5E1]">
+            <input
+              type="checkbox"
+              checked={Boolean(values.carryForwardUnresolvedKpis)}
+              onChange={e => setValue('carryForwardUnresolvedKpis', e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-[#CBD5E1] text-[#6854E8] focus:ring-[#6854E8]"
+            />
+            <span>
+              <span className="block text-sm font-semibold text-[#0F172A]">Carry forward not completed KPIs to next cycle</span>
+              <span className="block text-xs text-[#64748B]">
+                When enabled, HR can mark KPIs as <strong className="font-semibold text-[#334155]">Not completed</strong> during review so they automatically open in the next cycle (e.g. Q1 → Q2).
+              </span>
+            </span>
+          </label>
+          <label className="sm:col-span-2 flex cursor-pointer items-start gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 hover:border-[#CBD5E1]">
+            <input
+              type="checkbox"
+              checked={values.enableRatings !== false}
+              onChange={e => setValue('enableRatings', e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-[#CBD5E1] text-[#6854E8] focus:ring-[#6854E8]"
+            />
+            <span>
+              <span className="block text-sm font-semibold text-[#0F172A]">Use 1–3 performance ratings</span>
+              <span className="block text-xs text-[#64748B]">
+                When enabled, reporting managers and HR rate KPIs on the 1–3 scale. Turn off to keep reviews focused purely on <strong className="font-semibold text-[#334155]">Completed / Failed</strong> outcomes and comments.
+              </span>
+            </span>
+          </label>
+        </fieldset>
+      )}
 
       {/* Company-Level KPI Progress Tracking & Statuses */}
+      {activeTab === 'progress' && (
       <fieldset className="space-y-4 border-t border-[#F1F5F9] pt-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
@@ -1301,10 +1477,17 @@ export function SettingsForm({ data, onSuccess }) {
           </div>
         </div>
       </fieldset>
+      )}
 
-      <fieldset className="space-y-3 border-t border-[#F1F5F9] pt-5">
+      {activeTab === 'ratings' && (
+      <fieldset className="space-y-3">
         <legend className="text-sm font-bold text-[#0F172A]">Performance review ratings (1–3)</legend>
         <p className="text-sm text-[#64748B]">Used by the reporting manager during the performance review and by HR for the final rating. These ratings are separate from KPI completion percentages.</p>
+        {values.enableRatings === false && (
+          <p className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs font-medium text-amber-900">
+            1–3 ratings are currently turned off in the <strong>Review &amp; Carry-Forward</strong> tab. Enable <strong>Use 1–3 performance ratings</strong> there if you want managers and HR to rate on this scale.
+          </p>
+        )}
         {values.scale.map((entry, index) => (
           <div key={entry.value} className="grid gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5 sm:grid-cols-[2.25rem_minmax(0,1fr)_minmax(0,2fr)]">
             <span className="mt-1 grid size-8 place-items-center rounded-xl bg-[#EFF6FF] text-xs font-bold text-[#1D4ED8] ring-1 ring-[#BFDBFE]">{entry.value}</span>
@@ -1313,7 +1496,11 @@ export function SettingsForm({ data, onSuccess }) {
           </div>
         ))}
       </fieldset>
-      <div className="flex justify-end"><Button type="submit" loading={saving}>Save settings</Button></div>
+      )}
+      {activeTab === 'self-assign' && <SelfAssignSettingsTab />}
+      {activeTab !== 'self-assign' && (
+        <div className="flex justify-end border-t border-[#F1F5F9] pt-4"><Button type="submit" loading={saving}>Save settings</Button></div>
+      )}
     </form>
     <Modal open={Boolean(statusDraft)} onClose={() => setStatusDraft(null)} variant="drawer" size="md"
       title="Add progress status" subtitle="Configure a status for employee KPI updates."
@@ -1337,5 +1524,159 @@ export function SettingsForm({ data, onSuccess }) {
       </div>}
     </Modal>
     </>
+  )
+}
+
+function SelfAssignSettingsTab() {
+  const [cfg, setCfg] = useState({ enabled: true, allowHigherRoles: true, positionIds: [], availablePositions: [] })
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [err, setErr] = useState('')
+
+  useEffect(() => {
+    let active = true
+    api.get(`${base}/self-assign-settings`)
+      .then(res => { if (active && res.data) setCfg(res.data) })
+      .catch(e => { if (active) setErr(apiError(e, 'Could not load self-assign settings.')) })
+      .finally(() => { if (active) setLoading(false) })
+    return () => { active = false }
+  }, [])
+
+  async function saveSelfAssign() {
+    setSaving(true)
+    setErr('')
+    try {
+      const res = await api.put(`${base}/self-assign-settings`, {
+        enabled: cfg.enabled,
+        allowHigherRoles: cfg.allowHigherRoles,
+        positionIds: cfg.positionIds || [],
+      })
+      if (res.data) setCfg(res.data)
+      toast.success('Self-assign settings saved.')
+    } catch (e) {
+      setErr(apiError(e, 'Could not save self-assign settings.'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  if (loading) return <p className="py-6 text-sm text-[#64748B]">Loading self-assign settings…</p>
+
+  const positions = cfg.availablePositions || []
+  const togglePos = id => setCfg(cur => {
+    const set = new Set(cur.positionIds || [])
+    if (set.has(id)) set.delete(id)
+    else set.add(id)
+    return { ...cur, positionIds: [...set] }
+  })
+
+  return (
+    <fieldset className="space-y-5">
+      <div>
+        <legend className="text-sm font-bold text-[#0F172A]">JD &amp; KPI self-assignment</legend>
+        <p className="mt-1 text-xs text-[#64748B]">
+          Choose whether higher positions and specific job positions can assign JDs and KPIs to themselves.
+        </p>
+      </div>
+      <LoadState error={err} />
+
+      <div className="flex items-center justify-between gap-4 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
+        <div>
+          <span className="text-sm font-semibold text-[#0F172A]">Allow self-assignment</span>
+          <p className="text-xs text-[#64748B]">Enable employees in permitted positions to assign their own JD and KPIs.</p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={Boolean(cfg.enabled)}
+          onClick={() => setCfg(s => ({ ...s, enabled: !s.enabled }))}
+          className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+            cfg.enabled ? 'bg-[#6854E8]' : 'bg-gray-300'
+          }`}
+        >
+          <span
+            className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+              cfg.enabled ? 'translate-x-5' : 'translate-x-0.5'
+            }`}
+          />
+        </button>
+      </div>
+
+      <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-4">
+        <input
+          type="checkbox"
+          disabled={!cfg.enabled}
+          checked={Boolean(cfg.allowHigherRoles)}
+          onChange={e => setCfg(s => ({ ...s, allowHigherRoles: e.target.checked }))}
+          className="mt-0.5 h-4 w-4 rounded border-[#CBD5E1] text-[#6854E8] focus:ring-[#6854E8] disabled:opacity-50"
+        />
+        <span>
+          <span className="block text-sm font-semibold text-[#0F172A]">Automatically include higher positions &amp; department heads</span>
+          <span className="block text-xs text-[#64748B]">
+            Includes CEO, CTO, CFO, COO, Director, Head of Department, VP, Partner, HR/Admin, and reporting managers.
+          </span>
+        </span>
+      </label>
+
+      <div className="space-y-2">
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-semibold text-[#0F172A]">Enable for specific job positions</span>
+          {positions.length > 0 && (
+            <div className="flex items-center gap-3 text-xs">
+              <button
+                type="button"
+                disabled={!cfg.enabled}
+                onClick={() => setCfg(s => ({ ...s, positionIds: positions.map(p => p.id) }))}
+                className="font-semibold text-[#6854E8] hover:underline disabled:opacity-40"
+              >
+                Select all
+              </button>
+              <button
+                type="button"
+                disabled={!cfg.enabled}
+                onClick={() => setCfg(s => ({ ...s, positionIds: [] }))}
+                className="font-medium text-[#64748B] hover:underline disabled:opacity-40"
+              >
+                Clear
+              </button>
+            </div>
+          )}
+        </div>
+        {positions.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-[#CBD5E1] px-4 py-3 text-xs text-[#64748B]">
+            No active job positions found for this company.
+          </p>
+        ) : (
+          <div className="grid max-h-60 gap-2 overflow-y-auto rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3 sm:grid-cols-2 lg:grid-cols-3">
+            {positions.map(pos => {
+              const checked = (cfg.positionIds || []).includes(pos.id)
+              return (
+                <label
+                  key={pos.id}
+                  className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-xs transition-colors ${
+                    checked ? 'border-[#6854E8] bg-white text-[#0F172A]' : 'border-[#E2E8F0] bg-white/70 text-[#475569]'
+                  } ${!cfg.enabled ? 'opacity-50' : ''}`}
+                >
+                  <input
+                    type="checkbox"
+                    disabled={!cfg.enabled}
+                    checked={checked}
+                    onChange={() => togglePos(pos.id)}
+                    className="h-3.5 w-3.5 rounded border-[#CBD5E1] text-[#6854E8]"
+                  />
+                  <span className="min-w-0 truncate font-medium">
+                    {pos.name}{pos.department ? ` · ${pos.department}` : ''}
+                  </span>
+                </label>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      <div className="flex justify-end border-t border-[#F1F5F9] pt-4">
+        <Button type="button" loading={saving} onClick={saveSelfAssign}>Save self-assign settings</Button>
+      </div>
+    </fieldset>
   )
 }

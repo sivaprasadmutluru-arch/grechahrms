@@ -132,6 +132,7 @@ const OrgChartPage            = lazy(() => import('./features/employees/OrgChart
 const ESSPage                 = lazy(() => import('./features/ess/ESSPage'))
 const MailAutomationPage      = lazy(() => import('./features/mail-automation/MailAutomationPage'))
 const PlatformMonitorPage     = lazy(() => import('./features/platform/PlatformMonitorPage'))
+const TeamMoodPage            = lazy(() => import('./features/dashboard/TeamMoodPage'))
 
 function PreviousPerformanceLink() {
   const [params] = useSearchParams()
@@ -294,6 +295,7 @@ export default function App() {
           <Route path="announcements"            element={<AnnouncementsPage />} />
           <Route path="settings/approval-conditions" element={<ProtectedRoute roles={['PLATFORM_SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER']} element={<ApprovalConditionsPage />} />} />
           <Route path="notifications"            element={<NotificationsPage />} />
+          <Route path="team-mood"                element={<ProtectedRoute roles={['PLATFORM_SUPER_ADMIN', 'SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER']} element={<TeamMoodPage />} />} />
           <Route path="companies/email-templates" element={<ProtectedRoute roles={['PLATFORM_SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN']} element={<EmailTemplatesPage />} />} />
           <Route path="companies/email-logs"      element={<ProtectedRoute roles={['PLATFORM_SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN']} element={<EmailLogsPage />} />} />
           <Route path="companies/settings"        element={<ProtectedRoute roles={['PLATFORM_SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN']} element={<CompanySettingsPage />} />} />

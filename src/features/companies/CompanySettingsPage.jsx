@@ -19,7 +19,21 @@ import useAuth from '../../hooks/useAuth'
 import useCurrency from '../../hooks/useCurrency'
 import api from '../../services/api'
 
-const TABS = ['Email Config', 'Tags', 'Penalty Accounts', 'Currency', 'Module Visibility']
+const TABS = ['Email Config', 'Tags', 'Penalty Accounts', 'Currency', 'Module Visibility', 'Team Mood', 'Performance']
+const MOOD_FREQ_OPTIONS = [
+  { value: 'DAILY', label: 'Daily' },
+  { value: 'WEEKLY', label: 'Weekly' },
+  { value: 'MONTHLY', label: 'Monthly' },
+  { value: 'QUARTERLY', label: 'Quarterly' },
+  { value: 'BIANNUALLY', label: 'Bi-annually' },
+  { value: 'ANNUALLY', label: 'Annually' },
+]
+const ENPS_FREQ_OPTIONS = [
+  { value: 'MONTHLY', label: 'Monthly' },
+  { value: 'QUARTERLY', label: 'Quarterly' },
+  { value: 'BIANNUALLY', label: 'Bi-annually' },
+  { value: 'ANNUALLY', label: 'Annually' },
+]
 const DEDUCT_FROM = ['SALARY', 'LEAVE', 'BONUS']
 const OPTIONAL_MODULES = [
   { key: 'payslips', label: 'Payslips', description: 'Employee payslips and salary documents' },
@@ -92,6 +106,22 @@ export default function CompanySettingsPage() {
   const [moduleVisibility, setModuleVisibility] = useState(null)
   const [modulesLoading, setModulesLoading] = useState(false)
   const [modulesSaving, setModulesSaving] = useState(false)
+  const [moodSettings, setMoodSettings] = useState({
+    moodMeterEnabled: true,
+    moodFrequency: 'DAILY',
+    enpsEnabled: false,
+    enpsFrequency: 'QUARTERLY',
+  })
+  const [moodLoading, setMoodLoading] = useState(false)
+  const [moodSaving, setMoodSaving] = useState(false)
+  const [perfSettings, setPerfSettings] = useState({
+    enabled: true,
+    allowHigherRoles: true,
+    positionIds: [],
+    availablePositions: [],
+  })
+  const [perfLoading, setPerfLoading] = useState(false)
+  const [perfSaving, setPerfSaving] = useState(false)
 
   const emailForm = useForm()
   const { register: regTag, handleSubmit: handleTagSubmit, reset: resetTag, formState: { errors: errTag } } = useForm()
@@ -135,6 +165,28 @@ export default function CompanySettingsPage() {
     return () => { active = false }
   }, [tab, companyId])
 
+  useEffect(() => {
+    if (tab !== 'Team Mood' || !companyId) return
+    let active = true
+    setMoodLoading(true)
+    api.get('/mood/settings', { headers: { 'X-Company-Id': companyId } })
+      .then(({ data }) => { if (active && data) setMoodSettings(data) })
+      .catch(err => { if (active) toast.error(err.response?.data?.message || 'Failed to load Team Mood settings') })
+      .finally(() => { if (active) setMoodLoading(false) })
+    return () => { active = false }
+  }, [tab, companyId])
+
+  useEffect(() => {
+    if (tab !== 'Performance' || !companyId) return
+    let active = true
+    setPerfLoading(true)
+    api.get('/smart-performance/self-assign-settings', { headers: { 'X-Company-Id': companyId } })
+      .then(({ data }) => { if (active && data) setPerfSettings(data) })
+      .catch(err => { if (active) toast.error(err.response?.data?.message || 'Failed to load Performance settings') })
+      .finally(() => { if (active) setPerfLoading(false) })
+    return () => { active = false }
+  }, [tab, companyId])
+
   const onSaveEmailConfig = async (data) => {
     try {
       await dispatch(saveEmailConfig({
@@ -172,6 +224,54 @@ export default function CompanySettingsPage() {
       toast.error(err.response?.data?.message || 'Failed to save module visibility')
     } finally {
       setModulesSaving(false)
+    }
+  }
+
+  const onSaveMoodSettings = async () => {
+    if (!companyId) return
+    try {
+      setMoodSaving(true)
+      const { data } = await api.put('/mood/settings', moodSettings, {
+        headers: { 'X-Company-Id': companyId },
+      })
+      setMoodSettings(data)
+      toast.success('Team mood settings saved')
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to save Team mood settings')
+    } finally {
+      setMoodSaving(false)
+    }
+  }
+
+  const togglePerfPosition = (posId) => {
+    setPerfSettings(s => {
+      const exists = (s.positionIds || []).includes(posId)
+      return {
+        ...s,
+        positionIds: exists
+          ? (s.positionIds || []).filter(id => id !== posId)
+          : [...(s.positionIds || []), posId],
+      }
+    })
+  }
+
+  const onSavePerfSettings = async () => {
+    if (!companyId) return
+    try {
+      setPerfSaving(true)
+      const { data } = await api.put('/smart-performance/self-assign-settings', {
+        enabled: perfSettings.enabled,
+        allowHigherRoles: perfSettings.allowHigherRoles,
+        positionIds: perfSettings.positionIds || [],
+      }, {
+        headers: { 'X-Company-Id': companyId },
+      })
+      setPerfSettings(data)
+      toast.success('Performance self-assignment settings saved')
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to save Performance settings')
+    } finally {
+      setPerfSaving(false)
     }
   }
 
@@ -397,6 +497,218 @@ export default function CompanySettingsPage() {
               {modulesSaving ? 'Saving…' : 'Save Module Visibility'}
             </Button>
           </div>
+        </div>
+      )}
+
+      {tab === 'Team Mood' && (
+        <div className="bg-white rounded-xl border border-gray-200 p-6 max-w-md space-y-5 shadow-sm">
+          <div>
+            <h2 className="text-base font-semibold text-gray-900">Team mood settings</h2>
+            <p className="mt-0.5 text-xs text-gray-500">
+              Configure anonymous mood pulse and eNPS survey cadence for this company.
+            </p>
+          </div>
+
+          {moodLoading ? (
+            <p className="text-sm text-gray-500">Loading Team mood settings…</p>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium text-gray-800">Mood meter</span>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={moodSettings.moodMeterEnabled}
+                  onClick={() => setMoodSettings(s => ({ ...s, moodMeterEnabled: !s.moodMeterEnabled }))}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
+                    moodSettings.moodMeterEnabled ? 'bg-[#6854E8]' : 'bg-gray-200'
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow transition duration-200 ${
+                      moodSettings.moodMeterEnabled ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-4">
+                <label htmlFor="mood-freq" className="text-sm font-medium text-gray-800">Ask employees</label>
+                <select
+                  id="mood-freq"
+                  disabled={!moodSettings.moodMeterEnabled}
+                  value={moodSettings.moodFrequency}
+                  onChange={e => setMoodSettings(s => ({ ...s, moodFrequency: e.target.value }))}
+                  className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-800 focus:border-[#6854E8] focus:outline-none disabled:bg-gray-100 disabled:text-gray-400"
+                >
+                  {MOOD_FREQ_OPTIONS.map(o => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              <label className="flex items-center gap-2.5 pt-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(moodSettings.enpsEnabled)}
+                  onChange={e => setMoodSettings(s => ({ ...s, enpsEnabled: e.target.checked }))}
+                  className="h-4 w-4 rounded border-gray-300 text-[#6854E8] focus:ring-[#6854E8]"
+                />
+                <span className="text-sm font-medium text-gray-800">Make eNPS live</span>
+              </label>
+
+              <div className="flex items-center justify-between gap-4">
+                <label htmlFor="enps-freq" className="text-sm font-medium text-gray-800">eNPS cycle</label>
+                <select
+                  id="enps-freq"
+                  disabled={!moodSettings.enpsEnabled}
+                  value={moodSettings.enpsFrequency}
+                  onChange={e => setMoodSettings(s => ({ ...s, enpsFrequency: e.target.value }))}
+                  className="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-800 focus:border-[#6854E8] focus:outline-none disabled:bg-gray-100 disabled:text-gray-400"
+                >
+                  {ENPS_FREQ_OPTIONS.map(o => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="pt-2">
+                <button
+                  type="button"
+                  disabled={moodSaving}
+                  onClick={onSaveMoodSettings}
+                  className="w-full rounded-xl bg-[#6854E8] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#5743D6] disabled:opacity-60"
+                >
+                  {moodSaving ? 'Saving…' : 'Save settings'}
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'Performance' && (
+        <div className="bg-white rounded-xl border border-gray-200 p-6 max-w-xl space-y-5">
+          <div>
+            <h3 className="text-base font-semibold text-gray-900">JD &amp; KPI self-assignment</h3>
+            <p className="text-xs text-gray-500 mt-0.5">Choose whether higher positions and specific job positions can assign JDs and KPIs to themselves.</p>
+          </div>
+
+          {perfLoading ? (
+            <p className="text-sm text-gray-500">Loading performance settings…</p>
+          ) : (
+            <div className="space-y-5">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <span className="text-sm font-medium text-gray-800">Allow self-assignment</span>
+                  <p className="text-xs text-gray-500">Enable employees in permitted positions to assign their own JD and KPIs.</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={perfSettings.enabled}
+                  onClick={() => setPerfSettings(s => ({ ...s, enabled: !s.enabled }))}
+                  className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                    perfSettings.enabled ? 'bg-[#6854E8]' : 'bg-gray-300'
+                  }`}
+                >
+                  <span
+                    className={`inline-block h-5 w-5 transform rounded-full bg-white shadow transition-transform ${
+                      perfSettings.enabled ? 'translate-x-5' : 'translate-x-0.5'
+                    }`}
+                  />
+                </button>
+              </div>
+
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  disabled={!perfSettings.enabled}
+                  checked={perfSettings.allowHigherRoles}
+                  onChange={e => setPerfSettings(s => ({ ...s, allowHigherRoles: e.target.checked }))}
+                  className="mt-0.5 h-4 w-4 rounded border-gray-300 text-[#6854E8] focus:ring-[#6854E8] disabled:opacity-50"
+                />
+                <span>
+                  <span className="block text-sm font-medium text-gray-800">Automatically include higher positions &amp; department heads</span>
+                  <span className="block text-xs text-gray-500">Includes CEO, CTO, CFO, COO, Director, Head of Department, VP, Partner, HR/Admin, and reporting managers.</span>
+                </span>
+              </label>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium text-gray-800">Enable for specific job positions</span>
+                  {(perfSettings.availablePositions || []).length > 0 && (
+                    <div className="flex items-center gap-3 text-xs">
+                      <button
+                        type="button"
+                        disabled={!perfSettings.enabled}
+                        onClick={() => setPerfSettings(s => ({
+                          ...s,
+                          positionIds: (s.availablePositions || []).map(p => p.id),
+                        }))}
+                        className="font-semibold text-[#6854E8] hover:underline disabled:opacity-40"
+                      >
+                        Select all
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!perfSettings.enabled}
+                        onClick={() => setPerfSettings(s => ({ ...s, positionIds: [] }))}
+                        className="font-medium text-gray-500 hover:underline disabled:opacity-40"
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {(perfSettings.availablePositions || []).length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-gray-200 p-3 text-xs text-gray-500">
+                    No active job positions configured for this company yet.
+                  </p>
+                ) : (
+                  <div className="max-h-56 overflow-y-auto divide-y divide-gray-100 rounded-lg border border-gray-200">
+                    {(perfSettings.availablePositions || []).map(pos => {
+                      const checked = (perfSettings.positionIds || []).includes(pos.id)
+                      return (
+                        <label
+                          key={pos.id}
+                          className={`flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm ${
+                            perfSettings.enabled ? 'cursor-pointer hover:bg-gray-50' : 'opacity-50'
+                          }`}
+                        >
+                          <span className="flex items-center gap-2.5">
+                            <input
+                              type="checkbox"
+                              disabled={!perfSettings.enabled}
+                              checked={checked}
+                              onChange={() => togglePerfPosition(pos.id)}
+                              className="h-4 w-4 rounded border-gray-300 text-[#6854E8] focus:ring-[#6854E8]"
+                            />
+                            <span className="font-medium text-gray-800">{pos.name}</span>
+                          </span>
+                          {pos.department && (
+                            <span className="text-xs text-gray-400">{pos.department}</span>
+                          )}
+                        </label>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+
+              <div className="pt-2">
+                <button
+                  type="button"
+                  disabled={perfSaving}
+                  onClick={onSavePerfSettings}
+                  className="w-full rounded-xl bg-[#6854E8] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[#5743D6] disabled:opacity-60"
+                >
+                  {perfSaving ? 'Saving…' : 'Save settings'}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

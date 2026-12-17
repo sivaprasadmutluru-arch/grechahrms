@@ -95,9 +95,10 @@ function RegularisationWorkspace() {
   }, [dispatch])
 
   useEffect(() => {
+    if (tab === 'Team Approvals' && team.available) team.refresh()
     if (tab === 'Pending Approval' && companyId) dispatch(fetchPendingApproval(companyId))
     if (tab === 'All Requests' && companyId) dispatch(fetchAllForCompany(companyId))
-  }, [tab, dispatch, companyId])
+  }, [tab, dispatch, companyId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const onSubmit = async (data) => {
     try {
@@ -148,10 +149,12 @@ function RegularisationWorkspace() {
         await api.post(`/team/regularisation/${id}/${action}`, { remarks }, {
           headers: { 'X-Company-Id': companyId, 'X-Filter-Company-Id': companyId },
         })
-        team.refresh()
       }
       else if (action === 'approve') await dispatch(approveRequest({ id, remarks })).unwrap()
       else if (action === 'reject') await dispatch(rejectRequest({ id, remarks })).unwrap()
+      if (team.available) team.refresh()
+      if (canApprove && companyId) dispatch(fetchPendingApproval(companyId))
+      if (tab === 'All Requests' && companyId) dispatch(fetchAllForCompany(companyId))
       toast.success(action === 'approve' ? 'Request approved' : 'Request rejected')
       setReviewRemarks('')
       setReviewError('')

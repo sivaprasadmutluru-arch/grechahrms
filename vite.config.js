@@ -6,8 +6,14 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   server: {
     proxy: {
-      '/api': process.env.VITE_API_TARGET || 'http://127.0.0.1:8080',
-      '/media': process.env.VITE_API_TARGET || 'http://127.0.0.1:8080',
+      '/api': {
+        target: process.env.VITE_API_TARGET || 'http://127.0.0.1:8080',
+        changeOrigin: true,
+      },
+      '/media': {
+        target: process.env.VITE_API_TARGET || 'http://127.0.0.1:8080',
+        changeOrigin: true,
+      },
     },
   },
   build: {

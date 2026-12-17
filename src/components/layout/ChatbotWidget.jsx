@@ -65,7 +65,7 @@ export default function ChatbotWidget() {
   }, [dispatch, draft, loading])
 
   return (
-    <div className="fixed bottom-5 right-5 z-40 flex flex-col items-end">
+    <div className="fixed bottom-20 right-4 z-40 flex flex-col items-end lg:bottom-5 lg:right-5">
       {open && (
         <div className="ui-modal-in mb-3 flex h-[28rem] w-80 flex-col overflow-hidden rounded-2xl border border-[#E2E8F0] bg-white shadow-2xl shadow-slate-900/15 sm:w-96">
           <div className="flex flex-shrink-0 items-center justify-between bg-[#2563EB] px-4 py-3 text-white">

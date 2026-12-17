@@ -429,11 +429,32 @@ export default function LeaveBalancePage() {
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-sm font-medium text-gray-700">Employees</label>
-              {filterEmployeeIds.length > 0
-                ? <button className="text-xs text-blue-500 hover:underline" onClick={() => setFilterEmployeeIds([])}>
-                    Clear ({filterEmployeeIds.length} selected)
+              <div className="flex items-center gap-3">
+                {filteredEmployees.length > 0 && (
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-blue-600 hover:underline"
+                    onClick={() => {
+                      const visibleIds = filteredEmployees.map(e => e.id)
+                      const allVisibleSelected = visibleIds.every(id => filterEmployeeIds.includes(id))
+                      if (allVisibleSelected) {
+                        setFilterEmployeeIds(prev => prev.filter(id => !visibleIds.includes(id)))
+                      } else {
+                        setFilterEmployeeIds(prev => [...new Set([...prev, ...visibleIds])])
+                      }
+                    }}
+                  >
+                    {filteredEmployees.every(e => filterEmployeeIds.includes(e.id))
+                      ? `Deselect all (${filteredEmployees.length})`
+                      : `Select all (${filteredEmployees.length})`}
                   </button>
-                : <span className="text-xs text-gray-400">All employees (none selected)</span>}
+                )}
+                {filterEmployeeIds.length > 0
+                  ? <button type="button" className="text-xs text-gray-500 hover:underline" onClick={() => setFilterEmployeeIds([])}>
+                      Clear ({filterEmployeeIds.length} selected)
+                    </button>
+                  : <span className="text-xs text-gray-400">All employees (none selected)</span>}
+              </div>
             </div>
             <input
               type="text" placeholder="Search employees…" value={empSearch}
@@ -461,11 +482,28 @@ export default function LeaveBalancePage() {
           <div>
             <div className="flex items-center justify-between mb-1.5">
               <label className="text-sm font-medium text-gray-700">Leave Types</label>
-              {filterLeaveTypeIds.length > 0
-                ? <button className="text-xs text-blue-500 hover:underline" onClick={() => setFilterLeaveTypeIds([])}>
-                    Clear ({filterLeaveTypeIds.length} selected)
+              <div className="flex items-center gap-3">
+                {(leaveTypes || []).length > 0 && (
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-blue-600 hover:underline"
+                    onClick={() => {
+                      const allLtIds = (leaveTypes || []).map(lt => lt.id)
+                      const allSelected = allLtIds.every(id => filterLeaveTypeIds.includes(id))
+                      setFilterLeaveTypeIds(allSelected ? [] : allLtIds)
+                    }}
+                  >
+                    {(leaveTypes || []).every(lt => filterLeaveTypeIds.includes(lt.id))
+                      ? 'Deselect all'
+                      : `Select all (${(leaveTypes || []).length})`}
                   </button>
-                : <span className="text-xs text-gray-400">All types (none selected)</span>}
+                )}
+                {filterLeaveTypeIds.length > 0
+                  ? <button type="button" className="text-xs text-gray-500 hover:underline" onClick={() => setFilterLeaveTypeIds([])}>
+                      Clear ({filterLeaveTypeIds.length} selected)
+                    </button>
+                  : <span className="text-xs text-gray-400">All types (none selected)</span>}
+              </div>
             </div>
             <div className="border border-gray-200 rounded-lg bg-gray-50 max-h-40 overflow-y-auto divide-y divide-gray-100">
               {(leaveTypes || []).length === 0 && <p className="text-sm text-gray-400 italic px-3 py-3">No leave types found</p>}

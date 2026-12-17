@@ -5,7 +5,7 @@ import {
   Banknote, Archive, Folder, UserPlus, BarChart3,
   LogIn, LogOut, Ticket, FileText, ShieldCheck, PieChart,
   Bell, PanelLeftClose, PanelLeftOpen, Settings, Receipt,
-  ChevronDown, Megaphone, ScanFace, Fingerprint, MapPinHouse,
+  ChevronDown, Megaphone, ScanFace, Fingerprint, MapPinHouse, Smile,
 } from 'lucide-react'
 import { useSelector } from 'react-redux'
 import useAuth from '../../hooks/useAuth'
@@ -286,6 +286,7 @@ function getNavSections(auth) {
           { label: 'Onboarding', to: '/onboarding', icon: LogIn },
           OFFBOARDING_GROUP,
           PERFORMANCE_GROUP,
+          { label: 'Team Mood', to: '/team-mood', icon: Smile },
         ],
       },
       {
@@ -352,6 +353,7 @@ function getNavSections(auth) {
           { label: 'Onboarding', to: '/onboarding', icon: LogIn },
           OFFBOARDING_GROUP,
           PERFORMANCE_GROUP,
+          { label: 'Team Mood', to: '/team-mood', icon: Smile },
         ],
       },
       {
@@ -415,6 +417,7 @@ function getNavSections(auth) {
           { label: 'Onboarding', to: '/onboarding', icon: LogIn },
           OFFBOARDING_GROUP,
           PERFORMANCE_GROUP,
+          { label: 'Team Mood', to: '/team-mood', icon: Smile },
         ],
       },
       {
@@ -478,6 +481,7 @@ function getNavSections(auth) {
           { label: 'Onboarding', to: '/onboarding', icon: LogIn },
           OFFBOARDING_GROUP,
           PERFORMANCE_GROUP,
+          { label: 'Team Mood', to: '/team-mood', icon: Smile },
         ],
       },
       {
@@ -540,7 +544,7 @@ function getNavSections(auth) {
       },
       {
         title: 'Talent',
-        items: [PERFORMANCE_GROUP],
+        items: [PERFORMANCE_GROUP, { label: 'Team Mood', to: '/team-mood', icon: Smile }],
       },
       {
         title: 'Projects',
@@ -576,6 +580,7 @@ function getNavSections(auth) {
         title: 'Talent',
         items: [
           PERFORMANCE_GROUP,
+          { label: 'Team Mood', to: '/team-mood', icon: Smile },
           { label: 'Projects',    to: '/projects',           icon: Folder },
         ],
       },

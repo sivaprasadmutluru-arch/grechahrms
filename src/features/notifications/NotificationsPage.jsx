@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useDispatch, useSelector } from 'react-redux'
 import { useNavigate } from 'react-router-dom'
-import { Bell, Check, CheckCheck, Pencil, Trash2, X } from 'lucide-react'
+import { Bell, Check, CheckCheck, Eye, Trash2, X } from 'lucide-react'
 import { fetchAll, markRead, markAllRead, deleteNotification, deleteAllNotifications, selectAll, selectLoading } from './notificationsSlice'
 import api from '../../services/api'
 import PageHeader from '../../components/common/PageHeader'
 import Button from '../../components/common/Button'
-import Input from '../../components/common/Input'
 import Modal from '../../components/common/Modal'
 import Spinner from '../../components/common/Spinner'
 import EmptyState from '../../components/common/EmptyState'
@@ -100,6 +99,27 @@ const resolveNotificationRoute = (notification) => {
   return resolveRoute ? resolveRoute(relatedId, notification) : null
 }
 
+const resolveApprovalAction = (notification) => {
+  const relatedId = getRelatedId(notification)
+  if (!relatedId) return null
+  const key = entityKey(notification.relatedEntity || notification.type || notification.category)
+  const text = `${notification.title || ''} ${notification.message || ''}`.toLowerCase()
+  if (text.includes('approved') || text.includes('rejected') || text.includes('declined') || text.includes('cancelled')) {
+    return null
+  }
+  if (key === 'LEAVE' || key === 'LEAVEREQUEST') {
+    if (text.includes('awaiting review') || text.includes('requested leave') || text.includes('leave request')) {
+      return { kind: 'leave', id: relatedId }
+    }
+  }
+  if (key === 'REGULARISATIONREQUEST' || key === 'ATTENDANCEREGULARISATION' || key === 'ATTENDANCEREGULARISATIONREQUEST') {
+    if (text.includes('new regularisation') || text.includes('submitted a regularisation')) {
+      return { kind: 'regularisation', id: relatedId }
+    }
+  }
+  return null
+}
+
 export default function NotificationsPage() {
   const dispatch = useDispatch()
   const navigate = useNavigate()
@@ -108,16 +128,46 @@ export default function NotificationsPage() {
   const loading = useSelector(selectLoading)
   const [filter, setFilter] = useState('all')
   const [confirmModal, setConfirmModal] = useState({ open: false })
-  const [editModal, setEditModal] = useState(false)
-  const [editTarget, setEditTarget] = useState(null)
-  const [editForm, setEditForm] = useState({ title: '', body: '' })
-  const [savingEdit, setSavingEdit] = useState(false)
   const [probationReview, setProbationReview] = useState(null)
   const [confirmingProbation, setConfirmingProbation] = useState(false)
+  const [actionBusyId, setActionBusyId] = useState(null)
+  const [actedIds, setActedIds] = useState(() => ({}))
+  const [statusMap, setStatusMap] = useState({ loaded: false, leave: {}, regularisation: {} })
+  const [declineModal, setDeclineModal] = useState({ open: false, notification: null, action: null, reason: '' })
+  const [submittingDecline, setSubmittingDecline] = useState(false)
 
   useEffect(() => {
     dispatch(fetchAll({ page: 0, size: 50 }))
   }, [dispatch])
+
+  useEffect(() => {
+    if (!notifications || notifications.length === 0) {
+      setStatusMap({ loaded: true, leave: {}, regularisation: {} })
+      return
+    }
+    const actions = notifications.map(resolveApprovalAction).filter(Boolean)
+    const needsLeave = actions.some(a => a.kind === 'leave')
+    const needsReg = actions.some(a => a.kind === 'regularisation')
+    if (!needsLeave && !needsReg) {
+      setStatusMap({ loaded: true, leave: {}, regularisation: {} })
+      return
+    }
+    let active = true
+    Promise.all([
+      needsLeave ? api.get('/leave/requests', { params: { page: 0, size: 100 } }).catch(() => null) : Promise.resolve(null),
+      needsReg ? api.get('/attendance/regularisation').catch(() => null) : Promise.resolve(null),
+    ]).then(([leaveRes, regRes]) => {
+      if (!active) return
+      const leaveRows = Array.isArray(leaveRes?.data?.content) ? leaveRes.data.content : (Array.isArray(leaveRes?.data) ? leaveRes.data : [])
+      const regRows = Array.isArray(regRes?.data?.content) ? regRes.data.content : (Array.isArray(regRes?.data) ? regRes.data : [])
+      const leave = {}
+      leaveRows.forEach(r => { if (r?.id != null) leave[Number(r.id)] = String(r.status || '').toUpperCase() })
+      const regularisation = {}
+      regRows.forEach(r => { if (r?.id != null) regularisation[Number(r.id)] = String(r.status || '').toUpperCase() })
+      setStatusMap({ loaded: true, leave, regularisation })
+    })
+    return () => { active = false }
+  }, [notifications])
 
   const unreadCount = useMemo(
     () => notifications.filter(n => !n.isRead).length,
@@ -129,34 +179,55 @@ export default function NotificationsPage() {
     [filter, notifications]
   )
 
-  const openEdit = useCallback((n) => {
-    setEditTarget(n)
-    setEditForm({ title: n.title || n.message || '', body: n.body || '' })
-    setEditModal(true)
-  }, [])
-
-  const closeEdit = useCallback(() => {
-    if (!savingEdit) {
-      setEditModal(false)
-      setEditTarget(null)
-    }
-  }, [savingEdit])
-
-  const handleEditSave = useCallback(async () => {
-    if (!editTarget || savingEdit) return
-    setSavingEdit(true)
+  const handleQuickApprove = useCallback(async (n, action) => {
+    if (!action || actionBusyId) return
+    setActionBusyId(n.id)
     try {
-      await api.put(`/notifications/${editTarget.id}`, editForm)
-      toast.success('Notification updated')
-      setEditModal(false)
-      setEditTarget(null)
-      dispatch(fetchAll({ page: 0, size: 50 }))
-    } catch {
-      toast.error('Failed to update notification')
+      if (action.kind === 'leave') {
+        await api.post(`/leave/requests/${action.id}/approve`)
+        toast.success('Leave request approved')
+      } else if (action.kind === 'regularisation') {
+        await api.post(`/attendance/regularisation/${action.id}/approve`, { remarks: '' })
+        toast.success('Regularisation request approved')
+      }
+      setActedIds(prev => ({ ...prev, [n.id]: 'Approved' }))
+      if (!n.isRead) {
+        try { await dispatch(markRead(n.id)).unwrap() } catch { /* ignore */ }
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Unable to approve request')
     } finally {
-      setSavingEdit(false)
+      setActionBusyId(null)
     }
-  }, [dispatch, editForm, editTarget, savingEdit])
+  }, [actionBusyId, dispatch])
+
+  const handleQuickDeclineSubmit = useCallback(async () => {
+    const { notification: n, action, reason } = declineModal
+    if (!n || !action || submittingDecline) return
+    if (action.kind === 'regularisation' && !reason.trim()) {
+      toast.error('Please enter a reason for declining')
+      return
+    }
+    setSubmittingDecline(true)
+    try {
+      if (action.kind === 'leave') {
+        await api.post(`/leave/requests/${action.id}/reject`, { reason: reason.trim() })
+        toast.success('Leave request declined')
+      } else if (action.kind === 'regularisation') {
+        await api.post(`/attendance/regularisation/${action.id}/reject`, { remarks: reason.trim() })
+        toast.success('Regularisation request declined')
+      }
+      setActedIds(prev => ({ ...prev, [n.id]: 'Declined' }))
+      setDeclineModal({ open: false, notification: null, action: null, reason: '' })
+      if (!n.isRead) {
+        try { await dispatch(markRead(n.id)).unwrap() } catch { /* ignore */ }
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Unable to decline request')
+    } finally {
+      setSubmittingDecline(false)
+    }
+  }, [declineModal, dispatch, submittingDecline])
 
   const handleMarkRead = useCallback(async (id) => {
     try { await dispatch(markRead(id)).unwrap() } catch { toast.error('Failed') }
@@ -268,6 +339,18 @@ export default function NotificationsPage() {
           {visibleNotifications.map(n => {
             const targetRoute = resolveNotificationRoute(n)
             const clickable = !!targetRoute
+            const approvalAction = resolveApprovalAction(n)
+            const liveStatus = approvalAction && statusMap.loaded
+              ? (approvalAction.kind === 'leave'
+                  ? statusMap.leave[Number(approvalAction.id)]
+                  : statusMap.regularisation[Number(approvalAction.id)])
+              : null
+            const isPendingRequest = liveStatus === 'PENDING' || liveStatus === 'REQUESTED'
+            const resolvedBadge = actedIds[n.id] || (
+              liveStatus === 'APPROVED' ? 'Approved'
+                : (liveStatus === 'REJECTED' || liveStatus === 'DECLINED' || liveStatus === 'CANCELLED') ? 'Declined'
+                : null
+            )
             const probationEmployeeId = n.relatedEntity === 'PROBATION_REVIEW' && getRelatedId(n)
             const unread = !n.isRead
             return (
@@ -314,7 +397,47 @@ export default function NotificationsPage() {
                   </div>
                 </div>
 
-                <div className="flex flex-shrink-0 items-center gap-1" onClick={e => e.stopPropagation()}>
+                <div className="flex flex-shrink-0 flex-wrap items-center justify-end gap-1.5" onClick={e => e.stopPropagation()}>
+                  {approvalAction && isPendingRequest && !resolvedBadge && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={actionBusyId === n.id}
+                        onClick={() => handleQuickApprove(n, approvalAction)}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#ECFDF5] px-2.5 text-xs font-semibold text-[#047857] transition-colors hover:bg-[#D1FAE5] disabled:opacity-50"
+                      >
+                        <Check className="h-3.5 w-3.5" strokeWidth={2.2} />
+                        <span>{actionBusyId === n.id ? 'Approving…' : 'Approve'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={actionBusyId === n.id}
+                        onClick={() => setDeclineModal({ open: true, notification: n, action: approvalAction, reason: '' })}
+                        className="inline-flex h-8 items-center gap-1 rounded-lg bg-[#FEF2F2] px-2.5 text-xs font-semibold text-[#B91C1C] transition-colors hover:bg-[#FEE2E2] disabled:opacity-50"
+                      >
+                        <X className="h-3.5 w-3.5" strokeWidth={2.2} />
+                        <span>Decline</span>
+                      </button>
+                    </>
+                  )}
+                  {resolvedBadge && (
+                    <span className={`inline-flex h-7 items-center rounded-full px-2.5 text-[11px] font-semibold ${
+                      resolvedBadge === 'Approved' ? 'bg-[#ECFDF5] text-[#047857]' : 'bg-[#FEF2F2] text-[#B91C1C]'
+                    }`}>
+                      {resolvedBadge}
+                    </span>
+                  )}
+                  {clickable && (
+                    <button
+                      type="button"
+                      onClick={() => handleOpen(n)}
+                      className="inline-flex h-8 items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2.5 text-xs font-medium text-[#334155] transition-colors hover:border-[#CBD5E1] hover:bg-[#F8FAFC]"
+                      title="View details"
+                    >
+                      <Eye className="h-3.5 w-3.5" strokeWidth={1.85} />
+                      <span className="hidden sm:inline">View</span>
+                    </button>
+                  )}
                   {unread && (
                     <button
                       type="button"
@@ -326,15 +449,6 @@ export default function NotificationsPage() {
                       <span className="hidden sm:inline">Mark read</span>
                     </button>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => openEdit(n)}
-                    className="grid size-8 place-items-center rounded-full text-[#64748B] transition-colors hover:bg-[#EFF6FF] hover:text-[#2563EB]"
-                    title="Edit notification"
-                    aria-label="Edit notification"
-                  >
-                    <Pencil className="h-3.5 w-3.5" strokeWidth={1.85} />
-                  </button>
                   <button
                     type="button"
                     onClick={() => handleDelete(n.id)}
@@ -352,29 +466,40 @@ export default function NotificationsPage() {
       )}
 
       <Modal
-        open={editModal}
-        onClose={closeEdit}
-        title="Edit Notification"
-        loading={savingEdit}
+        open={declineModal.open}
+        onClose={() => { if (!submittingDecline) setDeclineModal({ open: false, notification: null, action: null, reason: '' }) }}
+        title={declineModal.action?.kind === 'regularisation' ? 'Decline Regularisation Request' : 'Decline Leave Request'}
+        loading={submittingDecline}
         footer={
           <div className="flex justify-end gap-2.5">
-            <Button type="button" variant="secondary" disabled={savingEdit} onClick={closeEdit}>Cancel</Button>
-            <Button type="button" loading={savingEdit} onClick={handleEditSave}>Save Changes</Button>
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={submittingDecline}
+              onClick={() => setDeclineModal({ open: false, notification: null, action: null, reason: '' })}
+            >
+              Cancel
+            </Button>
+            <Button type="button" variant="danger" loading={submittingDecline} onClick={handleQuickDeclineSubmit}>
+              Decline
+            </Button>
           </div>
         }
       >
-        <div className="space-y-4">
-          <Input
-            label="Title"
-            value={editForm.title}
-            onChange={e => setEditForm(f => ({ ...f, title: e.target.value }))}
-          />
+        <div className="space-y-3">
+          {declineModal.notification?.message && (
+            <p className="text-xs text-[#64748B]">{declineModal.notification.message}</p>
+          )}
           <div>
-            <label className="mb-1.5 block text-[12.5px] font-medium text-[#334155]">Body</label>
+            <label className="mb-1.5 block text-[12.5px] font-medium text-[#334155]">
+              Reason {declineModal.action?.kind === 'regularisation' ? '(required)' : '(optional)'}
+            </label>
             <textarea
               rows={3}
-              value={editForm.body}
-              onChange={e => setEditForm(f => ({ ...f, body: e.target.value }))}
+              autoFocus
+              value={declineModal.reason}
+              onChange={e => setDeclineModal(d => ({ ...d, reason: e.target.value }))}
+              placeholder="Enter reason for declining..."
               className="block w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-[13.5px] text-[#0F172A] transition-all duration-150 hover:border-[#94A3B8] focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/15"
             />
           </div>

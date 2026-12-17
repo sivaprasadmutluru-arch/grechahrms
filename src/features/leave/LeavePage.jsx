@@ -444,9 +444,16 @@ export default function LeavePage() {
         days: Number(bulkModal.days),
         year: Number(bulkModal.year),
       })).unwrap()
-      toast.success('Bulk allocation completed')
+      const targetYear = Number(bulkModal.year)
+      const currentYear = new Date().getFullYear()
+      toast.success(
+        targetYear > currentYear
+          ? `Scheduled ${targetYear} leave allocation (activates Jan 1, ${targetYear})`
+          : `Bulk allocation completed for ${targetYear}`
+      )
       setBulkModal(m => ({ ...m, open: false }))
       dispatch(fetchLeaveAllocations(allocationYear ? { year: Number(allocationYear) } : {}))
+      if (targetYear <= currentYear) dispatch(fetchLeaveBalance())
     } catch (e) { toast.error(e || 'Bulk allocation failed') }
   }
 
@@ -606,6 +613,20 @@ export default function LeavePage() {
     { accessorKey: 'usedDays', header: 'Used', cell: ({ getValue }) => formatLeaveDays(getValue()) },
     { accessorKey: 'remainingDays', header: 'Remaining' },
     { accessorKey: 'year', header: 'Year' },
+    {
+      accessorKey: 'status',
+      header: 'Status',
+      cell: ({ row }) => {
+        const status = row.original.status || 'ACTIVE'
+        if (status === 'SCHEDULED') {
+          return <Badge label={`Starts Jan 1, ${row.original.year || ''}`} variant="info" />
+        }
+        if (status === 'EXPIRED') {
+          return <Badge label="Expired" variant="neutral" />
+        }
+        return <Badge label="Active" variant="success" />
+      },
+    },
     ...(canManage ? [{ id: 'actions', header: '', cell: ({ row }) =>
       <Button size="sm" variant="danger" onClick={() => setAllocationDeleteConfirm({ open: true, ids: [row.original.id] })}>Delete</Button>
     }] : []),
@@ -809,6 +830,14 @@ export default function LeavePage() {
               <Button variant="secondary" onClick={handleBulkAllocate}>Bulk Allocate</Button>
               <Button variant="danger" onClick={handleAnnualReset}>Annual Reset</Button>
             </div>
+          </div>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-4 py-2.5 text-xs text-slate-600">
+            <span>
+              <strong className="text-slate-800">Bulk Allocate</strong> assigns leave days to all active employees for a chosen year (future years like {new Date().getFullYear() + 1} are scheduled and activate automatically on Jan 1).
+            </span>
+            <span className="text-slate-500">
+              <strong className="text-slate-700">Annual Reset</strong> closes a finished year and carries forward eligible balances.
+            </span>
           </div>
           <DataTable
             columns={allocationColumns}
@@ -1047,25 +1076,69 @@ export default function LeavePage() {
         footer={
           <div className="flex justify-end gap-2">
             <Button variant="secondary" onClick={() => setBulkModal(m => ({ ...m, open: false }))}>Cancel</Button>
-            <Button onClick={submitBulkAllocate}>Allocate</Button>
+            <Button onClick={submitBulkAllocate}>
+              {Number(bulkModal.year) > new Date().getFullYear() ? `Schedule for ${bulkModal.year}` : 'Allocate Now'}
+            </Button>
           </div>
         }>
         <div className="space-y-4">
           <Select
             label="Leave Type"
             placeholder="Select a leave type"
-            options={leaveTypes.map(lt => ({ value: String(lt.id), label: lt.name }))}
+            options={leaveTypes.map(lt => ({
+              value: String(lt.id),
+              label: lt.totalDays != null ? `${lt.name} (${lt.totalDays} days)` : lt.name,
+            }))}
             value={bulkModal.leaveTypeId}
-            onChange={e => setBulkModal(m => ({ ...m, leaveTypeId: e.target.value }))}
+            onChange={e => {
+              const id = e.target.value
+              const chosen = leaveTypes.find(lt => String(lt.id) === id)
+              setBulkModal(m => ({
+                ...m,
+                leaveTypeId: id,
+                days: chosen?.totalDays != null ? String(chosen.totalDays) : m.days,
+              }))
+            }}
           />
           <Input label="Days to allocate" type="number" min="0.5" step="0.5"
             value={bulkModal.days}
             onChange={e => setBulkModal(m => ({ ...m, days: e.target.value }))}
           />
-          <Input label="Year" type="number" min="2000" max="2100"
-            value={bulkModal.year}
-            onChange={e => setBulkModal(m => ({ ...m, year: e.target.value }))}
-          />
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <span className="text-xs font-medium text-gray-700">Target Year</span>
+              <div className="flex items-center gap-1.5">
+                {[new Date().getFullYear(), new Date().getFullYear() + 1].map(yr => (
+                  <button
+                    key={yr}
+                    type="button"
+                    onClick={() => setBulkModal(m => ({ ...m, year: String(yr) }))}
+                    className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors ${
+                      Number(bulkModal.year) === yr
+                        ? 'bg-[#6854E8] text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {yr}{yr > new Date().getFullYear() ? ' (Next Year)' : ' (Current)'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <Input type="number" min="2000" max="2100"
+              value={bulkModal.year}
+              onChange={e => setBulkModal(m => ({ ...m, year: e.target.value }))}
+            />
+          </div>
+          {Number(bulkModal.year) > new Date().getFullYear() ? (
+            <div className="rounded-xl border border-[#6854E8]/25 bg-[#6854E8]/5 px-3.5 py-2.5 text-xs text-slate-700">
+              <strong className="text-[#6854E8]">Scheduled for Jan 1, {bulkModal.year}:</strong>{' '}
+              Current {new Date().getFullYear()} leave balances will <strong>not</strong> be changed. These {bulkModal.year} days will activate automatically on January 1, {bulkModal.year}.
+            </div>
+          ) : (
+            <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3.5 py-2.5 text-xs text-amber-900">
+              <strong>Applies immediately:</strong> Updates live leave balances for all active employees in this company right away.
+            </div>
+          )}
         </div>
       </Modal>
 
@@ -1078,8 +1151,10 @@ export default function LeavePage() {
           </div>
         }>
         <div className="space-y-3">
-          <p className="text-sm text-gray-600">This will carry forward or expire existing balances for all employees in the company.</p>
-          <Input label="Year to reset" type="number" min="2000" max="2100"
+          <p className="text-sm text-gray-600">
+            Closes <strong>{resetModal.year || 'selected year'}</strong> allocations, applies each Leave Type&apos;s carry-forward rule, and creates <strong>{Number(resetModal.year || new Date().getFullYear()) + 1}</strong> allocations (for employees who already have {resetModal.year || 'selected year'} allocations).
+          </p>
+          <Input label="Closing year to reset" type="number" min="2000" max="2100"
             value={resetModal.year}
             onChange={e => setResetModal(m => ({ ...m, year: e.target.value }))}
           />

@@ -12,10 +12,12 @@ import {
   Bell, Zap, FileText, X, LayoutDashboard,
 } from 'lucide-react'
 import { API_BASE_URL } from '../../config/constants'
+import api from '../../services/api'
+import MoodCheckInCard from './MoodCheckInCard'
+import TeamMoodCard from './TeamMoodCard'
 import StatCard from '../../components/common/StatCard'
 import Card from '../../components/common/Card'
 import PageHeader from '../../components/common/PageHeader'
-import IosAppInstallButton from '../../components/layout/IosAppInstallButton'
 import Badge from '../../components/common/Badge'
 import Spinner from '../../components/common/Spinner'
 import Avatar from '../../components/common/Avatar'
@@ -33,6 +35,7 @@ import { fetchMyAttendance, fetchClockStatus, checkIn, checkOut, selectEssAttend
 import { fetchAll as fetchNotifications, markRead as markNotificationRead, markAllRead as markAllNotificationsRead, selectAll as selectNotifications } from '../notifications/notificationsSlice'
 import { performanceNotificationTarget } from '../notifications/performanceNotificationRoute'
 import usePerformanceNotification from '../notifications/usePerformanceNotification'
+import RequestReviewDrawer, { extractReviewTarget } from '../notifications/RequestReviewDrawer'
 import { formatAttendanceTime, formatDate } from '../../utils/formatters'
 import { getProfileDisplayName } from '../../utils/profileDisplayName'
 import TodayShiftSummary from '../../components/common/TodayShiftSummary'
@@ -43,14 +46,14 @@ import CalendarRegularisationModal from '../attendance/CalendarRegularisationMod
 import { calendarRegularisationAllowed } from '../attendance/calendarRegularisation'
 
 // ─── Attendance calendar helpers (used inline on dashboard) ───────────────────
-const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 
 function buildCalendarGrid(year, month, days) {
   const dayMap = {}
   days.forEach(d => { dayMap[String(d.date)] = d })
   const firstDay = new Date(year, month - 1, 1)
   const daysInMonth = new Date(year, month, 0).getDate()
-  const startWeekday = firstDay.getDay()
+  const startWeekday = (firstDay.getDay() + 6) % 7
   const cells = []
   for (let i = 0; i < startWeekday; i++) cells.push(null)
   for (let d = 1; d <= daysInMonth; d++) {
@@ -88,6 +91,8 @@ function useDashboardClock(user) {
   const workInfo = useSelector(selectEssWorkInfo)
   const [actionLoading, setActionLoading] = useState(false)
   const [elapsed, setElapsed] = useState('')
+  const [moodOpen, setMoodOpen] = useState(false)
+  const [moodStatus, setMoodStatus] = useState(null)
   const { requestCoords, LocationModal } = useLocationPermission()
 
   useEffect(() => {
@@ -127,6 +132,20 @@ function useDashboardClock(user) {
   const myRecord = myAttendance.find(r => r.attendanceDate === todayStr) || null
   const isClockedIn = !!clockStatus?.online
 
+  useEffect(() => {
+    if (!isClockedIn) return
+    let active = true
+    api.get('/mood/status')
+      .then(res => {
+        if (active && (res.data?.moodDue || res.data?.enpsDue)) {
+          setMoodStatus(res.data)
+          setMoodOpen(true)
+        }
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [isClockedIn])
+
   const handleCheckIn = useCallback(async () => {
     setActionLoading(true)
     try {
@@ -134,6 +153,14 @@ function useDashboardClock(user) {
       await dispatch(checkIn(coords)).unwrap()
       await dispatch(fetchClockStatus())
       dispatch(fetchMyAttendance())
+      api.get('/mood/status')
+        .then(res => {
+          if (res.data?.moodDue || res.data?.enpsDue) {
+            setMoodStatus(res.data)
+            setMoodOpen(true)
+          }
+        })
+        .catch(() => {})
     } catch (message) {
       toast.error(message || 'Check-in failed')
     } finally {
@@ -155,6 +182,8 @@ function useDashboardClock(user) {
     }
   }, [dispatch, requestCoords])
 
+  const closeMood = useCallback(() => setMoodOpen(false), [])
+
   return {
     clockStatus,
     myRecord,
@@ -162,6 +191,9 @@ function useDashboardClock(user) {
     isClockedIn,
     elapsed,
     actionLoading,
+    moodOpen,
+    moodStatus,
+    closeMood,
     handleCheckIn,
     handleCheckOut,
     LocationModal,
@@ -204,9 +236,9 @@ const WelcomeAttendanceCard = memo(function WelcomeAttendanceCard({ user, clock 
   const jobPosition = workInfo?.jobPositionName
 
   return (
-    <div className="mb-5 flex w-full min-w-0 flex-col gap-4 rounded-xl border border-[#E2E8F0] bg-white px-5 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:px-6 lg:flex-row lg:items-center lg:justify-start lg:gap-8">
+    <div className="mb-5 flex w-full min-w-0 flex-col gap-4 rounded-xl border border-[#E2E8F0] bg-white px-5 py-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:gap-6">
       {/* Left: Welcome Back Identity */}
-      <div className="flex min-w-0 items-center gap-3.5">
+      <div className="flex min-w-0 items-center gap-3.5 lg:shrink-0">
         <Avatar name={firstName} src={photoUrl} size="lg" className="shrink-0 ring-2 ring-[#EFF6FF]" />
         <div className="min-w-0">
           <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">Welcome back</p>
@@ -227,7 +259,7 @@ const WelcomeAttendanceCard = memo(function WelcomeAttendanceCard({ user, clock 
       </div>
 
       {/* Right: Current Time, First In / Worked Today, Today's Shift */}
-      <div className="flex flex-col gap-4 border-t border-[#F1F5F9] pt-3 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-6 sm:gap-y-3 lg:border-t-0 lg:pt-0">
+      <div className="flex flex-1 flex-col gap-4 border-t border-[#F1F5F9] pt-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-6 sm:gap-y-3 lg:border-t-0 lg:pt-0 lg:pl-4">
         <div className="shrink-0 lg:border-l lg:border-[#E2E8F0] lg:pl-6">
           <p className="whitespace-nowrap text-[11px] font-semibold uppercase tracking-[0.08em] text-[#94A3B8]">Current Time</p>
           <LiveClock />
@@ -284,16 +316,12 @@ const WelcomeAttendanceCard = memo(function WelcomeAttendanceCard({ user, clock 
 
 function PlatformAdminDashboard({ organizations, headcount, leave, helpdesk }) {
   const activeOrgs = useMemo(() => (organizations?.data || []).filter(o => o.status === 'ACTIVE'), [organizations?.data])
-  const pendingLeaves = useMemo(() => (leave.data || []).filter(l => l.status === 'PENDING'), [leave.data])
-  const openTickets = useMemo(() => (helpdesk.data || []).filter(t => t.status === 'OPEN'), [helpdesk.data])
 
   return (
     <>
-      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <StatCard title="Active Organizations" value={activeOrgs.length || '—'} icon={Building2} color="blue" />
         <StatCard title="Total Employees" value={headcount?.total ?? '—'} icon={Users} color="emerald" />
-        <StatCard title="Pending Leaves" value={pendingLeaves.length} icon={CalendarDays} color="amber" />
-        <StatCard title="Open Tickets" value={openTickets.length} icon={Ticket} color="red" />
       </div>
 
       <Card className="mb-6">
@@ -329,30 +357,7 @@ function PlatformAdminDashboard({ organizations, headcount, leave, helpdesk }) {
         )}
       </Card>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        <Card>
-          <h3 className="mb-4 text-[14.5px] font-semibold text-[#0F172A]">Recent Leave Requests</h3>
-          <table className="w-full text-[13.5px]">
-            <thead>
-              <tr className="border-b border-[#E2E8F0] text-[11.5px] uppercase tracking-[0.05em] text-[#64748B]">
-                <th className="pb-2 text-left font-semibold">Employee</th>
-                <th className="pb-2 text-left font-semibold">Type</th>
-                <th className="pb-2 text-left font-semibold">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#F1F5F9]">
-              {(leave.data || []).slice(0, 6).map(l => (
-                <tr key={l.id} className="transition-colors hover:bg-[#F8FAFC]">
-                  <td className="py-2.5 font-medium text-[#0F172A]">{l.employeeName || '—'}</td>
-                  <td className="py-2.5 text-[#64748B]">{l.leaveTypeName || '—'}</td>
-                  <td className="py-2.5"><Badge label={l.status} variant={STATUS_COLORS[l.status?.toLowerCase()] || 'default'} /></td>
-                </tr>
-              ))}
-              {(leave.data || []).length === 0 && <tr><td colSpan="3" className="py-6 text-center text-sm text-[#94A3B8]">No leave requests</td></tr>}
-            </tbody>
-          </table>
-        </Card>
-
+      <div className="grid grid-cols-1 gap-5">
         <Card>
           <h3 className="mb-4 text-[14.5px] font-semibold text-[#0F172A]">Recent Support Tickets</h3>
           <table className="w-full text-[13.5px]">
@@ -380,9 +385,8 @@ function PlatformAdminDashboard({ organizations, headcount, leave, helpdesk }) {
   )
 }
 
-const EnterpriseAdminDashboard = memo(function EnterpriseAdminDashboard({ branchSummaryList, headcount, leave, attendanceReport, helpdesk, companies }) {
+const EnterpriseAdminDashboard = memo(function EnterpriseAdminDashboard({ headcount, leave, attendanceReport }) {
   const pendingLeaves = useMemo(() => (leave.data || []).filter(l => l.status === 'PENDING'), [leave.data])
-  const openTickets = useMemo(() => (helpdesk.data || []).filter(t => t.status === 'OPEN'), [helpdesk.data])
 
   const deptData = useMemo(() => (headcount?.departmentBreakdown || []).map(d => ({
     name: d.department?.length > 12 ? d.department.slice(0, 12) + '…' : d.department,
@@ -397,53 +401,10 @@ const EnterpriseAdminDashboard = memo(function EnterpriseAdminDashboard({ branch
 
   return (
     <>
-      <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
         <StatCard title="Total Employees" value={headcount?.total ?? '—'} icon={Users} color="blue" />
         <StatCard title="Active Employees" value={headcount?.active ?? '—'} icon={CheckCircle2} color="emerald" />
-        <StatCard title="Inactive Employees" value={headcount?.inactive ?? '—'} icon={XCircle} color="red" />
-        <StatCard title="Branch Companies" value={branchSummaryList.length} icon={Building2} color="slate" />
       </div>
-
-      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <StatCard title="Pending Leaves" value={pendingLeaves.length} icon={CalendarDays} color="amber" />
-        <StatCard title="Open Tickets" value={openTickets.length} icon={Ticket} color="red" />
-        <StatCard title="Departments" value={deptData.length || '—'} icon={Layers} color="blue" />
-      </div>
-
-      <Card className="mb-6">
-        <h3 className="mb-4 text-[14.5px] font-semibold text-[#0F172A]">
-          Branch Companies <span className="font-normal text-[#94A3B8]">({branchSummaryList.length}/5)</span>
-        </h3>
-        {companies?.loading ? <Spinner size="sm" /> : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-[13.5px]">
-              <thead>
-                <tr className="border-b border-[#E2E8F0] text-[11.5px] uppercase tracking-[0.05em] text-[#64748B]">
-                  <th className="pb-2.5 text-left font-semibold">Branch</th>
-                  <th className="pb-2.5 text-left font-semibold">Location</th>
-                  <th className="pb-2.5 text-left font-semibold">Employees</th>
-                  <th className="pb-2.5 text-left font-semibold">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F1F5F9]">
-                {branchSummaryList.slice(0, 5).map(branch => (
-                  <tr key={branch.id} className="transition-colors hover:bg-[#F8FAFC]">
-                    <td className="py-2.5 font-medium text-[#0F172A]">{branch.name || '—'}</td>
-                    <td className="py-2.5 text-[#64748B]">{branch.location || branch.address || '—'}</td>
-                    <td className="py-2.5 font-semibold text-[#0F172A] tabular-nums">{branch.employeeCount ?? '—'}</td>
-                    <td className="py-2.5">
-                      <Badge label={branch.status || 'Active'} variant={STATUS_COLORS[branch.status?.toLowerCase()] || 'success'} />
-                    </td>
-                  </tr>
-                ))}
-                {branchSummaryList.length === 0 && (
-                  <tr><td colSpan="4" className="py-8 text-center text-sm text-[#94A3B8]">No branches yet</td></tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </Card>
 
       <div className="mb-6 grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Card>
@@ -479,7 +440,7 @@ const EnterpriseAdminDashboard = memo(function EnterpriseAdminDashboard({ branch
         </Card>
       </div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5">
         <Card>
           <h3 className="mb-4 text-[14.5px] font-semibold text-[#0F172A]">Pending Leave Approvals</h3>
           <div className="space-y-3">
@@ -498,37 +459,13 @@ const EnterpriseAdminDashboard = memo(function EnterpriseAdminDashboard({ branch
             {pendingLeaves.length === 0 && <p className="py-6 text-center text-sm text-[#94A3B8]">No pending approvals</p>}
           </div>
         </Card>
-
-        <Card>
-          <h3 className="mb-4 text-[14.5px] font-semibold text-[#0F172A]">Recent Leave Requests</h3>
-          <table className="w-full text-[13.5px]">
-            <thead>
-              <tr className="border-b border-[#E2E8F0] text-[11.5px] uppercase tracking-[0.05em] text-[#64748B]">
-                <th className="pb-2 text-left font-semibold">Employee</th>
-                <th className="pb-2 text-left font-semibold">Type</th>
-                <th className="pb-2 text-left font-semibold">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#F1F5F9]">
-              {(leave.data || []).slice(0, 6).map(l => (
-                <tr key={l.id} className="transition-colors hover:bg-[#F8FAFC]">
-                  <td className="py-2.5 font-medium text-[#0F172A]">{l.employeeName || '—'}</td>
-                  <td className="py-2.5 text-[#64748B]">{l.leaveTypeName || '—'}</td>
-                  <td className="py-2.5"><Badge label={l.status} variant={STATUS_COLORS[l.status?.toLowerCase()] || 'default'} /></td>
-                </tr>
-              ))}
-              {(leave.data || []).length === 0 && <tr><td colSpan="3" className="py-6 text-center text-sm text-[#94A3B8]">No requests</td></tr>}
-            </tbody>
-          </table>
-        </Card>
       </div>
     </>
   )
 })
 
-const BranchHRDashboard = memo(function BranchHRDashboard({ headcount, attendanceDashboard, attendanceReport, leave, helpdesk }) {
+const BranchHRDashboard = memo(function BranchHRDashboard({ headcount, attendanceDashboard, attendanceReport, leave }) {
   const pendingLeaves = useMemo(() => (leave.data || []).filter(l => l.status === 'PENDING'), [leave.data])
-  const openTickets = useMemo(() => (helpdesk.data || []).filter(t => t.status === 'OPEN'), [helpdesk.data])
 
   const deptData = useMemo(() => (headcount?.departmentBreakdown || []).map(d => ({
     name: d.department?.length > 14 ? d.department.slice(0, 14) + '…' : d.department,
@@ -543,17 +480,11 @@ const BranchHRDashboard = memo(function BranchHRDashboard({ headcount, attendanc
 
   return (
     <>
-      <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard title="Total Employees" value={headcount?.total ?? '—'} icon={Users} color="blue" />
         <StatCard title="Active Employees" value={headcount?.active ?? '—'} icon={CheckCircle2} color="emerald" />
         <StatCard title="Checked In Today" value={attendanceDashboard?.employeesClockedInToday ?? '—'} icon={Clock} color="blue" />
         <StatCard title="Late Arrivals" value={attendanceDashboard?.lateEmployees ?? '—'} icon={XCircle} color="amber" />
-      </div>
-
-      <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <StatCard title="Pending Leave Approvals" value={pendingLeaves.length} icon={CalendarDays} color="amber" />
-        <StatCard title="Open Tickets" value={openTickets.length} icon={Ticket} color="red" />
-        <StatCard title="Departments" value={deptData.length || '—'} icon={BarChart3} color="slate" />
       </div>
 
       <div className="mb-6 grid grid-cols-1 gap-5 lg:grid-cols-2">
@@ -647,30 +578,6 @@ function AccountantDashboard({ leave, helpdesk }) {
         <StatCard title="Open Tickets" value={openTickets.length} icon={Ticket} color="red" />
         <StatCard title="Finance Overview" value="—" icon={Banknote} color="emerald" />
       </div>
-      <Card>
-        <h3 className="mb-4 text-[14.5px] font-semibold text-[#0F172A]">Recent Leave Requests</h3>
-        <table className="w-full text-[13.5px]">
-          <thead>
-            <tr className="border-b border-[#E2E8F0] text-[11.5px] uppercase tracking-[0.05em] text-[#64748B]">
-              <th className="pb-2 text-left font-semibold">Employee</th>
-              <th className="pb-2 text-left font-semibold">Type</th>
-              <th className="pb-2 text-left font-semibold">Dates</th>
-              <th className="pb-2 text-left font-semibold">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-[#F1F5F9]">
-            {(leave.data || []).slice(0, 8).map(l => (
-              <tr key={l.id} className="transition-colors hover:bg-[#F8FAFC]">
-                <td className="py-2.5 font-medium text-[#0F172A]">{l.employeeName || '—'}</td>
-                <td className="py-2.5 text-[#64748B]">{l.leaveTypeName || '—'}</td>
-                <td className="py-2.5 text-xs text-[#64748B]">{formatDate(l.startDate)} – {formatDate(l.endDate)}</td>
-                <td className="py-2.5"><Badge label={l.status} variant={STATUS_COLORS[l.status?.toLowerCase()] || 'default'} /></td>
-              </tr>
-            ))}
-            {(leave.data || []).length === 0 && <tr><td colSpan="4" className="py-6 text-center text-sm text-[#94A3B8]">No requests</td></tr>}
-          </tbody>
-        </table>
-      </Card>
     </>
   )
 }
@@ -709,8 +616,10 @@ function DeptManagerDashboard({ leave, headcount }) {
 // ─── Personal attendance section — shown for ALL roles ────────────────────────
 export function PersonalAttendanceSection() {
   const dispatch = useDispatch()
+  const navigate = useNavigate()
   const openPerformanceNotification = usePerformanceNotification()
   const notifications = useSelector(selectNotifications)
+  const [reviewNotification, setReviewNotification] = useState(null)
   const calendarDays = useSelector(selectCalendarDays)
   const calendarLoading = useSelector(selectCalendarLoading)
 
@@ -795,16 +704,16 @@ export function PersonalAttendanceSection() {
           <div className="flex justify-center py-10"><Spinner /></div>
         ) : (
           <>
-            <div className="mb-1 grid grid-cols-7">
-              {WEEKDAYS.map((wd, i) => (
-                <div key={wd} className={`py-1 text-center text-[11px] font-semibold uppercase ${i === 0 ? 'text-[#DC2626]' : 'text-[#94A3B8]'}`}>
+            <div className="mb-1 grid grid-cols-7 gap-1 text-center text-xs">
+              {WEEKDAYS.map((wd) => (
+                <div key={wd} className={`pb-1 font-medium ${wd === 'Sun' ? 'text-[#DC2626]' : 'text-gray-500'}`}>
                   {wd}
                 </div>
               ))}
             </div>
-            <div className="grid grid-cols-7 gap-y-1">
+            <div className="grid grid-cols-7 gap-1 text-center text-xs">
               {cells.map((cell, idx) => {
-                if (!cell) return <div key={`e-${idx}`} />
+                if (!cell) return <span key={`e-${idx}`} />
                 const { day, dateStr: ds, data } = cell
                 const isToday = ds === todayStr
                 const isFuture = !data || data.dayType === 'future'
@@ -816,42 +725,40 @@ export function PersonalAttendanceSection() {
                 const subLabel = getCalendarSubLabel(dayType, data)
                 if (canRegularise) {
                   return (
-                    <div key={ds} className="flex flex-col items-center justify-start py-0.5">
-                      <button
-                        type="button"
-                        onClick={() => setRegDay({ ...data, date: ds, dayType })}
-                        title={isPendingReg ? `${ds} — ${meta.label} (Regularisation pending)` : `${ds} — ${meta.label} · Click to request regularisation`}
-                        aria-label={isPendingReg ? `Day ${day}, ${dayType}, regularisation pending` : `Day ${day}, ${dayType}, request regularisation`}
-                        className={`relative flex h-8 w-8 max-w-full cursor-pointer items-center justify-center rounded-full text-xs font-semibold tabular-nums transition-all duration-150 hover:scale-110 hover:ring-2 hover:ring-[#F59E0B] hover:ring-offset-1 focus:outline-none focus:ring-2 focus:ring-[#2563EB] focus:ring-offset-1 ${meta.circle} ${isToday ? 'ring-2 ring-[#2563EB] ring-offset-2' : ''}`}
-                      >
-                        {day}
-                        {isPendingReg && (
-                          <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-[#2563EB] ring-2 ring-white" aria-hidden="true" />
-                        )}
-                      </button>
-                      <span className="mt-0.5 h-3 text-[9.5px] font-bold leading-none text-[#64748B]">{subLabel}</span>
-                    </div>
+                    <button
+                      key={ds}
+                      type="button"
+                      onClick={() => setRegDay({ ...data, date: ds, dayType })}
+                      title={isPendingReg ? `${ds} — ${meta.label} (Regularisation pending)` : `${ds} — ${meta.label} · Click to request regularisation`}
+                      aria-label={isPendingReg ? `Day ${day}, ${dayType}, regularisation pending` : `Day ${day}, ${dayType}, request regularisation`}
+                      className={`relative flex aspect-square flex-col items-center justify-center rounded-lg font-medium tabular-nums transition-all duration-150 hover:opacity-90 hover:ring-2 hover:ring-[#F59E0B] hover:ring-offset-1 focus:outline-none focus:ring-2 focus:ring-[#2563EB] ${meta.circle} ${isToday ? 'ring-2 ring-indigo-700 ring-offset-1' : ''}`}
+                    >
+                      <span>{day}</span>
+                      {subLabel && <span className="text-[9px] font-bold leading-none opacity-90">{subLabel}</span>}
+                      {isPendingReg && (
+                        <span className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-[#2563EB] ring-1 ring-white" aria-hidden="true" />
+                      )}
+                    </button>
                   )
                 }
                 return (
-                  <div key={ds} className="flex flex-col items-center justify-start py-0.5">
-                    <span
-                      title={data?.holidayName || data?.leaveTypeName || meta.label || undefined}
-                      className={`relative flex h-8 w-8 max-w-full items-center justify-center rounded-full text-xs font-semibold tabular-nums transition-transform ${
-                        isFuture ? 'text-[#CBD5E1]' : meta.circle
-                      } ${isToday && !isFuture ? 'ring-2 ring-[#2563EB] ring-offset-2' : ''}`}
-                    >
-                      {day}
-                      {isRegPresent && (
-                        <span
-                          aria-label="Regularised"
-                          className="absolute -right-0.5 -top-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-emerald-700 text-[9px] font-bold text-white ring-1 ring-white"
-                        >
-                          ✓
-                        </span>
-                      )}
-                    </span>
-                    <span className="mt-0.5 h-3 text-[9.5px] font-bold leading-none text-[#64748B]">{subLabel}</span>
+                  <div
+                    key={ds}
+                    title={data?.holidayName || data?.leaveTypeName || meta.label || undefined}
+                    className={`relative flex aspect-square flex-col items-center justify-center rounded-lg font-medium tabular-nums ${
+                      isFuture ? 'bg-gray-50/60 text-gray-300' : meta.circle
+                    } ${isToday && !isFuture ? 'ring-2 ring-indigo-700 ring-offset-1' : ''}`}
+                  >
+                    <span>{day}</span>
+                    {subLabel && <span className="text-[9px] font-bold leading-none opacity-90">{subLabel}</span>}
+                    {isRegPresent && (
+                      <span
+                        aria-label="Regularised"
+                        className="absolute right-0.5 top-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-emerald-700 text-[8px] font-bold text-white ring-1 ring-white"
+                      >
+                        ✓
+                      </span>
+                    )}
                   </div>
                 )
               })}
@@ -918,73 +825,158 @@ export function PersonalAttendanceSection() {
         </div>
       </Card>
 
-      {/* Notifications */}
+      {/* Performance & Recent Activity */}
       <Card>
-        <div className="mb-4 flex items-center justify-between gap-2">
+        <div className="mb-3.5 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#EFF6FF] text-[#2563EB]">
-              <Bell className="h-4 w-4" strokeWidth={1.85} />
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#6854E8]/10 text-[#6854E8]">
+              <BarChart3 className="h-4 w-4" strokeWidth={1.85} />
             </div>
-            <h3 className="text-[14.5px] font-semibold text-[#0F172A]">Notifications</h3>
+            <h3 className="text-[14.5px] font-semibold text-[#0F172A]">Performance</h3>
           </div>
-          <div className="flex items-center gap-2 text-xs text-[#64748B]">
-            <button
-              type="button"
-              onClick={() => dispatch(markAllNotificationsRead())}
-              className="inline-flex items-center gap-1 transition-colors hover:text-[#2563EB]"
-            >
-              <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={1.85} /> Mark read
-            </button>
-            <span className="text-[#CBD5E1]">·</span>
-            <button
-              type="button"
-              onClick={() => setDismissed(true)}
-              className="inline-flex items-center gap-0.5 transition-colors hover:text-[#DC2626]"
-            >
-              <X className="h-3.5 w-3.5" strokeWidth={2} /> Clear
-            </button>
-          </div>
+          <Link
+            to="/performance"
+            className="inline-flex items-center gap-1 text-xs font-semibold text-[#6854E8] hover:underline"
+          >
+            Open <ChevronRight className="h-3.5 w-3.5" strokeWidth={2} />
+          </Link>
         </div>
-        <div className="max-h-64 space-y-3 overflow-y-auto pr-1">
-          {visibleNotifications.length === 0 ? (
-            <p className="py-8 text-center text-sm text-[#94A3B8]">No notifications</p>
-          ) : (
-            visibleNotifications.slice(0, 8).map(n => (
-              <div key={n.id} className="flex items-start gap-2.5">
-                <span className={`mt-1.5 h-2 w-2 flex-shrink-0 rounded-full ${n.isRead ? 'bg-[#CBD5E1]' : 'bg-[#2563EB]'}`} />
-                <div className="min-w-0 flex-1">
-                  {performanceNotificationTarget(n) ? (
+
+        {/* Performance Quick Navigation */}
+        <div className="mb-4 grid grid-cols-2 gap-2">
+          {[
+            { to: '/performance', label: 'Overview', desc: 'Team progress' },
+            { to: '/performance/kpis', label: 'KPIs', desc: 'Targets & updates' },
+            { to: '/performance/library', label: 'JD Library', desc: 'Role descriptions' },
+            { to: '/performance/reviews', label: 'Reviews', desc: 'Cycle ratings' },
+          ].map(item => (
+            <Link
+              key={item.to}
+              to={item.to}
+              className="group rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/70 px-3 py-2 transition-all hover:border-[#6854E8]/40 hover:bg-[#6854E8]/5"
+            >
+              <p className="text-xs font-semibold text-[#0F172A] group-hover:text-[#6854E8]">{item.label}</p>
+              <p className="text-[10.5px] text-[#64748B]">{item.desc}</p>
+            </Link>
+          ))}
+        </div>
+
+        {/* Recent Activity */}
+        <div className="border-t border-[#F1F5F9] pt-3">
+          <div className="mb-2.5 flex items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold uppercase tracking-[0.06em] text-[#64748B]">
+              <Bell className="h-3.5 w-3.5 text-[#6854E8]" strokeWidth={1.85} />
+              Recent Activity
+            </span>
+            <div className="flex items-center gap-2 text-[11px] text-[#64748B]">
+              <button
+                type="button"
+                onClick={() => dispatch(markAllNotificationsRead())}
+                className="inline-flex items-center gap-1 transition-colors hover:text-[#6854E8]"
+              >
+                <CheckCircle2 className="h-3 w-3" strokeWidth={1.85} /> Mark read
+              </button>
+              <span className="text-[#CBD5E1]">·</span>
+              <button
+                type="button"
+                onClick={() => setDismissed(true)}
+                className="inline-flex items-center gap-0.5 transition-colors hover:text-[#DC2626]"
+              >
+                <X className="h-3 w-3" strokeWidth={2} /> Clear
+              </button>
+            </div>
+          </div>
+          <div className="max-h-40 space-y-2.5 overflow-y-auto pr-1">
+            {visibleNotifications.length === 0 ? (
+              <p className="py-4 text-center text-xs text-[#94A3B8]">No recent activity</p>
+            ) : (
+              visibleNotifications.slice(0, 6).map(n => (
+                <div key={n.id} className="flex items-start gap-2">
+                  <span className={`mt-1.5 h-1.5 w-1.5 flex-shrink-0 rounded-full ${n.isRead ? 'bg-[#CBD5E1]' : 'bg-[#6854E8]'}`} />
+                  <div className="min-w-0 flex-1">
+                    {(() => {
+                      if (performanceNotificationTarget(n)) {
+                        return (
+                          <button
+                            type="button"
+                            className="text-left text-xs font-medium leading-snug text-[#0F172A] transition-colors hover:text-[#6854E8] hover:underline"
+                            onClick={() => openPerformanceNotification(n, async () => {
+                              if (!n.isRead) { try { await dispatch(markNotificationRead(n.id)).unwrap() } catch { /* ignore */ } }
+                            })}
+                          >
+                            {n.message || n.title || 'Notification'}
+                          </button>
+                        )
+                      }
+                      const reviewTarget = extractReviewTarget(n)
+                      if (reviewTarget) {
+                        return (
+                          <button
+                            type="button"
+                            className="text-left text-xs font-medium leading-snug text-[#0F172A] transition-colors hover:text-[#6854E8] hover:underline"
+                            onClick={async () => {
+                              if (!n.isRead) { try { await dispatch(markNotificationRead(n.id)).unwrap() } catch { /* ignore */ } }
+                              setReviewNotification(n)
+                            }}
+                          >
+                            {n.message || n.title || 'Notification'}
+                          </button>
+                        )
+                      }
+                      const rawLink = n.redirect || n.link || n.url
+                      const msg = (n.message || n.title || '').toLowerCase()
+                      const targetRoute = (typeof rawLink === 'string' && rawLink.startsWith('/'))
+                        ? rawLink
+                        : msg.includes('leave')
+                          ? '/leave'
+                          : (msg.includes('regularis') || msg.includes('regulariz'))
+                            ? '/attendance/regularisation'
+                            : msg.includes('attendance')
+                              ? '/attendance'
+                              : (msg.includes('ticket') || msg.includes('helpdesk'))
+                                ? '/helpdesk'
+                                : null
+                      if (targetRoute) {
+                        return (
+                          <button
+                            type="button"
+                            className="text-left text-xs font-medium leading-snug text-[#0F172A] transition-colors hover:text-[#6854E8] hover:underline"
+                            onClick={async () => {
+                              if (!n.isRead) { try { await dispatch(markNotificationRead(n.id)).unwrap() } catch { /* ignore */ } }
+                              navigate(targetRoute)
+                            }}
+                          >
+                            {n.message || n.title || 'Notification'}
+                          </button>
+                        )
+                      }
+                      return <p className="text-xs font-medium leading-snug text-[#0F172A]">{n.message || n.title || 'Notification'}</p>
+                    })()}
+                    <p className="mt-0.5 text-[10.5px] text-[#94A3B8]">
+                      {timeAgo(n.createdAt || n.timestamp)} by {n.triggeredBy || n.senderName || 'system'}
+                    </p>
+                  </div>
+                  {!n.isRead && (
                     <button
                       type="button"
-                      className="text-left text-xs font-medium leading-snug text-[#0F172A] hover:text-[#2563EB] hover:underline"
-                      onClick={() => openPerformanceNotification(n, async () => {
-                        if (!n.isRead) { try { await dispatch(markNotificationRead(n.id)).unwrap() } catch { /* ignore */ } }
-                      })}
+                      onClick={() => dispatch(markNotificationRead(n.id))}
+                      aria-label="Mark notification as read"
+                      className="flex h-5 w-5 flex-shrink-0 items-center justify-center rounded-full bg-[#6854E8]/10 text-[#6854E8] transition-colors hover:bg-[#6854E8] hover:text-white"
                     >
-                      {n.message || n.title || 'Notification'}
+                      <CheckCircle2 className="h-3 w-3" strokeWidth={2} />
                     </button>
-                  ) : (
-                    <p className="text-xs font-medium leading-snug text-[#0F172A]">{n.message || n.title || 'Notification'}</p>
                   )}
-                  <p className="mt-0.5 text-[11px] text-[#94A3B8]">
-                    {timeAgo(n.createdAt || n.timestamp)} by {n.triggeredBy || n.senderName || 'system'}
-                  </p>
                 </div>
-                {!n.isRead && (
-                  <button
-                    type="button"
-                    onClick={() => dispatch(markNotificationRead(n.id))}
-                    aria-label="Mark notification as read"
-                    className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-[#EFF6FF] text-[#2563EB] transition-colors hover:bg-[#2563EB] hover:text-white"
-                  >
-                    <CheckCircle2 className="h-3.5 w-3.5" strokeWidth={2} />
-                  </button>
-                )}
-              </div>
-            ))
-          )}
+              ))
+            )}
+          </div>
         </div>
       </Card>
+      <RequestReviewDrawer
+        notification={reviewNotification}
+        onClose={() => setReviewNotification(null)}
+        onActionComplete={() => dispatch(fetchNotifications({ page: 0, size: 20 }))}
+      />
     </div>
   )
 }
@@ -992,7 +984,6 @@ export function PersonalAttendanceSection() {
 // ─── Main Dashboard ────────────────────────────────────────────────────────────
 
 export default function DashboardPage() {
-  const navigate = useNavigate()
   const dispatch = useDispatch()
   const { isPlatformAdmin, isEnterpriseAdmin, isBranchAdmin, isHRManager, isAccountant, isDeptManager, user, effectiveCompanyId } = useAuth()
   const leave = useSelector(s => s.leave)
@@ -1080,13 +1071,9 @@ export default function DashboardPage() {
         title="Dashboard"
         subtitle={subtitle}
         actions={
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-y-2">
             <ClockActionButton user={user} {...clock} />
-            <IosAppInstallButton />
-            <Button onClick={() => navigate('/performance')}>
-              <span>Performance</span>
-              <ChevronRight className="h-4 w-4" strokeWidth={2} />
-            </Button>
+            <MoodCheckInCard open={clock.moodOpen} moodStatus={clock.moodStatus} onClose={clock.closeMood} />
           </div>
         }
       />
@@ -1094,6 +1081,10 @@ export default function DashboardPage() {
       <WelcomeAttendanceCard user={user} clock={clock} />
 
       <PersonalAttendanceSection />
+
+      {isManagerTier && !isAcc && effectiveCompanyId && (
+        <TeamMoodCard companyId={effectiveCompanyId} />
+      )}
 
       {isSuperAdmin && !selectedCompanyId && (
         <PlatformAdminDashboard

@@ -11,6 +11,22 @@ import { performancePeople, performanceLink } from './performance-workspace'
 import PerformanceKpis from './SmartPerformanceKpis'
 import { apiError, BackToPerformance, base, control, dayText, Download, Field, latest, LoadState, panel, PerformanceAvatar, Status, usePerformance } from './SmartPerformanceUi'
 
+function cycleLabelFor(c, anchorStart) {
+  if (!c?.start) return ''
+  const [y, m] = String(c.start).slice(0, 7).split('-').map(Number)
+  if (!y || !m) return ''
+  const freq = c.frequency || 'QUARTERLY'
+  if (freq === 'ANNUAL') return `Annual ${y}`
+  const anchor = anchorStart || c.start
+  const [ay, am] = String(anchor).slice(0, 7).split('-').map(Number)
+  const step = freq === 'HALF_YEARLY' ? 6 : 3
+  const count = freq === 'HALF_YEARLY' ? 2 : 4
+  const prefix = freq === 'HALF_YEARLY' ? 'H' : 'Q'
+  const diffMonths = (y - (ay || y)) * 12 + (m - (am || m))
+  const idx = (((Math.floor(diffMonths / step)) % count) + count) % count
+  return `${prefix}${idx + 1} ${y}`
+}
+
 export default function PerformanceRecord({ employeeId }) {
   const { hasRole } = useAuth()
   const isStaffManager = hasRole('PLATFORM_SUPER_ADMIN', 'SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'COMPANY_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER', 'DEPARTMENT_MANAGER', 'MANAGER')
@@ -172,10 +188,22 @@ export default function PerformanceRecord({ employeeId }) {
             <p className="text-[10.5px] font-semibold uppercase tracking-wider text-[#64748B]">Reporting Manager</p>
             <p className="mt-0.5 text-xs font-bold text-[#0F172A]">{data.manager || 'Unassigned'}</p>
           </div>
-          <div className="min-w-[200px]">
+          <div className="min-w-[240px]">
             <Field label="Performance Cycle">
-              <select className={control} value={data.settings.id} onChange={event => setParameter('cycle', event.target.value === data.cycles[0]?.id ? '' : event.target.value)}>
-                {(data.cycles || []).map(c => <option key={c.id} value={c.id}>{dayText(c.start)} – {dayText(c.end)}</option>)}
+              <select className={control} value={cycleId === 'annual' ? 'annual' : data.settings.id} onChange={event => setParameter('cycle', event.target.value === data.cycles[0]?.id ? '' : event.target.value)}>
+                {(data.cycles || []).map(c => {
+                  const lbl = cycleLabelFor(c, data.cycles?.[0]?.start || data.settings?.start)
+                  return (
+                    <option key={c.id} value={c.id}>
+                      {lbl ? `${lbl} · ` : ''}{dayText(c.start)} – {dayText(c.end)}
+                    </option>
+                  )
+                })}
+                {(data.annualSummary || []).length > 1 && (
+                  <option value="annual">
+                    Annual {String(data.annualSummary[0]?.start || data.settings?.start || '').slice(0, 4)} (All Cycles)
+                  </option>
+                )}
               </select>
             </Field>
           </div>
@@ -183,7 +211,19 @@ export default function PerformanceRecord({ employeeId }) {
       </section>
       {error && <div className="mb-3"><LoadState error={error} retry={resource.retry} /></div>}
       {status && <p role="status" className="mb-3 flex items-center gap-1.5 text-sm text-emerald-700"><CheckCircleIcon className="size-4 shrink-0" />{status}</p>}
-      {tab === 'kpis' ? <PerformanceKpis key={data.settings.id} data={displayData} act={act} busy={busy} initialMode={query.get('review') === '1' ? 'review' : 'progress'} initialEditing={!readOnlyPreview && query.get('addKpi') === '1'} /> : (
+      {tab === 'kpis' && cycleId === 'annual' ? (
+        <AnnualAppraisalView
+          data={data}
+          onOpenCycle={(id, reviewMode) => {
+            const next = new URLSearchParams(query)
+            if (id === data.cycles?.[0]?.id) next.delete('cycle')
+            else next.set('cycle', id)
+            if (reviewMode) next.set('review', '1')
+            else next.delete('review')
+            setQuery(next, { replace: true })
+          }}
+        />
+      ) : tab === 'kpis' ? <PerformanceKpis key={data.settings.id} data={displayData} cycleLabel={cycleLabelFor(data.settings, data.cycles?.[0]?.start || data.settings?.start)} act={act} busy={busy} initialMode={query.get('review') === '1' ? 'review' : 'progress'} initialEditing={!readOnlyPreview && query.get('addKpi') === '1'} /> : (
         <section className={panel}>
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 p-4 sm:p-5">
             <div className="min-w-0">
@@ -269,5 +309,124 @@ function LibraryAssignment({ busy, defaultRole }) {
       <div><p className="text-sm font-semibold text-indigo-950">Choose a JD from the library</p><p className="mt-1 text-sm text-indigo-900">Choose a saved JD for this employee. Save your changes before leaving this page.</p></div>
       <Link to={`/performance/assignments${defaultRole ? '?position=' + encodeURIComponent(defaultRole) : ''}`} aria-disabled={busy} onClick={event=>{if(busy)event.preventDefault()}} className="rounded-lg border border-indigo-200 bg-white px-3 py-2 text-sm font-semibold text-indigo-700">Choose JD</Link>
     </div>
+  )
+}
+
+function AnnualAppraisalView({ data, onOpenCycle }) {
+  const cycles = data.annualSummary || []
+  const done = cycles.filter(c => c.reviewStatus === 'RELEASED')
+  const avgRating = done.length
+    ? (done.reduce((sum, c) => sum + Number(c.finalRating || 0), 0) / done.length).toFixed(1)
+    : null
+  const yearLabel = String(cycles[0]?.start || data.settings?.start || '').slice(0, 4)
+
+  return (
+    <section className={`${panel} space-y-5 p-4 sm:p-6`}>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 pb-4">
+        <div>
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-base font-bold text-[#0F172A]">Annual Appraisal Summary {yearLabel}</h3>
+            <span className="inline-flex items-center rounded-full bg-[#6854E8]/10 px-2.5 py-0.5 text-xs font-bold text-[#6854E8]">
+              {done.length} / {cycles.length} cycles finalized
+            </span>
+          </div>
+          <p className="mt-0.5 text-xs text-[#64748B]">
+            Combined view of all review cycles for {data.name}
+            {cycles[0]?.start && cycles[cycles.length - 1]?.end ? ` (${dayText(cycles[0].start)} – ${dayText(cycles[cycles.length - 1].end)})` : ''}.
+          </p>
+        </div>
+        {avgRating && (
+          <div className="rounded-xl border border-[#BBF7D0] bg-[#DCFCE7] px-4 py-2 text-right">
+            <p className="text-[10.5px] font-bold uppercase tracking-wider text-[#15803D]">Combined Average Rating</p>
+            <p className="text-lg font-extrabold text-[#15803D] tabular-nums">{avgRating} / 3</p>
+          </div>
+        )}
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-2">
+        {cycles.map(c => {
+          const isReleased = c.reviewStatus === 'RELEASED'
+          const isCurrent = c.state === 'CURRENT'
+          return (
+            <div key={c.id} className="flex flex-col justify-between gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAFC]/60 p-4">
+              <div className="space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="text-sm font-bold text-[#0F172A]">{c.shortLabel}</span>
+                    <span className="ml-2 text-xs text-[#64748B]">{dayText(c.start)} – {dayText(c.end)}</span>
+                  </div>
+                  <span className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                    isReleased
+                      ? (c.cycleOutcome === 'FAILED' ? 'bg-[#FEE2E2] text-[#B91C1C]' : 'bg-[#DCFCE7] text-[#15803D]')
+                      : isCurrent
+                        ? 'bg-[#EDE9FE] text-[#6854E8]'
+                        : 'bg-[#F1F5F9] text-[#64748B]'
+                  }`}>
+                    {isReleased
+                      ? (c.cycleOutcome === 'FAILED' ? 'Failed' : 'Completed')
+                      : isCurrent
+                        ? 'Current cycle'
+                        : c.reviewStatus === 'SUBMITTED'
+                          ? 'Pending HR'
+                          : 'Upcoming'}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 text-xs text-[#334155]">
+                  <span>KPIs: <strong>{c.kpiCount || 0}</strong></span>
+                  <span>Progress: <strong className="text-[#6854E8] tabular-nums">{c.avgPct || 0}%</strong></span>
+                  {isReleased && c.finalRating > 0 && (
+                    <span className={`inline-flex rounded-full bg-white px-2.5 py-0.5 font-bold ring-1 ${
+                      c.cycleOutcome === 'FAILED'
+                        ? 'text-[#B91C1C] ring-[#FECACA]'
+                        : 'text-[#15803D] ring-[#BBF7D0]'
+                    }`}>
+                      Result: {c.ratingLabel || `${c.finalRating}/3`} ({c.finalRating}/3)
+                    </span>
+                  )}
+                  {c.carryForwardCount > 0 && (
+                    <span className="inline-flex rounded-full bg-amber-50 px-2.5 py-0.5 font-semibold text-amber-800 ring-1 ring-amber-200">
+                      {c.carryForwardCount} carried forward
+                    </span>
+                  )}
+                </div>
+
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
+                  <div className="h-full rounded-full bg-[#6854E8]" style={{ width: `${c.avgPct || 0}%` }} />
+                </div>
+
+                {c.managerSummary && (
+                  <p className="rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs leading-relaxed text-[#334155]">
+                    <span className="font-semibold text-[#0F172A]">Manager summary: </span>
+                    {c.managerSummary}
+                  </p>
+                )}
+              </div>
+
+              {c.hasStoredCycle && (
+                <div className="flex justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onOpenCycle(c.id, false)}
+                    className="rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#334155] hover:border-[#6854E8] hover:text-[#6854E8]"
+                  >
+                    Open {c.shortLabel} KPIs
+                  </button>
+                  {isReleased && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenCycle(c.id, true)}
+                      className="rounded-lg bg-[#6854E8] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#5743D6]"
+                    >
+                      View {c.shortLabel} results →
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
+    </section>
   )
 }

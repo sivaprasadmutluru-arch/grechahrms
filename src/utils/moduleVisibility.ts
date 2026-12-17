@@ -4,6 +4,7 @@ const moduleKeys: Record<string, string> = {
   'Automated Payroll': 'payslips', 'Payslip Import': 'payslips',
   loans: 'loans', Loans: 'loans', 'Loan Requests': 'loans',
   reimbursements: 'reimbursements', Reimbursements: 'reimbursements',
+  projects: 'projects', Projects: 'projects',
 };
 export function moduleIsVisible(page: string, visibility: ModuleVisibility): boolean {
   const key = moduleKeys[page];

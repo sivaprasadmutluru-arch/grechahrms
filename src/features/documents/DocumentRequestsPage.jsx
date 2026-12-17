@@ -4,21 +4,25 @@ import { useForm } from 'react-hook-form'
 import toast from 'react-hot-toast'
 import {
   fetchDocumentRequests, createDocumentRequest, deleteDocumentRequest,
-  fetchSubmissionStatus,
-  selectDocumentRequests, selectDocumentsLoading,
+  fetchSubmissionStatus, fetchMyDocuments, approveDocument, rejectDocument,
+  selectDocumentRequests, selectDocuments, selectDocumentsLoading,
   selectSubmissionStatus, selectSubmissionLoading,
 } from './documentsSlice'
 import { fetchAll as fetchEmployees, selectAll as selectEmployees } from '../employees/employeesSlice'
 import api from '../../services/api'
 import PageHeader from '../../components/common/PageHeader'
 import Button from '../../components/common/Button'
+import Badge from '../../components/common/Badge'
 import DataTable from '../../components/common/DataTable'
 import Modal from '../../components/common/Modal'
 import Input from '../../components/common/Input'
 import Select from '../../components/common/Select'
 import ConfirmModal from '../../components/common/ConfirmModal'
+import ProtectedFileActions from '../../components/common/ProtectedFileActions'
 import useAuth from '../../hooks/useAuth'
 import { formatDate } from '../../utils/formatters'
+
+const DOC_STATUS_VARIANT = { APPROVED: 'success', REJECTED: 'danger', SUBMITTED: 'info', REQUESTED: 'warning' }
 
 const FORMAT_OPTIONS = [
   { value: 'ANY', label: 'Any' },
@@ -33,10 +37,13 @@ export default function DocumentRequestsPage() {
   const dispatch = useDispatch()
   const { user } = useAuth()
   const requests = useSelector(selectDocumentRequests)
+  const uploadedDocs = useSelector(selectDocuments)
   const loading = useSelector(selectDocumentsLoading)
   const employees = useSelector(selectEmployees)
   const submissionStatus = useSelector(selectSubmissionStatus)
   const submissionLoading = useSelector(selectSubmissionLoading)
+  const [activeTab, setActiveTab] = useState('uploads')
+  const [docStatusFilter, setDocStatusFilter] = useState('ALL')
   const [modalOpen, setModalOpen] = useState(false)
   const [editTarget, setEditTarget] = useState(null)
   const [confirmModal, setConfirmModal] = useState({ open: false, id: null })
@@ -46,8 +53,21 @@ export default function DocumentRequestsPage() {
 
   useEffect(() => {
     dispatch(fetchDocumentRequests())
+    dispatch(fetchMyDocuments())
     dispatch(fetchEmployees({ page: 0, size: 200 }))
   }, [dispatch])
+
+  const handleApproveDoc = async (id) => {
+    try { await dispatch(approveDocument(id)).unwrap(); toast.success('Document approved') }
+    catch (e) { toast.error(e || 'Failed to approve document') }
+  }
+
+  const handleRejectDoc = async (id) => {
+    const reason = window.prompt('Reject reason (optional):')
+    if (reason === null) return
+    try { await dispatch(rejectDocument({ id, rejectReason: reason })).unwrap(); toast.success('Document rejected') }
+    catch (e) { toast.error(e || 'Failed to reject document') }
+  }
 
   const openEdit = (row) => {
     setEditTarget(row)
@@ -123,11 +143,94 @@ export default function DocumentRequestsPage() {
     )},
   ]
 
+  const pendingUploadCount = uploadedDocs.filter(d => d.status === 'SUBMITTED' || d.status === 'REQUESTED').length
+  const filteredUploads = uploadedDocs
+    .filter(d => docStatusFilter === 'ALL' || (d.status || 'SUBMITTED') === docStatusFilter)
+    .slice()
+    .sort((a, b) => (b.id || 0) - (a.id || 0))
+
+  const uploadColumns = [
+    { id: 'employee', header: 'Employee', cell: ({ row }) => {
+      const emp = row.original.employee
+      return emp ? `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || '—' : '—'
+    }},
+    { accessorKey: 'title', header: 'Document Title' },
+    { id: 'source', header: 'Source', cell: ({ row }) => (
+      <span className="text-xs text-gray-600">
+        {row.original.documentRequest?.title ? `Request: ${row.original.documentRequest.title}` : 'Direct Upload'}
+      </span>
+    )},
+    { id: 'file', header: 'File', cell: ({ row }) => (
+      <ProtectedFileActions filePath={row.original.filePath} companyId={row.original.company?.id} />
+    )},
+    { accessorKey: 'createdAt', header: 'Uploaded', cell: ({ getValue }) => (
+      <span className="text-xs text-[#64748B] tabular-nums">{formatDate(getValue())}</span>
+    )},
+    { accessorKey: 'expiryDate', header: 'Expires', cell: ({ getValue }) => formatDate(getValue()) },
+    { id: 'status', header: 'Status', cell: ({ row }) => (
+      <Badge label={row.original.status || 'SUBMITTED'} variant={DOC_STATUS_VARIANT[row.original.status] || 'default'} />
+    )},
+    { id: 'actions', header: '', cell: ({ row }) => {
+      const s = row.original.status
+      if (s === 'APPROVED' || s === 'REJECTED') return null
+      return (
+        <div className="flex gap-2">
+          <Button size="sm" variant="success" onClick={() => handleApproveDoc(row.original.id)}>Approve</Button>
+          <Button size="sm" variant="danger" onClick={() => handleRejectDoc(row.original.id)}>Reject</Button>
+        </div>
+      )
+    }},
+  ]
+
   return (
-    <div>
-      <PageHeader title="Document Requests" subtitle="Manage employee document requests"
+    <div className="space-y-4">
+      <PageHeader title="Document Requests & Approvals" subtitle="Review and approve all uploaded employee documents or manage requests"
         actions={<Button onClick={() => { setEditTarget(null); reset(); setModalOpen(true) }}>+ New Request</Button>} />
-      <DataTable columns={columns} data={requests} loading={loading} />
+
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 pb-3">
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={() => setActiveTab('uploads')}
+            className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition ${activeTab === 'uploads' ? 'bg-indigo-600 text-white' : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'}`}
+          >
+            All Uploaded Documents ({uploadedDocs.length}){pendingUploadCount > 0 ? ` · ${pendingUploadCount} Pending` : ''}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('requests')}
+            className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition ${activeTab === 'requests' ? 'bg-indigo-600 text-white' : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'}`}
+          >
+            Document Requests ({requests.length})
+          </button>
+        </div>
+
+        {activeTab === 'uploads' && (
+          <div className="flex gap-1.5">
+            {[
+              { key: 'ALL', label: 'All' },
+              { key: 'SUBMITTED', label: 'Pending Approval' },
+              { key: 'APPROVED', label: 'Approved' },
+              { key: 'REJECTED', label: 'Rejected' },
+            ].map(f => (
+              <button
+                key={f.key}
+                type="button"
+                onClick={() => setDocStatusFilter(f.key)}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium ${docStatusFilter === f.key ? 'bg-indigo-100 text-indigo-700' : 'text-gray-600 hover:bg-gray-100'}`}
+              >
+                {f.label}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {activeTab === 'uploads' ? (
+        <DataTable columns={uploadColumns} data={filteredUploads} loading={loading} />
+      ) : (
+        <DataTable columns={columns} data={requests} loading={loading} />
+      )}
       <ConfirmModal
         open={confirmModal.open}
         onClose={() => setConfirmModal({ open: false, id: null })}

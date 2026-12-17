@@ -60,9 +60,33 @@ export default function ProtectedFileActions({ filePath, companyId }) {
       <button type="button" disabled={busy} onClick={() => open(false)} className="text-xs text-indigo-700 hover:underline disabled:opacity-50">{busy ? 'Loading…' : 'View'}</button>
       <button type="button" disabled={busy} onClick={() => open(true)} className="text-xs text-indigo-700 hover:underline disabled:opacity-50">Download</button>
     </div>
-    <Modal open={!!preview} onClose={() => setPreview(null)} title="Document" size="xl">
+    <Modal
+      open={!!preview}
+      onClose={() => setPreview(null)}
+      title="Document"
+      size="xl"
+      footer={preview && (
+        <div className="flex justify-end gap-2">
+          <a
+            href={preview.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="px-3 py-1.5 text-xs font-medium rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50"
+          >
+            Open in new tab
+          </a>
+          <button
+            type="button"
+            onClick={() => open(true)}
+            className="px-3 py-1.5 text-xs font-medium rounded-lg bg-indigo-600 text-white hover:bg-indigo-700"
+          >
+            Download
+          </button>
+        </div>
+      )}
+    >
       {preview?.type === 'application/pdf'
-        ? <iframe sandbox="" title="Document preview" src={preview.url} className="w-full h-[65vh]" />
+        ? <iframe title="Document preview" src={preview.url} className="w-full h-[65vh] rounded border border-gray-200" />
         : preview && <img src={preview.url} alt="Document" className="max-h-[65vh] max-w-full mx-auto" />}
     </Modal>
   </>

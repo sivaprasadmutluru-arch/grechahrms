@@ -39,6 +39,7 @@ const OPTIONAL_MODULES = [
   { key: 'payslips', label: 'Payslips', description: 'Employee payslips and salary documents' },
   { key: 'loans', label: 'Loans', description: 'Employee loan requests and repayments' },
   { key: 'reimbursements', label: 'Reimbursements', description: 'Employee reimbursement claims' },
+  { key: 'projects', label: 'Projects', description: 'Project tracking, tasks, and timesheets' },
 ]
 
 const COMMON_CURRENCIES = [

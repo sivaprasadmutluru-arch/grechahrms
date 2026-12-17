@@ -631,6 +631,7 @@ const OPTIONAL_MODULE_PATHS = {
   payslips: '/payroll/payslips',
   loans: '/payroll/loans',
   reimbursements: '/payroll/reimbursements',
+  projects: '/projects',
 }
 
 function applyModuleVisibility(sections, visibility) {

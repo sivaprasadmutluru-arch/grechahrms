@@ -3,16 +3,22 @@ import { useDispatch } from 'react-redux'
 import { useForm } from 'react-hook-form'
 import { toast } from 'react-hot-toast'
 import api from '../../../services/api'
-import { createDocument } from '../../documents/documentsSlice'
+import { createDocument, approveDocument, rejectDocument } from '../../documents/documentsSlice'
 import Spinner from '../../../components/common/Spinner'
 import Button from '../../../components/common/Button'
+import Badge from '../../../components/common/Badge'
 import Modal from '../../../components/common/Modal'
 import Input from '../../../components/common/Input'
 import { formatDate } from '../../../utils/formatters'
 import ProtectedFileActions from '../../../components/common/ProtectedFileActions'
+import useAuth from '../../../hooks/useAuth'
+
+const STATUS_VARIANT = { APPROVED: 'success', REJECTED: 'danger', SUBMITTED: 'info', REQUESTED: 'warning' }
 
 export default function DocumentsTab({ employeeId, companyId }) {
   const dispatch = useDispatch()
+  const { hasRole } = useAuth()
+  const canReview = hasRole('PLATFORM_SUPER_ADMIN', 'SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER')
   const [docs, setDocs]       = useState([])
   const [loading, setLoading] = useState(true)
   const [modalOpen, setModalOpen] = useState(false)
@@ -63,6 +69,28 @@ export default function DocumentsTab({ employeeId, companyId }) {
     }
   }
 
+  const handleApprove = async (docId) => {
+    try {
+      await dispatch(approveDocument(docId)).unwrap()
+      toast.success('Document approved')
+      loadDocs()
+    } catch (e) {
+      toast.error(typeof e === 'string' ? e : 'Failed to approve document')
+    }
+  }
+
+  const handleReject = async (docId) => {
+    const reason = window.prompt('Reject reason (optional):')
+    if (reason === null) return
+    try {
+      await dispatch(rejectDocument({ id: docId, rejectReason: reason })).unwrap()
+      toast.success('Document rejected')
+      loadDocs()
+    } catch (e) {
+      toast.error(typeof e === 'string' ? e : 'Failed to reject document')
+    }
+  }
+
   if (loading) return <div className="flex justify-center py-10"><Spinner /></div>
 
   return (
@@ -76,15 +104,27 @@ export default function DocumentsTab({ employeeId, companyId }) {
       ) : (
         <div className="space-y-2">
           {docs.map(doc => (
-            <div key={doc.id} className="flex items-center justify-between p-3 rounded-lg border border-gray-200 hover:bg-gray-50">
+            <div key={doc.id} className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg border border-gray-200 hover:bg-gray-50">
               <div>
-                <p className="text-sm font-medium text-gray-800">{doc.title || doc.fileName || 'Document'}</p>
+                <div className="flex items-center gap-2">
+                  <p className="text-sm font-medium text-gray-800">{doc.title || doc.fileName || 'Document'}</p>
+                  <Badge label={doc.status || 'SUBMITTED'} variant={STATUS_VARIANT[doc.status] || 'default'} />
+                </div>
                 <div className="flex flex-wrap gap-3 text-xs text-gray-400 mt-0.5">
                   {doc.createdAt && <span>Uploaded {formatDate(doc.createdAt)}</span>}
                   {doc.expiryDate && <span>Expires {formatDate(doc.expiryDate)}</span>}
+                  {doc.rejectReason && <span className="text-red-500">Reason: {doc.rejectReason}</span>}
                 </div>
               </div>
-              <ProtectedFileActions filePath={doc.filePath} companyId={companyId} />
+              <div className="flex items-center gap-3">
+                <ProtectedFileActions filePath={doc.filePath} companyId={companyId} />
+                {canReview && doc.status !== 'APPROVED' && doc.status !== 'REJECTED' && (
+                  <div className="flex items-center gap-1.5">
+                    <Button size="sm" variant="success" onClick={() => handleApprove(doc.id)}>Approve</Button>
+                    <Button size="sm" variant="danger" onClick={() => handleReject(doc.id)}>Reject</Button>
+                  </div>
+                )}
+              </div>
             </div>
           ))}
         </div>

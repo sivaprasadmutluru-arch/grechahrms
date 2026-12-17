@@ -106,7 +106,7 @@ public class DocumentService {
 
     @Transactional(readOnly = true)
     public List<EmployeeDocument> listDocuments() {
-        var spec = ScopeFilter.<EmployeeDocument>byEmployee();
+        var spec = ScopeFilter.<EmployeeDocument>byEmployeeCompany();
         return spec != null ? employeeDocumentRepository.findAll(spec) : employeeDocumentRepository.findAll();
     }
 
@@ -116,10 +116,14 @@ public class DocumentService {
     }
 
     public EmployeeDocument createDocument(EmployeeDocument document) {
+        Employee emp = null;
         if (document.getEmployee() != null && document.getEmployee().getId() != null) {
-            document.setEmployee(employeeRepository.getReferenceById(document.getEmployee().getId()));
+            emp = employeeRepository.findById(document.getEmployee().getId()).orElse(null);
+            document.setEmployee(emp != null ? emp : employeeRepository.getReferenceById(document.getEmployee().getId()));
         }
-        if (document.getCompany() != null && document.getCompany().getId() != null) {
+        if (emp != null && emp.getCompany() != null) {
+            document.setCompany(emp.getCompany());
+        } else if (document.getCompany() != null && document.getCompany().getId() != null) {
             document.setCompany(companyRepository.getReferenceById(document.getCompany().getId()));
         }
         if (document.getStatus() == null) {

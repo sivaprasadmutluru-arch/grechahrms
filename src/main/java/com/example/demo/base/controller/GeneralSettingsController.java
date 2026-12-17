@@ -38,7 +38,7 @@ import java.util.Properties;
 @Tag(name = "General Settings")
 public class GeneralSettingsController {
 
-    private static final List<String> MODULE_KEYS = List.of("payslips", "loans", "reimbursements");
+    private static final List<String> MODULE_KEYS = List.of("payslips", "loans", "reimbursements", "projects");
 
     private final CompanyDateTimeFormatRepository dateTimeFormatRepository;
     private final DashboardComponentSettingRepository dashboardComponentSettingRepository;

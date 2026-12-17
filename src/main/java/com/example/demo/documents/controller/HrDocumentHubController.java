@@ -47,9 +47,18 @@ public class HrDocumentHubController {
 
     @PostMapping("/expiry/{documentId}/remind")
     @PreAuthorize("hasAnyRole('PLATFORM_SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER')")
-    @Operation(summary = "Send immediate in-app and branded email expiry alert to the employee")
+    @Operation(summary = "Send immediate in-app and branded email expiry alert to HR and the employee")
     public ResponseEntity<Map<String, Object>> sendReminder(@PathVariable Long documentId) {
         return ResponseEntity.ok(expiryService.sendManualReminder(documentId));
+    }
+
+    @PostMapping("/expiry/run-reminders")
+    @PreAuthorize("hasAnyRole('PLATFORM_SUPER_ADMIN', 'ENTERPRISE_ADMIN', 'BRANCH_ADMIN', 'HR_MANAGER')")
+    @Operation(summary = "Run due document expiry reminders immediately for the active company")
+    public ResponseEntity<Map<String, Object>> runDueReminders() {
+        Long companyId = activeCompanyId();
+        int alerted = companyId != null ? expiryService.runDailyRemindersForCompany(companyId) : 0;
+        return ResponseEntity.ok(Map.of("alerted", alerted, "message", "Processed " + alerted + " due document reminder(s)."));
     }
 
     @GetMapping("/signatories")

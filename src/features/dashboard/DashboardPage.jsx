@@ -9,12 +9,13 @@ import {
 import {
   Users, CalendarDays, Ticket, Building2, CheckCircle2, XCircle,
   Clock, Layers, BarChart3, Banknote, ChevronLeft, ChevronRight,
-  Bell, Zap, FileText, X, LayoutDashboard,
+  Bell, Zap, FileText, X, LayoutDashboard, Snowflake,
 } from 'lucide-react'
 import { API_BASE_URL } from '../../config/constants'
 import api from '../../services/api'
 import MoodCheckInCard from './MoodCheckInCard'
 import TeamMoodCard from './TeamMoodCard'
+import SnowfallOverlay from './SnowfallOverlay'
 import StatCard from '../../components/common/StatCard'
 import Card from '../../components/common/Card'
 import PageHeader from '../../components/common/PageHeader'
@@ -1062,16 +1063,50 @@ export default function DashboardPage() {
 
   const clock = useDashboardClock(user)
   const { LocationModal } = clock
+  const [snowEnabled, setSnowEnabled] = useState(() => {
+    try {
+      return window.localStorage.getItem('grecha_dashboard_snow') !== 'false'
+    } catch {
+      return true
+    }
+  })
+
+  const toggleSnow = () => {
+    setSnowEnabled(prev => {
+      const next = !prev
+      try {
+        window.localStorage.setItem('grecha_dashboard_snow', String(next))
+      } catch {
+        // ignore storage errors
+      }
+      return next
+    })
+  }
 
   return (
     <div>
+      {snowEnabled && <SnowfallOverlay />}
       <LocationModal />
       <PageHeader
         icon={LayoutDashboard}
         title="Dashboard"
         subtitle={subtitle}
         actions={
-          <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-y-2">
+          <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={toggleSnow}
+              title={snowEnabled ? 'Turn off New Year snow' : 'Turn on New Year snow'}
+              aria-pressed={snowEnabled}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                snowEnabled
+                  ? 'border-[#BFDBFE] bg-[#EFF6FF] text-[#2563EB] hover:bg-[#DBEAFE]'
+                  : 'border-[#E2E8F0] bg-white text-[#64748B] hover:bg-[#F8FAFC]'
+              }`}
+            >
+              <Snowflake className="h-3.5 w-3.5" />
+              <span>Snow</span>
+            </button>
             <ClockActionButton user={user} {...clock} />
             <MoodCheckInCard open={clock.moodOpen} moodStatus={clock.moodStatus} onClose={clock.closeMood} />
           </div>

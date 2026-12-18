@@ -21,6 +21,7 @@ import ConfirmModal from '../../components/common/ConfirmModal'
 import ProtectedFileActions from '../../components/common/ProtectedFileActions'
 import useAuth from '../../hooks/useAuth'
 import { formatDate } from '../../utils/formatters'
+import { UAE_DOCUMENT_TYPES, documentTypeLabel, inferDocumentType } from './documentTypes'
 
 const DOC_STATUS_VARIANT = { APPROVED: 'success', REJECTED: 'danger', SUBMITTED: 'info', REQUESTED: 'warning' }
 
@@ -44,6 +45,7 @@ export default function DocumentRequestsPage() {
   const submissionLoading = useSelector(selectSubmissionLoading)
   const [activeTab, setActiveTab] = useState('uploads')
   const [docStatusFilter, setDocStatusFilter] = useState('ALL')
+  const [docTypeFilter, setDocTypeFilter] = useState('ALL')
   const [modalOpen, setModalOpen] = useState(false)
   const [editTarget, setEditTarget] = useState(null)
   const [confirmModal, setConfirmModal] = useState({ open: false, id: null })
@@ -143,9 +145,13 @@ export default function DocumentRequestsPage() {
     )},
   ]
 
-  const pendingUploadCount = uploadedDocs.filter(d => d.status === 'SUBMITTED' || d.status === 'REQUESTED').length
-  const filteredUploads = uploadedDocs
-    .filter(d => docStatusFilter === 'ALL' || (d.status || 'SUBMITTED') === docStatusFilter)
+  const actualUploadedDocs = uploadedDocs.filter(d => Boolean(d.filePath))
+  const pendingUploadCount = actualUploadedDocs.filter(d => d.status === 'SUBMITTED' || d.status === 'REQUESTED').length
+  const filteredUploads = actualUploadedDocs
+    .filter(d =>
+      (docStatusFilter === 'ALL' || (d.status || 'SUBMITTED') === docStatusFilter)
+      && (docTypeFilter === 'ALL' || inferDocumentType(d) === docTypeFilter)
+    )
     .slice()
     .sort((a, b) => (b.id || 0) - (a.id || 0))
 
@@ -155,6 +161,11 @@ export default function DocumentRequestsPage() {
       return emp ? `${emp.firstName || ''} ${emp.lastName || ''}`.trim() || '—' : '—'
     }},
     { accessorKey: 'title', header: 'Document Title' },
+    { id: 'documentType', header: 'Type', cell: ({ row }) => (
+      <span className="rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
+        {documentTypeLabel(row.original.documentType, row.original.title)}
+      </span>
+    )},
     { id: 'source', header: 'Source', cell: ({ row }) => (
       <span className="text-xs text-gray-600">
         {row.original.documentRequest?.title ? `Request: ${row.original.documentRequest.title}` : 'Direct Upload'}
@@ -194,7 +205,7 @@ export default function DocumentRequestsPage() {
             onClick={() => setActiveTab('uploads')}
             className={`px-3.5 py-1.5 rounded-lg text-sm font-medium transition ${activeTab === 'uploads' ? 'bg-indigo-600 text-white' : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50'}`}
           >
-            All Uploaded Documents ({uploadedDocs.length}){pendingUploadCount > 0 ? ` · ${pendingUploadCount} Pending` : ''}
+            All Uploaded Documents ({actualUploadedDocs.length}){pendingUploadCount > 0 ? ` · ${pendingUploadCount} Pending` : ''}
           </button>
           <button
             type="button"
@@ -206,7 +217,19 @@ export default function DocumentRequestsPage() {
         </div>
 
         {activeTab === 'uploads' && (
-          <div className="flex gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              aria-label="Filter by document type"
+              value={docTypeFilter}
+              onChange={e => setDocTypeFilter(e.target.value)}
+              className="rounded-lg border border-gray-200 bg-white px-2.5 py-1 text-xs font-medium text-gray-700 focus:border-indigo-500 focus:outline-none"
+            >
+              <option value="ALL">All Document Types</option>
+              {UAE_DOCUMENT_TYPES.map(t => (
+                <option key={t.value} value={t.value}>{t.label}</option>
+              ))}
+            </select>
+            <div className="flex gap-1.5">
             {[
               { key: 'ALL', label: 'All' },
               { key: 'SUBMITTED', label: 'Pending Approval' },
@@ -222,6 +245,7 @@ export default function DocumentRequestsPage() {
                 {f.label}
               </button>
             ))}
+            </div>
           </div>
         )}
       </div>

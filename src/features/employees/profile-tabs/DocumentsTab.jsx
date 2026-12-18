@@ -9,9 +9,11 @@ import Button from '../../../components/common/Button'
 import Badge from '../../../components/common/Badge'
 import Modal from '../../../components/common/Modal'
 import Input from '../../../components/common/Input'
+import Select from '../../../components/common/Select'
 import { formatDate } from '../../../utils/formatters'
 import ProtectedFileActions from '../../../components/common/ProtectedFileActions'
 import useAuth from '../../../hooks/useAuth'
+import { UAE_DOCUMENT_TYPES, REQUIRED_UAE_DOC_TYPES, documentTypeLabel, inferDocumentType } from '../../documents/documentTypes'
 
 const STATUS_VARIANT = { APPROVED: 'success', REJECTED: 'danger', SUBMITTED: 'info', REQUESTED: 'warning' }
 
@@ -23,7 +25,9 @@ export default function DocumentsTab({ employeeId, companyId }) {
   const [loading, setLoading] = useState(true)
   const [modalOpen, setModalOpen] = useState(false)
   const [uploading, setUploading] = useState(false)
-  const { register, handleSubmit, reset, formState: { errors } } = useForm()
+  const { register, handleSubmit, reset, setValue, getValues, formState: { errors } } = useForm({
+    defaultValues: { documentType: 'PASSPORT', title: '', issueDate: '', expiryDate: '' },
+  })
 
   const loadDocs = useCallback(() => {
     if (!employeeId) return
@@ -50,6 +54,7 @@ export default function DocumentsTab({ employeeId, companyId }) {
       }
       await dispatch(createDocument({
         title: data.title,
+        documentType: data.documentType || 'OTHER',
         issueDate: data.issueDate || null,
         expiryDate: data.expiryDate || null,
         status: 'SUBMITTED',
@@ -94,9 +99,32 @@ export default function DocumentsTab({ employeeId, companyId }) {
   if (loading) return <div className="flex justify-center py-10"><Spinner /></div>
 
   return (
-    <div>
-      <div className="flex justify-end mb-3">
-        <Button size="sm" onClick={() => { reset(); setModalOpen(true) }}>+ Upload Document</Button>
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-xs font-semibold text-gray-500 mr-1">UAE Checklist:</span>
+          {REQUIRED_UAE_DOC_TYPES.map(req => {
+            const match = docs.find(d => inferDocumentType(d) === req.value && d.status !== 'REJECTED')
+            const approved = match?.status === 'APPROVED'
+            const submitted = !!match && !approved
+            return (
+              <span
+                key={req.value}
+                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-medium ${
+                  approved
+                    ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200'
+                    : submitted
+                      ? 'bg-blue-50 text-blue-700 ring-1 ring-blue-200'
+                      : 'bg-amber-50 text-amber-700 ring-1 ring-amber-200'
+                }`}
+              >
+                <span>{approved ? '✓' : submitted ? '•' : '!'}</span>
+                <span>{req.label}</span>
+              </span>
+            )
+          })}
+        </div>
+        <Button size="sm" onClick={() => { reset({ documentType: 'PASSPORT', title: 'Passport', issueDate: '', expiryDate: '' }); setModalOpen(true) }}>+ Upload Document</Button>
       </div>
 
       {docs.length === 0 ? (
@@ -106,8 +134,11 @@ export default function DocumentsTab({ employeeId, companyId }) {
           {docs.map(doc => (
             <div key={doc.id} className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-lg border border-gray-200 hover:bg-gray-50">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <p className="text-sm font-medium text-gray-800">{doc.title || doc.fileName || 'Document'}</p>
+                  <span className="rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
+                    {documentTypeLabel(doc.documentType, doc.title)}
+                  </span>
                   <Badge label={doc.status || 'SUBMITTED'} variant={STATUS_VARIANT[doc.status] || 'default'} />
                 </div>
                 <div className="flex flex-wrap gap-3 text-xs text-gray-400 mt-0.5">
@@ -142,6 +173,18 @@ export default function DocumentsTab({ employeeId, companyId }) {
         }
       >
         <div className="space-y-4">
+          <Select
+            label="Document Type"
+            options={UAE_DOCUMENT_TYPES.map(d => ({ value: d.value, label: d.requiredUae ? `${d.label} (Required)` : d.label }))}
+            {...register('documentType', {
+              onChange: (e) => {
+                const chosen = UAE_DOCUMENT_TYPES.find(d => d.value === e.target.value)
+                const cur = String(getValues('title') || '').trim()
+                const isDefaultTitle = !cur || UAE_DOCUMENT_TYPES.some(d => d.label === cur)
+                if (chosen && isDefaultTitle) setValue('title', chosen.label)
+              },
+            })}
+          />
           <Input label="Title" error={errors.title?.message} placeholder="e.g. Passport"
             {...register('title', { required: 'Required' })} />
           <div>

@@ -12,9 +12,11 @@ import DataTable from '../../components/common/DataTable'
 import Badge from '../../components/common/Badge'
 import Modal from '../../components/common/Modal'
 import Input from '../../components/common/Input'
+import Select from '../../components/common/Select'
 import ProtectedFileActions from '../../components/common/ProtectedFileActions'
 import useAuth from '../../hooks/useAuth'
 import { formatDate } from '../../utils/formatters'
+import { UAE_DOCUMENT_TYPES, documentTypeLabel } from './documentTypes'
 
 const STATUS_VARIANT = { APPROVED: 'success', REJECTED: 'danger', SUBMITTED: 'info', REQUESTED: 'warning' }
 
@@ -27,7 +29,9 @@ export default function MyDocumentsPage() {
   const loading = useSelector(selectDocumentsLoading)
   const [modalOpen, setModalOpen] = useState(false)
   const [respondingTo, setRespondingTo] = useState(null) // document request being responded to
-  const { register, handleSubmit, reset, formState: { errors } } = useForm()
+  const { register, handleSubmit, reset, setValue, getValues, formState: { errors } } = useForm({
+    defaultValues: { documentType: 'PASSPORT', title: 'Passport' },
+  })
 
   useEffect(() => {
     dispatch(fetchMyDocuments())
@@ -48,13 +52,13 @@ export default function MyDocumentsPage() {
 
   const openRespond = (request) => {
     setRespondingTo(request)
-    reset({ title: request.title })
+    reset({ documentType: 'OTHER', title: request.title })
     setModalOpen(true)
   }
 
   const openSubmit = () => {
     setRespondingTo(null)
-    reset({})
+    reset({ documentType: 'PASSPORT', title: 'Passport' })
     setModalOpen(true)
   }
 
@@ -69,6 +73,7 @@ export default function MyDocumentsPage() {
       }
       await dispatch(createDocument({
         title: data.title,
+        documentType: data.documentType || 'OTHER',
         issueDate: data.issueDate || null,
         expiryDate: data.expiryDate || null,
         notifyBeforeDays: data.notifyBeforeDays ? Number(data.notifyBeforeDays) : null,
@@ -89,6 +94,11 @@ export default function MyDocumentsPage() {
 
   const columns = [
     { accessorKey: 'title', header: 'Title' },
+    { id: 'documentType', header: 'Type', cell: ({ row }) => (
+      <span className="rounded bg-indigo-50 px-2 py-0.5 text-[11px] font-medium text-indigo-700">
+        {documentTypeLabel(row.original.documentType, row.original.title)}
+      </span>
+    )},
     { id: 'file', header: 'Document', cell: ({ row }) => <ProtectedFileActions filePath={row.original.filePath} companyId={row.original.company?.id} /> },
     { id: 'employee', header: 'Employee', cell: ({ row }) => {
       const emp = row.original.employee
@@ -164,6 +174,18 @@ export default function MyDocumentsPage() {
           </div>
         }>
         <div className="space-y-4">
+          <Select
+            label="Document Type"
+            options={UAE_DOCUMENT_TYPES.map(d => ({ value: d.value, label: d.requiredUae ? `${d.label} (Required)` : d.label }))}
+            {...register('documentType', {
+              onChange: (e) => {
+                const chosen = UAE_DOCUMENT_TYPES.find(d => d.value === e.target.value)
+                const cur = String(getValues('title') || '').trim()
+                const isDefaultTitle = !cur || UAE_DOCUMENT_TYPES.some(d => d.label === cur)
+                if (chosen && isDefaultTitle) setValue('title', chosen.label)
+              },
+            })}
+          />
           <Input label="Title" error={errors.title?.message} {...register('title', { required: 'Required' })} />
           {!isEmp && (
             <Input label="Employee ID" error={errors.employeeId?.message} {...register('employeeId', { required: !user?.employeeId ? 'Required' : false })} />

@@ -28,6 +28,8 @@ import Avatar from '../../components/common/Avatar'
 import Button from '../../components/common/Button'
 import Modal from '../../components/common/Modal'
 import Spinner from '../../components/common/Spinner'
+import ProtectedFileActions from '../../components/common/ProtectedFileActions'
+import { inferDocumentType } from './documentTypes'
 import { formatDate } from '../../utils/formatters'
 import { fetchAll as fetchEmployees, selectAll as selectEmployees } from '../employees/employeesSlice'
 
@@ -99,10 +101,12 @@ export default function HrDocumentsHubPage() {
   const [addForm, setAddForm] = useState({
     employeeId: '',
     title: 'Emirates ID',
+    documentType: 'EMIRATES_ID',
     issueDate: '',
     expiryDate: '',
     notifyBeforeDays: 30,
   })
+  const [addFile, setAddFile] = useState(null)
   const [addBusy, setAddBusy] = useState(false)
 
   // HR Signatory selector & Logo/Signature readiness verification
@@ -221,16 +225,26 @@ export default function HrDocumentsHubPage() {
     }
     setAddBusy(true)
     try {
+      let filePath = null
+      if (addFile) {
+        const fd = new FormData()
+        fd.append('file', addFile)
+        const uploadRes = await api.post('/files/document', fd)
+        filePath = uploadRes.data?.path || null
+      }
       await api.post('/documents/hub/expiry/quick-add', {
         employeeId: Number(addForm.employeeId),
         title: addForm.title.trim(),
+        documentType: addForm.documentType || inferDocumentType({ title: addForm.title }),
+        filePath,
         issueDate: addForm.issueDate || null,
         expiryDate: addForm.expiryDate,
         notifyBeforeDays: Number(addForm.notifyBeforeDays) || 30,
       })
-      toast.success('Document added to expiry tracker')
+      toast.success(filePath ? 'Document uploaded & added to expiry tracker' : 'Document added to expiry tracker')
       setAddOpen(false)
-      setAddForm({ employeeId: '', title: 'Emirates ID', issueDate: '', expiryDate: '', notifyBeforeDays: 30 })
+      setAddFile(null)
+      setAddForm({ employeeId: '', title: 'Emirates ID', documentType: 'EMIRATES_ID', issueDate: '', expiryDate: '', notifyBeforeDays: 30 })
       loadDashboard()
     } catch (err) {
       toast.error(err?.response?.data?.message || 'Could not add document')
@@ -588,15 +602,18 @@ export default function HrDocumentsHubPage() {
                           </span>
                         </td>
                         <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            disabled={remindingId === item.id}
-                            onClick={() => handleRemind(item)}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] transition-colors hover:bg-[#DBEAFE] disabled:opacity-50"
-                          >
-                            <Mail className="h-3.5 w-3.5" />
-                            {remindingId === item.id ? 'Sending…' : 'Email Alert'}
-                          </button>
+                          <div className="inline-flex items-center justify-end gap-3">
+                            {item.filePath && <ProtectedFileActions filePath={item.filePath} />}
+                            <button
+                              type="button"
+                              disabled={remindingId === item.id}
+                              onClick={() => handleRemind(item)}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-1.5 text-xs font-semibold text-[#1D4ED8] transition-colors hover:bg-[#DBEAFE] disabled:opacity-50"
+                            >
+                              <Mail className="h-3.5 w-3.5" />
+                              {remindingId === item.id ? 'Sending…' : 'Email Alert'}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -1147,6 +1164,18 @@ export default function HrDocumentsHubPage() {
                 className="w-full rounded-xl border border-[#CBD5E1] bg-white px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#2563EB] focus:outline-none"
               />
             </div>
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-[#334155]">
+              Upload Document Copy (PDF, Image)
+            </label>
+            <input
+              type="file"
+              accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx"
+              onChange={e => setAddFile(e.target.files?.[0] || null)}
+              className="block w-full rounded-xl border border-[#CBD5E1] bg-white px-3 py-2 text-xs text-[#334155] file:mr-3 file:rounded-lg file:border-0 file:bg-[#EFF6FF] file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-[#1D4ED8] hover:file:bg-[#DBEAFE]"
+            />
           </div>
 
           <div>

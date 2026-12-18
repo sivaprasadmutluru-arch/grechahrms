@@ -47,7 +47,59 @@ const TICKET_PRIORITIES = [
   { value: 'CRITICAL', label: 'Critical' },
 ]
 
-const QUICK_TOPICS = ['Leave', 'Attendance', 'Payroll', 'Profile', 'Documents']
+const QUICK_TOPICS = ['Leave', 'Attendance', 'KPIs & Performance', 'Payroll', 'Documents']
+
+export function isTestOnlyFaq(f) {
+  const isTest = (s) => /^(\s*test\s*\d*)+$/i.test(String(s || '').trim())
+  const q = String(f?.question || '').trim()
+  const a = String(f?.answer || '').trim()
+  return !q || isTest(q) || isTest(a)
+}
+
+export const BUILTIN_GUIDES = [
+  {
+    id: 'guide-checkin',
+    question: 'How do I check in, check out, and submit my daily Team Mood?',
+    answer: 'Open Dashboard or Attendance and click Check In. If your company enables Team Mood Pulse, a quick 4-level mood prompt slides in automatically right after check-in — all responses are 100% anonymous.',
+    category: { id: 'builtin-attendance', title: 'Attendance' },
+  },
+  {
+    id: 'guide-regularisation',
+    question: 'How do I request attendance regularisation for a missed punch?',
+    answer: 'Go to Attendance → Regularisation (or click a day on your Attendance Calendar) and submit a regularisation request with your check-in/check-out time and reason for manager/HR approval.',
+    category: { id: 'builtin-attendance', title: 'Attendance' },
+  },
+  {
+    id: 'guide-leave',
+    question: 'How do I apply for leave and check my remaining leave balance?',
+    answer: 'Go to Leave → Leave Requests to submit a new request, or Leave → Leave Balance to view your allocated, used, and pending days per leave type.',
+    category: { id: 'builtin-leave', title: 'Leave' },
+  },
+  {
+    id: 'guide-kpis',
+    question: 'How does the KPI & Performance Review cycle work?',
+    answer: '1) Your JD is assigned and KPIs are created for the active cycle. 2) Accept your KPIs to make them live. 3) Update KPI progress % and comments/blockers regularly. 4) At cycle end, your reporting manager submits a review, HR calibrates/approves it, and you acknowledge the final appraisal.',
+    category: { id: 'builtin-kpis', title: 'KPIs & Performance' },
+  },
+  {
+    id: 'guide-docs',
+    question: 'Where do I upload documents and how does HR approve them?',
+    answer: 'Go to Employee → My Documents to upload requested or personal compliance documents. HR/Admins can preview, download, and approve all uploaded documents under Document Requests & Approvals, and track upcoming expiries in Expiry & HR Letters.',
+    category: { id: 'builtin-docs', title: 'Documents' },
+  },
+  {
+    id: 'guide-payroll',
+    question: 'Where can I view or download my monthly payslips?',
+    answer: 'Open Payroll → Payslips from the sidebar to view your monthly salary breakdown and download PDF payslips once released by HR.',
+    category: { id: 'builtin-payroll', title: 'Payroll' },
+  },
+  {
+    id: 'guide-ticket',
+    question: 'How do I raise a support ticket and track its status?',
+    answer: 'Click Create Ticket in the Help Center header (or go to Helpdesk) to submit an issue with priority and details. You can track live status updates and replies under Recent Tickets.',
+    category: { id: 'builtin-support', title: 'Support' },
+  },
+]
 
 export default function HelpCenterPage() {
   const dispatch = useDispatch()
@@ -118,14 +170,33 @@ export default function HelpCenterPage() {
     setSelectedCategory('')
   }, [])
 
+  const cleanCategories = useMemo(() => {
+    const isTest = (s) => /^(\s*test\s*\d*)+$/i.test(String(s || '').trim())
+    const seen = new Set()
+    return (faqCategories || []).filter(c => {
+      const t = String(c?.title || '').trim()
+      if (!t || isTest(t) || seen.has(t.toLowerCase())) return false
+      seen.add(t.toLowerCase())
+      return true
+    })
+  }, [faqCategories])
+
+  const orgFaqs = useMemo(() => (faqs || []).filter(f => !isTestOnlyFaq(f)), [faqs])
+
+  const allFaqs = useMemo(() => {
+    return orgFaqs.length > 0 ? [...orgFaqs, ...BUILTIN_GUIDES] : BUILTIN_GUIDES
+  }, [orgFaqs])
+
   const filteredFaqs = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return (faqs || []).filter(faq => {
-      const matchCat = !selectedCategory || String(faq.category?.id) === selectedCategory
+    return allFaqs.filter(faq => {
+      const matchCat = !selectedCategory
+        || String(faq.category?.id) === selectedCategory
+        || String(faq.category?.title || '').toLowerCase() === selectedCategory.toLowerCase()
       const matchQ = !q || `${faq.question || ''} ${faq.answer || ''} ${faq.category?.title || ''}`.toLowerCase().includes(q)
       return matchCat && matchQ
-    }).slice(0, 8)
-  }, [faqs, query, selectedCategory])
+    }).slice(0, 10)
+  }, [allFaqs, query, selectedCategory])
 
   const recentTickets = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -157,7 +228,7 @@ export default function HelpCenterPage() {
         icon: BookOpen,
         to: '/helpdesk/faq',
         action: 'Browse Articles',
-        meta: `${(faqs || []).length} articles`,
+        meta: `${allFaqs.length} articles`,
         tone: 'bg-[#ECFDF5] text-[#047857] ring-[#A7F3D0]',
       },
     ]
@@ -186,26 +257,43 @@ export default function HelpCenterPage() {
       })
     }
     return base
-  }, [faqs, openTicketCount, openTicketModal, platform, showPlatformCard])
+  }, [allFaqs.length, openTicketCount, openTicketModal, platform, showPlatformCard])
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      {/* ── Zoho-Style Hero Search Banner ─────────────────────────────── */}
-      <section className="relative overflow-hidden rounded-2xl border border-[#DBEAFE] bg-gradient-to-b from-[#EFF6FF]/90 via-white to-white px-5 py-8 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:px-8 sm:py-10">
-        <div className="mx-auto max-w-2xl text-center">
-          <div className="mx-auto mb-3 inline-flex items-center gap-1.5 rounded-full border border-[#BFDBFE] bg-white px-3 py-1 text-xs font-medium text-[#1D4ED8] shadow-2xs">
-            <LifeBuoy className="h-3.5 w-3.5 text-[#2563EB]" strokeWidth={1.85} />
-            <span>GrechaHR Help Center</span>
+      {/* ── Clean Executive Support Header + Search Banner ─────────────── */}
+      <section className="relative overflow-hidden rounded-2xl border border-[#DBEAFE] bg-gradient-to-br from-[#EFF6FF] via-white to-[#F8FAFC] p-6 shadow-[0_1px_3px_rgba(15,23,42,0.04)] sm:p-8">
+        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#DBEAFE]/70 pb-5">
+          <div>
+            <div className="mb-2 inline-flex items-center gap-1.5 rounded-full border border-[#BFDBFE] bg-white px-3 py-1 text-xs font-medium text-[#1D4ED8] shadow-2xs">
+              <LifeBuoy className="h-3.5 w-3.5 text-[#2563EB]" strokeWidth={1.85} />
+              <span>GrechaHR Help Center</span>
+            </div>
+            <h1 className="text-[22px] font-bold tracking-[-0.02em] text-[#0F172A] sm:text-[26px]">
+              How can we help you today?
+            </h1>
+            <p className="mt-1 text-[13.5px] text-[#64748B]">
+              Search verified guides, check recent tickets, or raise a new support ticket.
+            </p>
           </div>
-          <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-[#0F172A] sm:text-[26px]">
-            How can we help you today?
-          </h1>
-          <p className="mt-1.5 text-[13.5px] text-[#64748B]">
-            Search knowledge base articles, check your recent tickets, or reach the right support team.
-          </p>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              to="/helpdesk"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#CBD5E1] bg-white px-3.5 py-2 text-xs font-semibold text-[#334155] transition hover:border-[#94A3B8] hover:bg-[#F8FAFC]"
+            >
+              <Ticket className="h-3.5 w-3.5 text-[#2563EB]" strokeWidth={2} />
+              <span>My Tickets ({openTicketCount} open)</span>
+            </Link>
+            <Button onClick={openTicketModal}>
+              <Plus className="h-4 w-4" strokeWidth={2.2} />
+              <span>Create Ticket</span>
+            </Button>
+          </div>
+        </div>
 
+        <div className="mt-5">
           {/* Search bar */}
-          <div className="relative mx-auto mt-5 max-w-xl">
+          <div className="relative max-w-2xl">
             <Search
               className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[#94A3B8]"
               strokeWidth={1.85}
@@ -214,7 +302,7 @@ export default function HelpCenterPage() {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search articles, policies, leave, payroll, or ticket #..."
+              placeholder="Search articles, policies, leave, KPIs, payroll, or ticket #..."
               aria-label="Search help center"
               className="h-11 w-full rounded-xl border border-[#CBD5E1] bg-white pl-10 pr-10 text-[14px] text-[#0F172A] shadow-xs placeholder:text-[#94A3B8] transition-all duration-150 hover:border-[#93C5FD] focus:border-[#2563EB] focus:outline-none focus:ring-4 focus:ring-[#2563EB]/12"
             />
@@ -231,8 +319,8 @@ export default function HelpCenterPage() {
           </div>
 
           {/* Topic quick-filter chips */}
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-1.5">
-            {faqCategories.length > 0 ? (
+          <div className="mt-3.5 flex flex-wrap items-center gap-1.5">
+            {cleanCategories.length > 0 ? (
               <>
                 <button
                   type="button"
@@ -245,7 +333,7 @@ export default function HelpCenterPage() {
                 >
                   All Topics
                 </button>
-                {faqCategories.slice(0, 6).map(cat => {
+                {cleanCategories.slice(0, 6).map(cat => {
                   const active = selectedCategory === String(cat.id)
                   return (
                     <button
@@ -264,16 +352,36 @@ export default function HelpCenterPage() {
                 })}
               </>
             ) : (
-              QUICK_TOPICS.map(topic => (
+              <>
                 <button
-                  key={topic}
                   type="button"
-                  onClick={() => setQuery(topic)}
-                  className="rounded-full border border-[#E2E8F0] bg-white px-3 py-1 text-xs font-medium text-[#475569] transition-all duration-150 hover:border-[#BFDBFE] hover:bg-[#EFF6FF] hover:text-[#2563EB]"
+                  onClick={() => setSelectedCategory('')}
+                  className={`rounded-full px-3 py-1 text-xs font-medium transition-all duration-150 ${
+                    !selectedCategory
+                      ? 'bg-[#2563EB] text-white shadow-2xs'
+                      : 'border border-[#E2E8F0] bg-white text-[#475569] hover:border-[#BFDBFE] hover:text-[#2563EB]'
+                  }`}
                 >
-                  {topic}
+                  All Topics
                 </button>
-              ))
+                {QUICK_TOPICS.map(topic => {
+                  const active = selectedCategory === topic
+                  return (
+                    <button
+                      key={topic}
+                      type="button"
+                      onClick={() => setSelectedCategory(active ? '' : topic)}
+                      className={`rounded-full px-3 py-1 text-xs font-medium transition-all duration-150 ${
+                        active
+                          ? 'bg-[#2563EB] text-white shadow-2xs'
+                          : 'border border-[#E2E8F0] bg-white text-[#475569] hover:border-[#BFDBFE] hover:bg-[#EFF6FF] hover:text-[#2563EB]'
+                      }`}
+                    >
+                      {topic}
+                    </button>
+                  )
+                })}
+              </>
             )}
           </div>
         </div>

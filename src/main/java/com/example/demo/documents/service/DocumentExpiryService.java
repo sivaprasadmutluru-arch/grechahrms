@@ -70,7 +70,9 @@ public class DocumentExpiryService {
             String urgency,
             String status,
             Integer notifyBeforeDays,
-            LocalDateTime createdAt
+            LocalDateTime createdAt,
+            String documentType,
+            String filePath
     ) {}
 
     public record ExpiryDashboard(
@@ -88,7 +90,9 @@ public class DocumentExpiryService {
             String title,
             LocalDate issueDate,
             LocalDate expiryDate,
-            Integer notifyBeforeDays
+            Integer notifyBeforeDays,
+            String documentType,
+            String filePath
     ) {}
 
     @Transactional(readOnly = true)
@@ -126,14 +130,16 @@ public class DocumentExpiryService {
                         emp.getJobPosition() != null ? emp.getJobPosition().getName()
                                 : (emp.getJobRole() != null ? emp.getJobRole().getName() : ""),
                         doc.getTitle(),
-                        categorize(doc.getTitle()),
+                        categorize(doc.getDocumentType(), doc.getTitle()),
                         doc.getIssueDate(),
                         doc.getExpiryDate(),
                         days,
                         urgency,
                         doc.getStatus() != null ? doc.getStatus().name() : "APPROVED",
                         doc.getNotifyBeforeDays(),
-                        doc.getCreatedAt()
+                        doc.getCreatedAt(),
+                        doc.getDocumentType(),
+                        doc.getFilePath()
                 ));
             }
         }
@@ -156,6 +162,12 @@ public class DocumentExpiryService {
         doc.setEmployee(emp);
         doc.setCompany(emp.getCompany());
         doc.setTitle(req.title().trim());
+        if (req.documentType() != null && !req.documentType().isBlank()) {
+            doc.setDocumentType(req.documentType().trim());
+        }
+        if (req.filePath() != null && !req.filePath().isBlank()) {
+            doc.setFilePath(req.filePath().trim());
+        }
         doc.setIssueDate(req.issueDate());
         doc.setExpiryDate(req.expiryDate());
         doc.setNotifyBeforeDays(req.notifyBeforeDays() != null && req.notifyBeforeDays() > 0 ? req.notifyBeforeDays() : 30);
@@ -171,9 +183,10 @@ public class DocumentExpiryService {
                 Objects.toString(emp.getBadgeId(), ""), Objects.toString(emp.getPhotoPath(), ""),
                 emp.getDepartment() != null ? emp.getDepartment().getName() : "",
                 emp.getJobPosition() != null ? emp.getJobPosition().getName() : "",
-                saved.getTitle(), categorize(saved.getTitle()),
+                saved.getTitle(), categorize(saved.getDocumentType(), saved.getTitle()),
                 saved.getIssueDate(), saved.getExpiryDate(),
-                days, classifyUrgency(days), saved.getStatus().name(), saved.getNotifyBeforeDays(), saved.getCreatedAt()
+                days, classifyUrgency(days), saved.getStatus().name(), saved.getNotifyBeforeDays(), saved.getCreatedAt(),
+                saved.getDocumentType(), saved.getFilePath()
         );
     }
 
@@ -375,6 +388,27 @@ public class DocumentExpiryService {
         if (daysRemaining <= 30) return "EXPIRING_SOON";
         if (daysRemaining <= 60) return "UPCOMING";
         return "VALID";
+    }
+
+    static String categorize(String documentType, String title) {
+        if (documentType != null && !documentType.isBlank()) {
+            return switch (documentType.trim().toUpperCase(Locale.ENGLISH)) {
+                case "EMIRATES_ID" -> "Emirates ID";
+                case "PASSPORT" -> "Passport";
+                case "RESIDENCE_VISA" -> "Visa / Residence";
+                case "LABOUR_CARD" -> "Labour Card";
+                case "HEALTH_INSURANCE" -> "Health Insurance";
+                case "DRIVING_LICENSE" -> "Driving License";
+                case "OFFER_LETTER" -> "Offer Letter";
+                case "EMPLOYMENT_CONTRACT" -> "Employment Contract";
+                case "EDUCATIONAL_CERTIFICATE" -> "Educational Certificate";
+                case "EXPERIENCE_CERTIFICATE" -> "Experience Certificate";
+                case "BANK_DETAILS" -> "Bank Details";
+                case "NOC" -> "NOC";
+                default -> categorize(title);
+            };
+        }
+        return categorize(title);
     }
 
     static String categorize(String title) {

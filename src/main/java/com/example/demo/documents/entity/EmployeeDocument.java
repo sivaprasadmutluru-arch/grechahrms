@@ -20,6 +20,9 @@ public class EmployeeDocument extends BaseEntity {
     @Column(name = "title", nullable = false)
     private String title;
 
+    @Column(name = "document_type", length = 60)
+    private String documentType;
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "employee_id")
     @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
